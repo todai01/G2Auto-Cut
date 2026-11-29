@@ -536,6 +536,24 @@ def rs_voice_end(db, thr, t, hi, pad=0.1):
     return min(hi, i * RS_FRAME + pad)
 
 
+RS_PAD = 0.15        # с: запас тишины с каждой стороны куска при записи файла (резать не «впритык»)
+
+
+def rs_pad_edges(db, thr, s, e, pad=RS_PAD):
+    """Границы файла куска с запасом: влево от s и вправо от e — по тишине, не больше pad и не заходя в голос
+    (соседнее слово в кусок не попадёт). Границы самого разбора не меняются — только то, что пишется в файл."""
+    n = len(db)
+    i = max(0, min(n, int(s / RS_FRAME)))
+    a = max(0, int((s - pad) / RS_FRAME))
+    while i > a and db[i - 1] < thr:
+        i -= 1
+    j = max(0, min(n, int(e / RS_FRAME)))
+    b = min(n, int((e + pad) / RS_FRAME))
+    while j < b and db[j] < thr:
+        j += 1
+    return min(s, max(0.0, i * RS_FRAME)), max(e, j * RS_FRAME)
+
+
 def rs_first_onset(db, thr, lo, hi, min_gap=0.12):
     """Начало речи попытки: конец самой длинной паузы в [lo, hi] (DTW whisper тянет первое слово
     на всю тишину перед ним). Нет пауз — lo."""
@@ -1054,6 +1072,7 @@ class RsCutter:
     def _write(self, rel, s_, e):
         from utils.wav_io import slice_or_export
         os.makedirs(os.path.dirname(os.path.join(self.out, rel)), exist_ok=True)
+        s_, e = rs_pad_edges(self.db, self.thr, s_, e)                 # запас тишины по краям — не обрываем
         slice_or_export(self.wav, os.path.join(self.out, rel), s_ * 1000, e * 1000)
 
     def _drop_files(self, r):
