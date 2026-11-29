@@ -628,3 +628,41 @@ def test_resume_goes_to_same_folder(tmp_path, monkeypatch):
     open(cf + '.part', 'w').write('{}')
     assert rsmod.rs_out_dir(str(wav), resume=True) == str(out)                            # прервано — в ту же
     assert rsmod.rs_out_dir(str(wav), resume=False) == str(tmp_path / 'запись_куски_2')   # «Сначала» — новая
+
+
+def test_cell_cut_does_not_cut_inside_word_tail():
+    """«ты-ся | ча»: провал-смычка внутри слова — не граница; режем после хвоста, по настоящей тишине."""
+    import numpy as np
+    from core.raw_sums import RS_FRAME, rs_cell_cut
+    db = np.full(400, -85.0)
+    db[100:140] = -20.0          # «ты-ся»   1.00–1.40
+    db[140:144] = -58.0          # смычка перед «ч» (провал)
+    db[144:158] = -22.0          # «ча»      1.44–1.58
+    db[158:170] = -85.0          # настоящая тишина
+    db[170:230] = -20.0          # следующее слово
+    # whisper: слово заканчивается на 1.58 (после хвоста), следующее начинается встык
+    c = rs_cell_cut(db, -54.0, 1.58, 1.58)
+    assert 1.58 <= c <= 1.70, c
+    # whisper закончил слово РАНЬШЕ (1.40): всё равно не режем по провалу 1.40–1.44 — идём до тишины после хвоста
+    c2 = rs_cell_cut(db, -54.0, 1.40, 1.40)
+    assert c2 >= 1.40 - 0.02 and c2 <= 1.70
+
+
+def test_trim_piece_drops_foreign_words(tmp_path):
+    """В куске «восемьсот» оказалось «сумма задолженности» перед ним — граница уходит в тишину перед «восемьсот»."""
+    import numpy as np
+    from core.raw_sums import RsCutter, rs_envelope, rs_read_grid
+    x = np.zeros(8000 * 12)
+    for a, b in ((1.0, 1.6), (2.0, 2.8), (3.5, 4.3)):                  # три слова с паузами
+        i0, i1 = int(round(a * 8000)), int(round(b * 8000))
+        x[i0:i1] = 0.2 * np.sin(np.arange(i1 - i0) * 0.2)
+    a16 = rs_to16k_for_test(x)
+    db, thr = rs_envelope(a16, 16000)
+    cut = RsCutter(None, str(tmp_path / 'x.wav'), rs_read_grid(GRID), str(tmp_path / 'o'), a16, db, thr)
+    cut.rec = [('сумма', 1.0, 1.6, 1.0), ('задолженности', 2.0, 2.8, 1.0), ('восемьсот', 3.5, 4.3, 1.0)]
+    pc = {"text": 'восемьсот', "start": 0.9, "end": 4.5}
+    cut._trim_piece(pc)
+    assert pc.get("trimmed") and 2.8 <= pc["start"] <= 3.5 and pc["end"] <= 4.5
+    ok = {"text": 'восемьсот', "start": 3.4, "end": 4.4}                 # лишнего нет — не трогаем
+    cut._trim_piece(ok)
+    assert not ok.get("trimmed") and ok["start"] == 3.4

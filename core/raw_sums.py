@@ -523,6 +523,33 @@ def rs_envelope(x, sr):
     return db, float(thr)
 
 
+def rs_cell_cut(db, thr, ea, sb):
+    """Граница между соседними ячейками (слова встык). Whisper отмечает конец слова РАНЬШЕ настоящего (хвост «ч», «и» в
+    «двести» затухает ещё 0,1–0,2 с), а внутри слова бывают провалы-смычки («ты-ся | ча») — по ним резать нельзя.
+    Поэтому: назад за конец левого слова (−20 мс) не уходим; режем по ПЕРВОЙ тишине (ниже порога) после него, в пределах
+    0,15 с за концом / началом соседних слов — середина этой тишины. Тишины нет — самое тихое место рядом с концом слова."""
+    import numpy as np
+    n = len(db)
+    a = max(0, int(round((ea - 0.02) / RS_FRAME)))
+    if a >= n:
+        return max(ea, 0.0)
+    far = max(sb, ea)
+    b = min(n, int(round((far + 0.15) / RS_FRAME)) + 1)
+    seg = np.asarray(db[a:b], dtype='float64')
+    quiet = np.where(seg < thr)[0]
+    if len(quiet):
+        k0 = k1 = int(quiet[0])
+        for q in quiet[1:]:
+            if int(q) == k1 + 1:
+                k1 = int(q)
+            else:
+                break
+        return (a + (k0 + k1) / 2) * RS_FRAME
+    b2 = min(n, int(round((far + 0.08) / RS_FRAME)) + 1)
+    seg = np.asarray(db[a:max(b2, a + 4)], dtype='float64')
+    return (a + int(np.argmin(seg))) * RS_FRAME
+
+
 def rs_snap(db, thr, t, radius=0.25, right=None):
     """Граница между словами: ближайший минимум громкости в [t - radius, t + right] (тишина — середина паузы)."""
     import numpy as np
@@ -570,12 +597,23 @@ def rs_voice_start(db, thr, t, lo, pad=0.06):
     return max(lo, i * RS_FRAME - pad)
 
 
-def rs_voice_end(db, thr, t, hi, pad=0.1):
-    """Конец куска: от t вперёд (не дальше hi) — до тишины, потом запас pad."""
+def rs_voice_end(db, thr, t, hi, pad=0.1, bridge=0.0):
+    """Конец куска: от t вперёд (не дальше hi) — до тишины, потом запас pad. bridge — провал короче этого (смычка внутри
+    слова: «тен-ге», «ты-ся-ча») не считается концом, если за ним голос продолжается."""
     n = len(db)
     i, b = int(t / RS_FRAME), min(n, int(hi / RS_FRAME))
-    while i < b and db[i] >= thr:
-        i += 1
+    k = int(bridge / RS_FRAME)
+    while i < b:
+        if db[i] >= thr:
+            i += 1
+            continue
+        j = i
+        while j < b and j < i + k and db[j] < thr:
+            j += 1
+        if j < b and j < i + k and db[j] >= thr:
+            i = j                                     # короткий провал — слово продолжается
+            continue
+        break
     return min(hi, i * RS_FRAME + pad)
 
 
@@ -678,9 +716,7 @@ def rs_cells_bounds(phrase, word_times, j0, db, thr, lo, hi):
             c = rs_longest_pause(db, thr, ls[a] + 0.1, max(ls[a] + 0.1, spans[b][0] + wf[b] / 2), min_len=0.12)
         if c is None:
             # «прилипание» не глубже 40 % крайнего слова с каждой стороны и не назад за прошлую границу
-            left = max(0.03, min(0.25, 0.4 * wl[a]))
-            right = max(0.03, min(0.25, 0.4 * wf[b]))
-            c = rs_snap(db, thr, (spans[a][1] + spans[b][0]) / 2, left, right)
+            c = rs_cell_cut(db, thr, spans[a][1], spans[b][0])
         if starts and c < starts[-1] + 0.1:
             c = max(starts[-1] + 0.1, (spans[a][1] + spans[b][0]) / 2)
         ends.append(c)
@@ -693,7 +729,7 @@ def rs_cells_bounds(phrase, word_times, j0, db, thr, lo, hi):
     while i < lim and i < len(db) and db[i] < thr:          # тишина в начале куска — до голоса, с запасом
         i += 1
     start = max(start, i * RS_FRAME - 0.06)
-    end = rs_voice_end(db, thr, spans[ks[-1]][1], hi)
+    end = rs_voice_end(db, thr, spans[ks[-1]][1], hi, bridge=0.12)
     lefts, rights = [start] + starts, ends + [end]
     out = []
     for n, k in enumerate(ks):
@@ -1113,9 +1149,44 @@ class RsCutter:
                   "start": round(s_, 3), "end": round(e, 3),
                   "role": role, "heard": h_text, "sim": round(h_sim, 2), "weak": weak,
                   "complete": a["complete"] or bool(guessed), "guess": kc in guessed_cells}
+            self._trim_piece(pc)
             self._judge(pc)
             out.append(pc)
         return out
+
+    def _trim_piece(self, pc):
+        """В границах куска оказались лишние слова — начало следующей фразы («Сумма задолженности»), целая сумма вместо одной
+        ячейки: граница переносится в тишину перед первым и после последнего слова, которые составляют текст ячейки.
+        Нет такого ряда слов — кусок не трогаем (его проверит `_judge`)."""
+        cw = rs_canon(pc["text"])
+        if not cw or not self.rec:
+            return
+        inside = [(w, s_, e_) for w, s_, e_, *_ in self.rec if pc["start"] <= (s_ + e_) / 2 < pc["end"]]
+        n = len(inside)
+        if n <= len(cw):
+            return
+        mid = (pc["start"] + pc["end"]) / 2
+        best = None
+        for i in range(0, n - len(cw) + 1):
+            run = inside[i:i + len(cw)]
+            sim = rs_text_sim([w for w, _s, _e in run], cw)
+            if sim < 0.85:
+                continue
+            key = (round(sim, 2), -abs((run[0][1] + run[-1][2]) / 2 - mid))
+            if best is None or key > best[0]:
+                best = (key, i)
+        if best is None:
+            return
+        i = best[1]
+        j = i + len(cw) - 1
+        ns, ne = pc["start"], pc["end"]
+        if i > 0:
+            ns = max(ns, rs_cell_cut(self.db, self.thr, inside[i - 1][2], inside[i][1]))
+        if j < n - 1:
+            ne = min(ne, rs_cell_cut(self.db, self.thr, inside[j][2], inside[j + 1][1]))
+        if ne - ns < 0.15 or (ns - pc["start"]) + (pc["end"] - ne) < 0.2:
+            return
+        pc["start"], pc["end"], pc["trimmed"] = round(ns, 3), round(ne, 3), True
 
     def _judge(self, pc):
         ia, ib = int(pc["start"] / RS_FRAME), int(pc["end"] / RS_FRAME)
@@ -1132,6 +1203,8 @@ class RsCutter:
             why.append(f'в границах куска: «{pc["check"] or "—"}»')
         if pc["guess"]:
             why.append('не распознано — граница по звуку, проверить')
+        if voiced < 0.12:
+            why.append('в куске почти нет голоса — слово не прочитано или границы съехали')
         if long_:
             why.append('кусок длиннее обычного — внутри, похоже, повтор или лишнее')
         if pc["weak"]:
