@@ -5556,7 +5556,7 @@ let isProcessing = false;
                 : '';
             let btn = $('btnRsumStart');
             btn.disabled = !(s.audio && t) || s.run;
-            document.getElementById('btnRsumAud').disabled = !(s.ready || s.summary || s.out || s.audio) || s.run;
+            document.getElementById('btnRsumAud').disabled = !(s.ready || s.summary || s.out || s.audio);
             $('rsumPhr').innerHTML = s.phr_audio ? escapeHtml(s.phr_audio.split(/[\\/]/).pop()) + (s.phr_ready ? ' · нарезаны' : '')
                 + ` <a href="#" onclick="rsumClearPhrases(); return false;" title="Не резать запись фраз">✕</a>` : '';
             let ctxLine = (k, empty) => s[k] ? `${escapeHtml(s[k])} <a href="#" onclick="rsumClearCtx('${k === 'ctx_end' ? 'end' : 'start'}'); return false;" title="Убрать">✕</a>` : empty;

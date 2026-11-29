@@ -43,8 +43,13 @@ def aud_render(track, folder, ref=None):
     from utils.wav_io import segment_to
     segs = []
     for lab, p in track["pieces"]:
-        sg = AudioSegment.from_file(p).set_sample_width(2)
+        try:
+            sg = AudioSegment.from_file(p).set_sample_width(2)
+        except Exception:
+            continue                       # разбор идёт: файл как раз пишется / пересобирается — этот кусок возьмём в следующий раз
         segs.append((lab, sg.set_channels(1) if sg.channels != 1 else sg))
+    if not segs:
+        return None
     rate = ref or segs[0][1].frame_rate
     audio = AudioSegment.silent(int(AUD_EDGE * 1000), frame_rate=rate)
     gap = AudioSegment.silent(int(track["gap"] * 1000), frame_rate=rate)
@@ -94,8 +99,7 @@ class RsumAudacityMixin:
 
     def rsum_to_audacity(self):
         st = self._rsum()
-        if st.get("run"):
-            return {"error": "Разбор ещё идёт — дождитесь конца."}
+        running = bool(st.get("run"))                 # разбор идёт — берём то, что уже нарезано (остальное — следующим нажатием)
         raw = st.get("audio")
         tracks = aud_plan(st.get("out"), st.get("ctx_start"), st.get("ctx_end"), raw)
         if not (raw and os.path.exists(raw)) and not any(t["pieces"] and t["name"] != 'Сборка' for t in tracks):
@@ -109,15 +113,20 @@ class RsumAudacityMixin:
             for t in tracks:
                 if t.get("raw") or t["name"] == 'Сборка' or not t["pieces"]:
                     continue
-                path, spots, rate = aud_render(t, folder, rate)
+                r = aud_render(t, folder, rate)
+                if r is None:
+                    continue
+                path, spots, rate = r
                 rendered.append((t, path, spots))
             for t in tracks:                                     # сырая запись — как есть (не перекодируем); сборка — в частоте кусков
                 if t.get("raw"):
                     rendered.insert(0, (t, t["pieces"][0][1], []))
             desk = next(t for t in tracks if t["name"] == 'Сборка')
             if desk["pieces"]:
-                path, spots, _ = aud_render(desk, folder, rate)
-                rendered.insert(1 if tracks[0].get("raw") else 0, (desk, path, spots))
+                r = aud_render(desk, folder, rate)
+                if r is not None:
+                    path, spots, _ = r
+                    rendered.insert(1 if tracks[0].get("raw") else 0, (desk, path, spots))
         except Exception as e:
             return {"error": f"Не получилось подготовить звук: {e}"}
         a = self.audacity
@@ -185,4 +194,6 @@ class RsumAudacityMixin:
                     self._force_foreground(w[0]['hwnd'])
             except Exception:
                 pass
-        return {"ok": True, "tracks": summary, "project": project, "warn": warn}
+        if running:
+            warn = ((warn + ' ') if warn else '') + 'Разбор ещё идёт: в проекте то, что уже нарезано. Новые куски — следующим нажатием «В Audacity» (откроется новый проект).'
+        return {"ok": True, "tracks": summary, "project": project, "warn": warn, "running": running}

@@ -119,3 +119,18 @@ def test_pad_edges_uses_silence_only():
     assert 1.50 <= e <= 1.52 + 1e-9                                  # справа — до соседнего слова, не дальше
     s2, e2 = rs_pad_edges(db, -40.0, 0.0, 0.4)
     assert s2 == 0.0 and e2 > 0.4
+
+
+def test_to_audacity_while_running_uses_ready_pieces(tmp_path, monkeypatch):
+    """Разбор идёт — «В Audacity» берёт уже нарезанное (битый / пишущийся файл пропускается), с предупреждением."""
+    a, st = _sums_api(tmp_path)
+    out = st["out"]
+    bad = os.path.join(out, '1 - 100 тенге', '9.wav')
+    open(bad, 'wb').write(b'RIFF')                                  # файл ещё пишется
+    st["run"] = True
+    fake = FakeAudacity()
+    a.audacity = fake
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    r = a.rsum_to_audacity()
+    assert r.get("ok") and r["running"] and 'идёт' in r["warn"], r
+    assert [t["n"] for t in r["tracks"] if t["name"] == '1 - 100 тенге'] == [3]
