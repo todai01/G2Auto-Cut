@@ -251,6 +251,49 @@ def rs_read_grid(grid):
     return {"phrases": phrases, "tiers": tiers, "skipped": skipped}
 
 
+# ---------------------------------------------------------------- таблица сумм «по умолчанию»
+RS_AUTO_TABLE_SUFFIX = '_таблица_сумм.xlsx'
+
+
+def rs_make_table(path):
+    """Стандартная таблица для чтения сумм (если своей нет): три блока столбцов через пустой, строка = фраза.
+    A: «Сумма к оплате» | 1–50 млн | 51–100 тыс (+ слово «тысяча / тысячи / тысяч») | 100–900 | 1–50 тенге;
+    B: 51–100 млн | 100–900 | 1–50 тыс (+ слово) | 51–100 тенге; C: 100–900 тыс (+ «тысяч»).
+    Каждое значение каждого класса встречается в чтении хотя бы раз. Формат — как у `rs_read_table`."""
+    import openpyxl
+    from core.num_words import ru_plural, ru_words
+
+    def mil(n):
+        return f'{ru_words(n)} {ru_plural(n, "миллион", "миллиона", "миллионов")}'
+
+    def th(n):
+        return ru_words(n, fem=True), ru_plural(n, 'тысяча', 'тысячи', 'тысяч')
+
+    def ten(n):
+        return f'{ru_words(n, fem=True)} тенге'
+
+    hund = lambda i: ru_words(100 * ((i - 1) % 9 + 1))
+    A = [('Сумма к оплате', None), ('1-50 миллионов', None), ('51-100 к', None), (None, None), ('100-900', None), ('1-50 тенге', None)]
+    rows = [[h for h, _ in A] + [None, None] + ['51-100 миллионов', '100-900', '1-50 к', None, '51-100 тенге'] + [None, None] + ['100-900 тысяч', None]]
+    rows[0].insert(8, 'Сумма к оплате')                    # перед блоком B — фраза
+    for i in range(1, 51):
+        t51 = 50 + i if i < 50 else 100
+        w51, word51 = th(t51)
+        a = ['Сумма к оплате', mil(i), w51 if t51 < 100 else 'сто', word51, hund(i), ten(i)]
+        w1, word1 = th(i)
+        b = ['Сумма к оплате', mil(50 + i), hund(i + 3), w1, word1, ten(50 + i) if i < 50 else 'сто тенге']
+        c = ['Сумма к оплате', hund(i), 'тысяч'] if i <= 9 else [None, None, None]
+        rows.append(a + [None, None] + b + [None] + c)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Суммы'
+    for r in rows:
+        ws.append(r)
+    wb.save(path)
+    return path
+
+
+
 def rs_read_table(path):
     """Excel → rs_read_grid по листу с наибольшим числом фраз."""
     import openpyxl
@@ -1580,6 +1623,26 @@ class RawSumsMixin:
                 "phr_ready": bool(st["out"] and os.path.isdir(os.path.join(st["out"], RS_PHR_DIR))),
                 "starts": rs_start_texts(t) if t else []}
 
+    def _rsum_auto_table(self):
+        """Таблицы нет — создать стандартную рядом с записью (нет прав — в ~/.gvox) и прикрепить. Готовую не перезаписываем."""
+        st = self._rsum()
+        if st.get("tdata") or not st.get("audio"):
+            return None
+        stem = os.path.splitext(os.path.basename(st["audio"]))[0]
+        for folder in (os.path.dirname(os.path.abspath(st["audio"])), os.path.join(os.path.expanduser('~'), '.gvox', 'rsum_tables')):
+            path = os.path.join(folder, stem + RS_AUTO_TABLE_SUFFIX)
+            try:
+                os.makedirs(folder, exist_ok=True)
+                if not os.path.exists(path):
+                    rs_make_table(path + '.part.xlsx')
+                    os.replace(path + '.part.xlsx', path)
+                r = self.rsum_load_table(path)
+                if not r.get("error"):
+                    return path
+            except Exception:
+                continue
+        return None
+
     def rsum_pick_audio(self):
         import webview
         picked = webview.windows[0].create_file_dialog(
@@ -1589,6 +1652,7 @@ class RawSumsMixin:
         st = self._rsum()
         st["audio"] = picked if isinstance(picked, str) else picked[0]
         st["result"], st["out"], st["msg"] = None, rs_prev_out(st["audio"]), ''
+        self._rsum_auto_table()                            # своей таблицы нет — стандартная, создаётся сама
         return self.rsum_state()
 
     def rsum_pick_ctx(self, which):
@@ -1657,6 +1721,8 @@ class RawSumsMixin:
             return {"error": "Разбор уже идёт."}
         if not st["audio"] or not os.path.exists(st["audio"]):
             return {"error": "Выберите запись."}
+        if not st["tdata"]:
+            self._rsum_auto_table()
         if not st["tdata"]:
             return {"error": "Выберите таблицу."}
         # модель грузится в потоке (первый раз — десятки секунд): окно сразу видит «Загрузка модели»

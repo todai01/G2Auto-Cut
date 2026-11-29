@@ -533,3 +533,28 @@ def test_ctx_files_picked_in_window(tmp_path):
     r = a.rsum_pick_ctx('start')
     assert r["ctx_start"] == str(s_f) and not r["ctx_end"]
     assert a.rsum_clear_ctx('start')["ctx_start"] is None
+
+
+def test_auto_table_covers_all_classes_and_attaches(tmp_path):
+    """Таблицы нет — создаётся стандартная рядом с записью и прикрепляется; готовый файл не перезаписывается."""
+    import harness
+    from core.raw_sums import RS_AUTO_TABLE_SUFFIX, rs_make_table, rs_read_table
+    t = rs_read_table(rs_make_table(str(tmp_path / 'x.xlsx')))
+    got = {}
+    for ph in t["phrases"]:
+        for c in ph["cells"]:
+            if c.get("cat"):
+                got.setdefault(c["cat"][0], set()).add(c["cat"][1])
+    assert got["million"] == set(range(1, 101)) and got["tenge"] == set(range(1, 101))
+    assert got["thousand"] == set(range(1, 100)) and got["hundred"] == set(range(100, 1000, 100))
+    assert got["hundred_thousand"] == set(range(100, 1000, 100))
+    a = harness.Api()
+    rec = tmp_path / 'запись.wav'
+    rec.write_bytes(b'RIFF')
+    st = a._rsum()
+    st["audio"] = str(rec)
+    path = a._rsum_auto_table()
+    assert path == str(tmp_path / ('запись' + RS_AUTO_TABLE_SUFFIX)) and st["tdata"] and st["table"] == path
+    mt = os.path.getmtime(path)
+    st["tdata"] = None
+    assert a._rsum_auto_table() == path and os.path.getmtime(path) == mt          # правки пользователя целы

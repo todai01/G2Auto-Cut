@@ -5548,7 +5548,7 @@ let isProcessing = false;
             let $ = id => document.getElementById(id);
             $('rsumAudio').innerText = s.audio || 'Один длинный дубль, прочитанный по таблице';
             let t = s.table;
-            $('rsumTable').innerText = t ? `${t.path} · лист «${t.sheet}»` : 'Строка 1 — заголовки; строка блока столбцов — фраза, ячейка — ярус';
+            $('rsumTable').innerText = t ? `${t.path} · лист «${t.sheet}»` : 'Нет таблицы — создам стандартную сама, когда выберете запись (строка 1 — заголовки; строка блока — фраза, ячейка — ярус)';
             $('rsumPreview').innerHTML = t
                 ? `<div class="tts-dim">Фраз: <b>${t.phrases}</b> в ${t.blocks} ${t.blocks === 1 ? 'блоке' : 'блоках'} · ярусы: ${t.tiers.map(escapeHtml).join(' · ')}`
                     + (t.skipped.length ? ` · пропущено строк: ${t.skipped.length}` : '') + `</div>`
