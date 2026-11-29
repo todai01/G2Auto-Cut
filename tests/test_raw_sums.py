@@ -558,3 +558,17 @@ def test_auto_table_covers_all_classes_and_attaches(tmp_path):
     mt = os.path.getmtime(path)
     st["tdata"] = None
     assert a._rsum_auto_table() == path and os.path.getmtime(path) == mt          # правки пользователя целы
+
+
+def test_ensure_ct2_vocabulary_from_tokenizer(tmp_path):
+    """В папке модели нет vocabulary.json — собирается из tokenizer.json; готовый словарь не трогается."""
+    import json
+    from core.auto_check import ensure_ct2_vocabulary
+    (tmp_path / 'model.bin').write_bytes(b'x')
+    (tmp_path / 'tokenizer.json').write_text(json.dumps({"model": {"vocab": {"a": 0, "b": 1, "d": 3}},
+                                                          "added_tokens": [{"id": 4, "content": "<|endoftext|>"}]}), encoding='utf-8')
+    assert ensure_ct2_vocabulary(str(tmp_path))
+    v = json.loads((tmp_path / 'vocabulary.json').read_text(encoding='utf-8'))
+    assert v[:2] == ['a', 'b'] and v[3] == 'd' and v[4] == '<|endoftext|>' and len(v) == 5 and v[2].startswith('<|unused')
+    (tmp_path / 'vocabulary.json').write_text('["keep"]', encoding='utf-8')
+    assert not ensure_ct2_vocabulary(str(tmp_path)) and (tmp_path / 'vocabulary.json').read_text(encoding='utf-8') == '["keep"]'

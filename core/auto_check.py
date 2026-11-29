@@ -59,6 +59,38 @@ _KZ_FOLD = str.maketrans({'ә': 'а', 'ғ': 'г', 'қ': 'к', 'ң': 'н', 'ө': 
                           'ä': 'а', 'ğ': 'г', 'ñ': 'н', 'ö': 'о', 'ū': 'у', 'ü': 'у', 'ı': 'ы', 'ş': 'ш'})
 
 
+def ensure_ct2_vocabulary(path):
+    """В папке модели CTranslate2 нет vocabulary.json / vocabulary.txt («Cannot load the vocabulary from the model directory»;
+    файл потерялся при копировании) — собираем vocabulary.json из tokenizer.json: токены по номерам, как пишет конвертер.
+    Готовый словарь не трогаем. Нет tokenizer.json — ничего не делаем (ошибку покажет сама модель)."""
+    import json
+    if not path or not os.path.isdir(path):
+        return False
+    if any(os.path.isfile(os.path.join(path, n)) for n in ('vocabulary.json', 'vocabulary.txt', 'vocabulary')):
+        return False
+    tk = os.path.join(path, 'tokenizer.json')
+    if not os.path.isfile(tk):
+        return False
+    try:
+        with open(tk, encoding='utf-8') as f:
+            d = json.load(f)
+        vocab = {t: i for t, i in (d.get("model", {}).get("vocab") or {}).items()}
+        for a in d.get("added_tokens") or []:
+            vocab[a["content"]] = a["id"]
+        if not vocab:
+            return False
+        out = [f"<|unused_{i}|>" for i in range(max(vocab.values()) + 1)]
+        for t, i in vocab.items():
+            out[i] = t
+        tmp = os.path.join(path, 'vocabulary.json.part')
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(out, f, ensure_ascii=False)
+        os.replace(tmp, os.path.join(path, 'vocabulary.json'))
+        return True
+    except Exception:
+        return False
+
+
 def fix_feature_size(model, n_mels=None):
     """large-v3 / turbo и дообученные на них модели слушают 128 мел-полос, а
     не 80. Число faster-whisper берёт из preprocessor_config.json; если его в
@@ -220,6 +252,7 @@ class AutoCheckMixin:
         else:
             workers = 2 if cores >= 4 else 1
             threads = max(1, cores // workers)
+        ensure_ct2_vocabulary(local)
         try:
             model = WhisperModel(local or (KZ_MODEL if kz else DEFAULT_MODEL), device='cpu', compute_type='int8',
                                  cpu_threads=threads, num_workers=workers)

@@ -1401,7 +1401,8 @@ def rs_apply_log(state, d, now=None):
 
 def _rs_load_model(path, threads):
     from faster_whisper import WhisperModel
-    from core.auto_check import fix_feature_size
+    from core.auto_check import ensure_ct2_vocabulary, fix_feature_size
+    ensure_ct2_vocabulary(path)
     m = WhisperModel(path, device='cpu', compute_type='int8', cpu_threads=int(threads), num_workers=1)
     fix_feature_size(m)
     return m
@@ -1761,7 +1762,8 @@ class RawSumsMixin:
         if getattr(self, '_rsum_model_key', None) == key and getattr(self, '_rsum_model_obj', None) is not None:
             return self._rsum_model_obj, None
         from faster_whisper import WhisperModel
-        from core.auto_check import fix_feature_size
+        from core.auto_check import ensure_ct2_vocabulary, fix_feature_size
+        ensure_ct2_vocabulary(path)
         try:
             m = WhisperModel(path, device='cpu', compute_type='int8', cpu_threads=threads, num_workers=workers)
         except Exception as e:
