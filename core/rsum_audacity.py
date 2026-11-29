@@ -19,12 +19,14 @@ AUD_DESK = 3.0        # с, свободное место между start и en
 AUD_EDGE = 0.25       # с, тишина перед первым куском
 
 
-def aud_plan(out, start=None, end=None):
-    """Дорожки: [{"name", "pieces": [(метка, путь)], "gap"}] — «Сборка» (если есть start / end) и классы по порядку."""
+def aud_plan(out, start=None, end=None, raw=None):
+    """Дорожки: [{"name", "pieces": [(метка, путь)], "gap"}] — «Сырая запись» (если выбрана; целиком, первая дорожка),
+    «Сборка» (рабочий стол: start / end, пусто — если их нет) и классы по порядку."""
     tracks = []
+    if raw and os.path.exists(raw):
+        tracks.append({"name": 'Сырая запись', "pieces": [('', raw)], "gap": 0, "raw": True})
     desk = [(lab, p) for lab, p in (('start', start), ('end', end)) if p and os.path.exists(p)]
-    if desk:
-        tracks.append({"name": 'Сборка', "pieces": desk, "gap": AUD_DESK})
+    tracks.append({"name": 'Сборка', "pieces": desk, "gap": AUD_DESK})
     files = rs_sum_files(rs_find_sum_dirs(out)) if out and os.path.isdir(out) else {}
     for cat in RS_CATS:
         have = files.get(cat) or {}
@@ -94,9 +96,10 @@ class RsumAudacityMixin:
         st = self._rsum()
         if st.get("run"):
             return {"error": "Разбор ещё идёт — дождитесь конца."}
-        tracks = aud_plan(st.get("out"), st.get("ctx_start"), st.get("ctx_end"))
-        if not any(t["name"] != 'Сборка' for t in tracks):
-            return {"error": "Кусков по классам сумм нет: разберите запись или укажите готовую папку."}
+        raw = st.get("audio")
+        tracks = aud_plan(st.get("out"), st.get("ctx_start"), st.get("ctx_end"), raw)
+        if not (raw and os.path.exists(raw)) and not any(t["pieces"] and t["name"] != 'Сборка' for t in tracks):
+            return {"error": "Нечего переносить: выберите сырую запись или разберите её (или укажите готовую папку кусков)."}
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает. Откройте его вручную и нажмите ещё раз."}
         self.player.stop()
@@ -104,13 +107,17 @@ class RsumAudacityMixin:
         try:
             rendered, rate = [], None
             for t in tracks:
-                if t["name"] == 'Сборка':
+                if t.get("raw") or t["name"] == 'Сборка' or not t["pieces"]:
                     continue
                 path, spots, rate = aud_render(t, folder, rate)
                 rendered.append((t, path, spots))
-            if tracks[0]["name"] == 'Сборка':                    # start / end — в частоте кусков сумм
-                path, spots, _ = aud_render(tracks[0], folder, rate)
-                rendered.insert(0, (tracks[0], path, spots))
+            for t in tracks:                                     # сырая запись — как есть (не перекодируем); сборка — в частоте кусков
+                if t.get("raw"):
+                    rendered.insert(0, (t, t["pieces"][0][1], []))
+            desk = next(t for t in tracks if t["name"] == 'Сборка')
+            if desk["pieces"]:
+                path, spots, _ = aud_render(desk, folder, rate)
+                rendered.insert(1 if tracks[0].get("raw") else 0, (desk, path, spots))
         except Exception as e:
             return {"error": f"Не получилось подготовить звук: {e}"}
         a = self.audacity
@@ -123,11 +130,21 @@ class RsumAudacityMixin:
         else:
             return {"error": "Audacity не открыл новый проект (команда «New»). Открытые проекты не тронуты — "
                              "откройте в Audacity «Файл → Создать» и нажмите ещё раз."}
-        a.send_command(f'SetProject: Rate={int(rate)}')
+        if rate:
+            a.send_command(f'SetProject: Rate={int(rate)}')
         labels, summary = 0, []
-        for t, path, spots in rendered:
+        order = [t for t in tracks if t.get("raw") or t["name"] == 'Сборка']
+        got = {id(t): (path, spots) for t, path, spots in rendered}
+        rendered = [(t, *got[id(t)]) if id(t) in got else None for t in order] + [r for r in rendered if r[0] not in order]
+        for item in rendered:
+            if item is None:
+                continue
+            t, path, spots = item
             idx = self._aud_import(path)
             a.send_command(f'SetTrack: Track={idx} Name="{t["name"]}"')
+            if t.get("raw"):
+                summary.append({"name": t["name"], "n": 1})
+                continue
             # паузы между кусками — вырезать, место оставить: каждый кусок — свой клип
             for (_l0, _s0, e0), (_l1, s1, _e1) in zip(spots, spots[1:]):
                 a.send_command(f'SelectTracks: Track={idx} Mode=Set')
@@ -144,11 +161,14 @@ class RsumAudacityMixin:
                 a.send_command(f'SetLabel: Label={labels} Text="{lab}"')
                 labels += 1
             summary.append({"name": t["name"], "n": len(spots)})
+        if not any(t["name"] == 'Сборка' and id(t) in got for t in tracks):
+            a.send_command('NewMonoTrack:')                      # пустой рабочий стол — со второй дорожки начинается сборка
+            a.send_command(f'SetTrack: Track={self._aud_tracks_n() - 1} Name="Сборка"')
         a.send_command('SelectNone:')
         a.send_command('SelectTime: Start=0 End=20 RelativeTo=ProjectStart')
         a.send_command('ZoomSel:')
         a.send_command('SelectNone:')
-        project = aud_project_path(st["out"])
+        project = aud_project_path(st.get("out") if st.get("out") and os.path.isdir(st["out"]) else os.path.dirname(raw))
         a.send_command(f'SaveProject2: Filename="{project.replace(chr(92), "/")}"')
         warn = None
         for _ in range(30):

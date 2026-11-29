@@ -5473,7 +5473,8 @@ let isProcessing = false;
         }
         async function rsumToAudacity() {
             // проект Audacity: «Сборка» (start, место, end) и дорожка на каждый класс сумм — куски в ряд по порядку
-            if (rsumSt && !rsumSt.ready && !rsumSt.summary) {
+            // первая дорожка — сырая запись (если выбрана), вторая — «Сборка»; кусков нет — только они, сборка руками
+            if (rsumSt && !rsumSt.ready && !rsumSt.summary && !rsumSt.audio) {
                 if (!(await showBeautifulConfirm('<b>Готовых кусков этой записи не нашлось.</b><br><br>Указать папку с кусками '
                     + '(«1 - 100 млн», «100 - 900», «1 - 99 тыс»… — как после разбора)?', 'Указать папку', 'Отмена'))) return;
                 if (!(await rsumPickOut())) return;
@@ -5555,7 +5556,7 @@ let isProcessing = false;
                 : '';
             let btn = $('btnRsumStart');
             btn.disabled = !(s.audio && t) || s.run;
-            document.getElementById('btnRsumAud').disabled = !(s.ready || s.summary || s.out) || s.run;
+            document.getElementById('btnRsumAud').disabled = !(s.ready || s.summary || s.out || s.audio) || s.run;
             $('rsumPhr').innerHTML = s.phr_audio ? escapeHtml(s.phr_audio.split(/[\\/]/).pop()) + (s.phr_ready ? ' · нарезаны' : '')
                 + ` <a href="#" onclick="rsumClearPhrases(); return false;" title="Не резать запись фраз">✕</a>` : '';
             let ctxLine = (k, empty) => s[k] ? `${escapeHtml(s[k])} <a href="#" onclick="rsumClearCtx('${k === 'ctx_end' ? 'end' : 'start'}'); return false;" title="Убрать">✕</a>` : empty;

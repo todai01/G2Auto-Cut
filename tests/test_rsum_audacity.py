@@ -58,10 +58,10 @@ def test_to_audacity_builds_tracks_and_keeps_pieces(tmp_path, monkeypatch):
     r = a.rsum_to_audacity()
     assert r.get("ok"), r
     assert fake.opened == [4] and 'RemoveTracks:' not in fake.cmds and 'SelectAll:' not in fake.cmds
-    assert [t["name"] for t in r["tracks"]] == ['Сборка', '1 - 100 млн', '100 - 900', '1 - 99 тыс', '1 - 100 тенге']
-    assert [t["n"] for t in r["tracks"]] == [1, 3, 3, 3, 3]
+    assert [t["name"] for t in r["tracks"]] == ['Сырая запись', 'Сборка', '1 - 100 млн', '100 - 900', '1 - 99 тыс', '1 - 100 тенге']
+    assert [t["n"] for t in r["tracks"]] == [1, 1, 3, 3, 3, 3]
     names = [c for c in fake.cmds if c.startswith('SetTrack:')]
-    assert names[0] == 'SetTrack: Track=0 Name="Сборка"' and names[2] == 'SetTrack: Track=2 Name="1 - 100 млн"'
+    assert names[0] == 'SetTrack: Track=0 Name="Сырая запись"' and names[1] == 'SetTrack: Track=1 Name="Сборка"' and names[3] == 'SetTrack: Track=3 Name="1 - 100 млн"'
     assert sum(c == 'SplitDelete:' for c in fake.cmds) == 0 + 2 * 4                # паузы между кусками классов
     labels = [c for c in fake.cmds if c.startswith('SetLabel:')]
     assert len(labels) == 13 and labels[-1] == 'SetLabel: Label=12 Text="3"'
@@ -87,3 +87,21 @@ def test_to_audacity_without_pieces(tmp_path):
     a = harness.Api()
     a._rsum()["out"] = str(tmp_path)
     assert a.rsum_to_audacity().get("error")
+
+
+def test_to_audacity_raw_only(tmp_path, monkeypatch):
+    """Есть только сырая запись: 1-я дорожка — она целиком, 2-я — пустая «Сборка» для работы руками."""
+    import harness
+    a = harness.Api()
+    raw = tmp_path / 'сырая.wav'
+    write_wav16(str(raw), tone_track([(0.1, 0.5)]))
+    a._rsum()["audio"] = str(raw)
+    fake = FakeAudacity()
+    a.audacity = fake
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    r = a.rsum_to_audacity()
+    assert r.get("ok"), r
+    assert [t["name"] for t in r["tracks"]] == ['Сырая запись']
+    assert any(c.startswith('Import2:') and 'сырая.wav' in c for c in fake.cmds)
+    assert 'NewMonoTrack:' in fake.cmds and any('Name="Сборка"' in c for c in fake.cmds)
+    assert not any(c == 'SplitDelete:' for c in fake.cmds) and raw.exists()
