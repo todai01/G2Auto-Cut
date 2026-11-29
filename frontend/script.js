@@ -5407,7 +5407,7 @@ let isProcessing = false;
         async function rsumStart() {
             let s = rsumSt, reuse = true;
             if (!s || s.run) return;
-            if (s.ready && !s.summary) {
+            if (s.ready && !s.summary && !s.partial) {
                 // куски этой записи уже нарезаны (и, может, рассортированы) — модель не нужна
                 if (s.phr_audio && !s.phr_ready) {
                     let how = await showBeautifulChoice(`<b>Куски этой записи уже есть: ${s.ready}.</b><br><br>`
@@ -5430,7 +5430,7 @@ let isProcessing = false;
             }
             if (s.partial) {
                 if (!(await showBeautifulConfirm('<b>Разбор этой записи был прерван.</b><br><br>Продолжить с места остановки '
-                    + '(готовые пачки распознавания не считаются заново) или начать сначала?', 'Продолжить', 'Сначала'))) reuse = false;
+                    + '(в ту же папку кусков; готовые пачки распознавания не считаются заново) или начать сначала в новую папку?', 'Продолжить', 'Сначала'))) reuse = false;
             } else if (s.cached && !(await showBeautifulConfirm('<b>Эта запись уже распознавалась.</b><br><br>Взять прежнее распознавание '
                 + '(быстро — только выравнивание и нарезка) или распознать заново?', 'Взять прежнее', 'Заново'))) reuse = false;
             rsumEvent({ ...s, run: true, stage: 'start', pct: 0, msg: '', summary: null, elapsed: 0, eta: null, need_model: false });

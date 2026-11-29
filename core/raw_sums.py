@@ -17,7 +17,7 @@
      не совпало — кусок неуверенный (красный).
 
 Результат — папка кусков `<запись>_куски/<столбец заголовок>/<текст>.wav` (вырезаны байт в байт из
-исходника), `_запасные/`, `_фразы/` (основная попытка целиком), `разбор.xlsx` и `_проверка.xlsx`
+исходника; если выбран start — с громкостью выровненной по нему), `_запасные/`, `разбор.xlsx` и `_проверка.xlsx`
 (A — текст, B — файл: для «Прослушки фраз»)."""
 import difflib
 import hashlib
@@ -579,6 +579,37 @@ def rs_voice_end(db, thr, t, hi, pad=0.1):
     return min(hi, i * RS_FRAME + pad)
 
 
+RS_NORM_MAX = 15.0   # дБ: не больше этого при выравнивании громкости куска по start
+
+
+def rs_normalize_file(path, ref_loud):
+    """Громкость куска (на слух, LUFS-подобно) → громкость start; формат файла сохраняется. Слишком тихий / короткий замер
+    или любая ошибка — файл остаётся как был. Пик не выше −1 дБFS (без срезания)."""
+    try:
+        from core.tts_flow import TtsFlowMixin
+        from pydub import AudioSegment
+        from utils.wav_io import export_like
+        seg = AudioSegment.from_file(path)
+        cur = TtsFlowMixin._loudness(seg)
+        if cur is None:
+            return False
+        gain = max(-RS_NORM_MAX, min(RS_NORM_MAX, ref_loud - cur))
+        if seg.max_dBFS > -120:
+            gain = min(gain, -1.0 - seg.max_dBFS)
+        if abs(gain) < 0.3:
+            return False
+        tmp = path + '.norm.wav'
+        export_like(seg.apply_gain(gain), tmp, path)
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        try:
+            os.remove(path + '.norm.wav')
+        except OSError:
+            pass
+        return False
+
+
 RS_PAD = 0.15        # с: запас тишины с каждой стороны куска при записи файла (резать не «впритык»)
 
 
@@ -1070,9 +1101,8 @@ class RsCutter:
         heard = rs_cell_heard(rec, p, a)
         if role == 'main':
             fs, fe = bounds[0][1], bounds[-1][2]
-            fname = rs_safe_name(f'стр {p["row"]} (блок {p["block"] + 1})') + '.wav'
             self.phr[r] = {"r": r, "row": p["row"], "block": p["block"], "start": round(fs, 3), "end": round(fe, 3),
-                           "file": os.path.join('_фразы', fname), "complete": a["complete"],
+                           "file": None, "complete": a["complete"],
                            "spares": len(self.choice[r]["spare"])}
         out = []
         for kc, s_, e in bounds:
@@ -1112,11 +1142,25 @@ class RsCutter:
         pc["ok"] = not why
 
     # ---- файлы
+    def set_norm_ref(self, path):
+        """Громкость куска выравнивается по громкости этого файла (start); нет файла — куски пишутся как есть."""
+        self.ref_loud = None
+        if path and os.path.exists(path):
+            try:
+                from core.tts_flow import TtsFlowMixin
+                from pydub import AudioSegment
+                self.ref_loud = TtsFlowMixin._loudness(AudioSegment.from_file(path))
+            except Exception:
+                self.ref_loud = None
+
     def _write(self, rel, s_, e):
         from utils.wav_io import slice_or_export
-        os.makedirs(os.path.dirname(os.path.join(self.out, rel)), exist_ok=True)
+        dst = os.path.join(self.out, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
         s_, e = rs_pad_edges(self.db, self.thr, s_, e)                 # запас тишины по краям — не обрываем
-        slice_or_export(self.wav, os.path.join(self.out, rel), s_ * 1000, e * 1000)
+        slice_or_export(self.wav, dst, s_ * 1000, e * 1000)
+        if getattr(self, "ref_loud", None) is not None:
+            rs_normalize_file(dst, self.ref_loud)
 
     def _drop_files(self, r):
         """Свои файлы фразы r (резали заново) — убрать; основной кусок, который сохранён от другой фразы, не трогаем."""
@@ -1134,10 +1178,6 @@ class RsCutter:
         """Сохранить куски фразы r: только числа; значение столбца — один раз (первое уверенное прочтение);
         запасные — только у сохранённого значения и только уверенные."""
         files = self.written.setdefault(r, [])
-        ph = self.phr.get(r)
-        if ph:
-            self._write(ph["file"], ph["start"], ph["end"])
-            files.append(ph["file"])
         chosen = set()
         for pc in self.cands[r]:
             if pc["role"] != 'main' or not pc["num"]:
@@ -1299,7 +1339,7 @@ def rs_phrase_table(texts):
     return {"phrases": phrases, "tiers": {'A': RS_PHR_TIER}, "skipped": []}
 
 
-def rs_run(model, wav_path, table, out_dir, log=None, stop=None, rec_words=None, workers=1, part=None):
+def rs_run(model, wav_path, table, out_dir, log=None, stop=None, rec_words=None, workers=1, part=None, norm_ref=None):
     """Разбор записи: распознать → выровнять → нарезать. Куски пишутся в out_dir по ходу распознавания.
     log(dict) — ход работы: {"stage", "pct"} и подробности {"asr": …}, {"cut": …}, {"live": …}.
     rec_words — готовое распознавание (повторный разбор без распознавания).
@@ -1311,6 +1351,7 @@ def rs_run(model, wav_path, table, out_dir, log=None, stop=None, rec_words=None,
     db, thr = rs_envelope(a16, 16000)
     cut = RsCutter(model, wav_path, table, out_dir, a16, db, thr, log, stop)
     cut.workers = max(1, int(workers))
+    cut.set_norm_ref(norm_ref)
     if rec_words is None:
         log({"stage": "asr", "pct": 0})
         last = {"pos": 0.0}
@@ -1448,7 +1489,7 @@ def rs_worker_main(job_path):
         def log(d):
             rs_apply_log(state, d)
             write()
-        res = {"rec": None, "skip": True} if job.get("only_phrases") else rs_run(model, job["wav"], table, job["out"], log, stop, rec, 1, part)
+        res = {"rec": None, "skip": True} if job.get("only_phrases") else rs_run(model, job["wav"], table, job["out"], log, stop, rec, 1, part, job.get("norm_ref"))
         if res is not None and job.get("phr_wav") and not stop():
             texts = rs_start_texts(table)
             if texts:                                          # начальные фразы — из отдельной записи фраз
@@ -1524,9 +1565,26 @@ def rs_sum_files(dirs):
 RS_CACHE_DIR = os.path.join(os.path.expanduser('~'), '.gvox', 'rsum_cache')
 
 
-def rs_out_dir(wav_path):
-    """Папка кусков рядом с записью; занята — «_2», «_3»… (ничего не перезаписываем)."""
+def rs_out_dir(wav_path, resume=False):
+    """Папка кусков рядом с записью; занята — «_2», «_3»… (ничего не перезаписываем).
+    resume — разбор этой записи прерван (есть недораспознанные пачки): продолжаем в ту же, самую свежую папку с кусками."""
     base = os.path.splitext(wav_path)[0] + '_куски'
+    if resume:
+        cf = _rs_cache_file(wav_path)
+        if cf and os.path.exists(cf + '.part'):
+            best = None
+            for n in range(1, 100):
+                d = base if n == 1 else f'{base}_{n}'
+                if not os.path.isdir(d):
+                    if n > 1:
+                        break
+                    continue
+                if os.listdir(d):
+                    t = os.path.getmtime(d)
+                    if best is None or t >= best[0]:
+                        best = (t, d)
+            if best:
+                return best[1]
     out, n = base, 1
     while os.path.exists(out) and os.listdir(out):
         n += 1
@@ -1733,7 +1791,7 @@ class RawSumsMixin:
             return {"error": "Для нарезки фраз нужна модель в папке (как для разбора в фоне)."}
         st["only_phrases"] = bool(only_phrases)
         st.update(run=True, stop=False, stage='model', pct=0, msg='', result=None, need_model=False,
-                  out=st["out"] if only_phrases else rs_out_dir(st["audio"]), started=time.time(), stage_t=time.time(),
+                  out=st["out"] if only_phrases else rs_out_dir(st["audio"], resume=bool(reuse_asr)), started=time.time(), stage_t=time.time(),
                   ended=None, info={})
         threading.Thread(target=self._rsum_boot, args=(bool(reuse_asr),), daemon=True).start()
         return self.rsum_state()
@@ -1837,7 +1895,7 @@ class RawSumsMixin:
 
         try:
             info["workers"] = getattr(self, '_rsum_workers', 1)
-            res = rs_run(model, st["audio"], st["tdata"], st["out"], log=log, stop=lambda: st["stop"], rec_words=rec,
+            res = rs_run(model, st["audio"], st["tdata"], st["out"], log=log, stop=lambda: st["stop"], rec_words=rec, norm_ref=st.get("ctx_start"),
                          workers=info["workers"])
             if res is None:
                 st["msg"] = 'Остановлено. Готовые куски остались в папке.'
@@ -1876,7 +1934,7 @@ class RawSumsMixin:
         job = {"wav": st["audio"], "table": st["table"], "out": st["out"], "model": model_path, "threads": threads,
                "cache": cache, "part": (cache + '.part') if cache else None, "reuse": bool(reuse_asr),
                "phr_wav": st.get("phr_audio") if st.get("phr_audio") and os.path.exists(st["phr_audio"]) else None,
-               "only_phrases": bool(st.get("only_phrases")),
+               "only_phrases": bool(st.get("only_phrases")), "norm_ref": st.get("ctx_start"),
                "state": os.path.join(jd, 'state.json'), "stop": os.path.join(jd, 'stop')}
         with open(os.path.join(jd, 'job.json'), 'w', encoding='utf-8') as f:
             json.dump(job, f, ensure_ascii=False)

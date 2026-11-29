@@ -572,3 +572,59 @@ def test_ensure_ct2_vocabulary_from_tokenizer(tmp_path):
     assert v[:2] == ['a', 'b'] and v[3] == 'd' and v[4] == '<|endoftext|>' and len(v) == 5 and v[2].startswith('<|unused')
     (tmp_path / 'vocabulary.json').write_text('["keep"]', encoding='utf-8')
     assert not ensure_ct2_vocabulary(str(tmp_path)) and (tmp_path / 'vocabulary.json').read_text(encoding='utf-8') == '["keep"]'
+
+
+def _seq_rec(seq):
+    rec, words_t, t = [], [], 0.5
+    for s in seq:
+        for w in s.split():
+            rec.append((w, t, t + 0.35, 1.0))
+            words_t.append((t, t + 0.35))
+            t += 0.55
+        t += 3.0
+    return rec, words_t
+
+
+def test_pieces_normalized_to_start_and_no_phrase_files(tmp_path):
+    """Выгрузка: громкость каждого куска — как у start; папки «_фразы» нет; без start — куски байт в байт."""
+    from pydub import AudioSegment
+    from core.tts_flow import TtsFlowMixin
+    table = rs_read_grid(GRID)
+    rec, words_t = _seq_rec(['сумма к оплате один миллион две тысячи одна тенге'])
+    wav = tmp_path / 'запись.wav'
+    x = tone_track(words_t)
+    write_wav16(str(wav), x)
+    ref = tmp_path / 'start.wav'
+    write_wav16(str(ref), tone_track([(0.1, 1.5)]) * 1.8)                      # start заметно громче записи
+    plain = rs_run(None, str(wav), table, str(tmp_path / 'plain'), rec_words=rec)
+    norm = rs_run(None, str(wav), table, str(tmp_path / 'norm'), rec_words=rec, norm_ref=str(ref))
+    assert plain and norm and not os.path.exists(str(tmp_path / 'norm' / '_фразы'))
+    ref_l = TtsFlowMixin._loudness(AudioSegment.from_file(str(ref)))
+    n = 0
+    for pc in norm["pieces"]:
+        if pc["role"] != 'main':
+            continue
+        a = TtsFlowMixin._loudness(AudioSegment.from_file(os.path.join(str(tmp_path / 'norm'), pc["file"])))
+        b = TtsFlowMixin._loudness(AudioSegment.from_file(os.path.join(str(tmp_path / 'plain'), pc["file"])))
+        if a is None or b is None:
+            continue
+        n += 1
+        assert abs(a - ref_l) < 2.0 and abs(b - ref_l) > 3.0                    # выровнено, а без start — как в записи
+    assert n >= 2
+
+
+def test_resume_goes_to_same_folder(tmp_path, monkeypatch):
+    """Разбор прерван (есть .part) — продолжаем в ту же папку; закончен — новая «_2»."""
+    import core.raw_sums as rsmod
+    wav = tmp_path / 'запись.wav'
+    wav.write_bytes(b'RIFF')
+    monkeypatch.setattr(rsmod, 'RS_CACHE_DIR', str(tmp_path / 'cache'))
+    os.makedirs(str(tmp_path / 'cache'))
+    out = tmp_path / 'запись_куски'
+    os.makedirs(str(out / '1 - 100 млн'))
+    (out / '1 - 100 млн' / '1.wav').write_bytes(b'x')
+    assert rsmod.rs_out_dir(str(wav), resume=True) == str(tmp_path / 'запись_куски_2')   # распознавание закончено — новая папка
+    cf = rsmod._rs_cache_file(str(wav))
+    open(cf + '.part', 'w').write('{}')
+    assert rsmod.rs_out_dir(str(wav), resume=True) == str(out)                            # прервано — в ту же
+    assert rsmod.rs_out_dir(str(wav), resume=False) == str(tmp_path / 'запись_куски_2')   # «Сначала» — новая
