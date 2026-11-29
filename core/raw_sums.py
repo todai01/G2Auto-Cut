@@ -336,11 +336,20 @@ def rs_rec_words(words):
 _SIM_CACHE = {}
 
 
+_NUM_CANON = {'одна': 'один', 'две': 'два', 'тысячи': 'тысяча', 'тысяч': 'тысяча', 'миллиона': 'миллион', 'миллионов': 'миллион'}
+
+
 def rs_sim(a, b):
     key = (a, b)
     v = _SIM_CACHE.get(key)
     if v is None:
-        v = 1.0 if a == b else difflib.SequenceMatcher(None, a, b).ratio()
+        if a == b:
+            v = 1.0
+        elif a in _LEX_SET and b in _LEX_SET:
+            # два РАЗНЫХ числа («восемьдесят» и «пятьдесят») — не «почти то же слово»: диктор назвал другую сумму
+            v = 1.0 if _NUM_CANON.get(a, a) == _NUM_CANON.get(b, b) else 0.1
+        else:
+            v = difflib.SequenceMatcher(None, a, b).ratio()
         if len(_SIM_CACHE) > 200000:
             _SIM_CACHE.clear()
         _SIM_CACHE[key] = v
@@ -473,7 +482,8 @@ def rs_align(rec, phrases, beam=RS_BEAM):
                     "i0": a["pairs"][0][0], "i1": a["pairs"][-1][0],
                     "j0": min(js), "j1": max(js), "matched": len(good),
                     "complete": cell_of[min(js)] == 0 and cell_of[max(js)] == ncell - 1
-                    and max(js) == L[r] - 1 and len(good) >= max(1, L[r] - 2)})
+                    and max(js) == L[r] - 1 and len(good) >= max(1, L[r] - 2)
+                    and all(j in set(js) for j, w in enumerate(phrases[r]["words"]) if w in _LEX_SET)})
     return out
 
 
@@ -1020,7 +1030,14 @@ def rs_force_align(model, a16, t0, t1, words):
 
 
 def rs_text_sim(heard, words):
-    """Сходство распознанного куска с текстом ячейки (по буквам, без пробелов)."""
+    """Сходство распознанного куска с текстом ячейки. Числа — по СЛОВАМ: другое число («восемьдесят восемь» вместо
+    «пятьдесят восемь») — не совпадение, хотя по буквам похоже; иначе — по буквам, без пробелов."""
+    if heard and words and all(w in _LEX_SET for w in heard) and all(w in _LEX_SET for w in words):
+        a = [_NUM_CANON.get(w, w) for w in heard]
+        b = [_NUM_CANON.get(w, w) for w in words]
+        if a == b:
+            return 1.0
+        return min(0.55, difflib.SequenceMatcher(None, a, b).ratio())
     a, b = ''.join(heard), ''.join(words)
     if not a or not b:
         return 0.0

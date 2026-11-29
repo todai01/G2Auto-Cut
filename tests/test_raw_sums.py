@@ -666,3 +666,28 @@ def test_trim_piece_drops_foreign_words(tmp_path):
     ok = {"text": 'восемьсот', "start": 3.4, "end": 4.4}                 # лишнего нет — не трогаем
     cut._trim_piece(ok)
     assert not ok.get("trimmed") and ok["start"] == 3.4
+
+
+def test_misread_number_is_not_accepted_wait_for_expected():
+    """Диктор назвал ДРУГУЮ сумму (по буквам похожую: «восемьдесят» вместо «пятьдесят») — это не прочтение строки таблицы;
+    основной становится перечитанная правильно попытка. Без правильной — попытка не «полная»."""
+    from core.raw_sums import rs_text_sim
+    ph = rs_read_grid(GRID)["phrases"]
+    seq = ['сумма к оплате два миллиона четыре тысячи два тенге',         # 4 вместо 3
+           'ой',
+           'сумма к оплате два миллиона три тысячи два тенге']           # перечитал
+    rec, t = [], 0.0
+    for s_ in seq:
+        r, t = rec_of(s_, t)
+        rec += r
+        t += 1.0
+    at = rs_align(rec, ph)
+    ch = rs_choose(at, ph)
+    r1 = [a for a in at if a["r"] == 1]
+    assert len(r1) >= 1 and ch[1]["main"] == [k for k, a in enumerate(at) if a["r"] == 1][-1]
+    assert at[ch[1]["main"]]["complete"] and not any(a["complete"] for a in at[:ch[1]["main"]] if a["r"] == 1)
+    only = rec_of('сумма к оплате два миллиона четыре тысячи два тенге')[0]
+    a1 = rs_align(only, ph)
+    assert not any(a["complete"] and a["r"] == 1 for a in a1)             # неверное число — не полная попытка строки
+    assert rs_text_sim('восемьдесят восемь тысяч'.split(), 'пятьдесят восемь тысяч'.split()) < 0.6
+    assert rs_text_sim('пятьдесят восемь тысячи'.split(), 'пятьдесят восемь тысяч'.split()) == 1.0
