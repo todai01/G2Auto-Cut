@@ -5488,7 +5488,7 @@ let isProcessing = false;
             let btn = document.getElementById('btnRsumAud'), was = btn.innerHTML;
             btn.disabled = true; btn.innerHTML = '<span class="bsynth-spin"></span> Собираю…';
             let r;
-            try { r = await pywebview.api.rsum_to_audacity(!!fresh); } finally { btn.innerHTML = was; btn.disabled = false; }
+            try { r = fresh === true ? await pywebview.api.rsum_to_audacity(true) : await pywebview.api.rsum_to_audacity(); } finally { btn.innerHTML = was; btn.disabled = false; }
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             showBeautifulAlert(`<b>${r.appended ? `Тот же проект пополнен: новых кусков ${r.added}` : 'Проект в Audacity собран'}</b><br><br>${r.tracks.map(t => `${escapeHtml(t.name)}: ${t.n}`).join('<br>')}`
                 + (r.project ? `<br><br><span class="tts-dim">${escapeHtml(r.project)}</span>` : '')
