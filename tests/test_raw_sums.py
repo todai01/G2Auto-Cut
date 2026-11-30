@@ -730,3 +730,33 @@ def test_portion_pauses_after_n_phrases_and_resumes(tmp_path, monkeypatch):
     assert json.load(open(part + '.portion'))["done"] == r["n"]
     r2 = rs_run(None, str(wav), table, str(tmp_path / 'o'), part=part, portion=1)
     assert r2 and r2.get("paused") and r2["n"] > r["n"]            # следующая порция — дальше, а не заново
+
+
+def test_worker_lock_and_retry(tmp_path, monkeypatch):
+    """Один процесс разбора на запись: чужой живой — отказ с понятным текстом; мёртвый — замок снимается; занятый файл — повтор."""
+    import os
+    import subprocess
+    import sys
+    import core.raw_sums as rsmod
+    cache = str(tmp_path / 'abc.json')
+    assert rsmod.rs_lock_take(cache) is None and open(cache + '.lock').read() == str(os.getpid())
+    rsmod.rs_lock_free(cache)
+    assert not os.path.exists(cache + '.lock')
+    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+    try:
+        open(cache + '.lock', 'w').write(str(p.pid))
+        assert rsmod.rs_lock_take(cache) == p.pid                      # чужой процесс жив — не лезем
+    finally:
+        p.kill()
+        p.wait()
+    assert rsmod.rs_lock_take(cache) is None                            # умер — замок наш
+    rsmod.rs_lock_free(cache)
+    n = {"k": 0}
+
+    def flaky():
+        n["k"] += 1
+        if n["k"] < 3:
+            raise PermissionError(32, 'занят')
+        return 'ok'
+    monkeypatch.setattr(rsmod.time, 'sleep', lambda s: None)
+    assert rsmod.rs_retry(flaky) == 'ok' and n["k"] == 3

@@ -1562,6 +1562,79 @@ def _rs_load_model(path, threads):
     return m
 
 
+def rs_retry(fn, *args, tries=30, delay=0.5):
+    """Файл на миг занят (антивирус, второй процесс — WinError 32 / 5): пробуем ещё, до ~15 с."""
+    for k in range(tries):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if k == tries - 1:
+                raise
+        except OSError as e:
+            if k == tries - 1 or getattr(e, 'winerror', None) not in (32, 5, 33):
+                raise
+        time.sleep(delay)
+
+
+def rs_pid_alive(pid):
+    """Жив ли процесс с таким номером (Windows — OpenProcess, иначе kill 0)."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == 'nt':
+        try:
+            import ctypes
+            h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+            if not h:
+                return False
+            code = ctypes.c_ulong()
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+            ctypes.windll.kernel32.CloseHandle(h)
+            return bool(ok) and code.value == 259
+        except Exception:
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def rs_lock_take(cache):
+    """Один разбор одной записи за раз: файл <кэш>.lock с номером процесса. → None (взяли) или номер живого процесса,
+    который уже разбирает эту запись (прежний разбор остался в фоне — иначе два процесса писали бы один файл)."""
+    if not cache:
+        return None
+    lock = cache + '.lock'
+    try:
+        with open(lock, 'r', encoding='utf-8') as f:
+            other = int(f.read().strip() or 0)
+        if other and other != os.getpid() and rs_pid_alive(other):
+            return other
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(lock, 'w', encoding='utf-8') as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
+    return None
+
+
+def rs_lock_free(cache):
+    try:
+        if cache and os.path.exists(cache + '.lock'):
+            with open(cache + '.lock', 'r', encoding='utf-8') as f:
+                mine = int(f.read().strip() or 0) == os.getpid()
+            if mine:
+                os.remove(cache + '.lock')
+    except (OSError, ValueError):
+        pass
+
+
 def rs_worker_main(job_path):
     """Разбор в отдельном процессе (GVox.exe --rsum-worker <job.json>): окно не ждёт, у процесса пониженный приоритет —
     Студия и прослушка не заикаются. Ход — в файл state (окно его читает), стоп — файл stop (дописывается пачка).
@@ -1585,6 +1658,12 @@ def rs_worker_main(job_path):
             pass
     stop = lambda: os.path.exists(job["stop"])
     write(True)
+    other = rs_lock_take(job.get("cache"))
+    if other:
+        state["error"] = (f'Эта запись уже разбирается в другом процессе (GVox.exe, номер {other}) — он остался в фоне от прежнего запуска. '
+                          'Дождитесь конца или завершите его в диспетчере задач и запустите разбор снова.')
+        write(True)
+        return 0
     try:
         t0 = time.time()
         model = _rs_load_model(job["model"], job["threads"])
@@ -1597,7 +1676,7 @@ def rs_worker_main(job_path):
         state["info"]["cached"] = rec is not None
         part = job.get("part")
         if part and not job.get("reuse") and os.path.exists(part):
-            os.remove(part)                                    # «заново» — прежние пачки не берём
+            rs_retry(os.remove, part)                          # «заново» — прежние пачки не берём
 
         def log(d):
             rs_apply_log(state, d)
@@ -1627,14 +1706,15 @@ def rs_worker_main(job_path):
                 os.makedirs(os.path.dirname(job["cache"]), exist_ok=True)
                 with open(job["cache"] + '.tmp', 'w', encoding='utf-8') as f:
                     json.dump(res["rec"], f, ensure_ascii=False)
-                os.replace(job["cache"] + '.tmp', job["cache"])
+                rs_retry(os.replace, job["cache"] + '.tmp', job["cache"])
                 for junk in ((part, part + '.portion') if part else ()):
                     if os.path.exists(junk):
-                        os.remove(junk)
+                        rs_retry(os.remove, junk)
             state["done"] = True
     except Exception as e:
         state["error"] = f'{e}'
         state["trace"] = traceback.format_exc()[-3000:]
+    rs_lock_free(job.get("cache"))
     write(True)
     return 0
 
