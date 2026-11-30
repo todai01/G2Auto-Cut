@@ -325,6 +325,14 @@ class RsumAudacityMixin:
         if not any(t["name"] == 'Сборка' and id(t) in got for t in tracks):
             a.send_command('NewMonoTrack:')                      # пустой рабочий стол — со второй дорожки начинается сборка
             a.send_command(f'SetTrack: Track={self._aud_tracks_n() - 1} Name="Сборка"')
+        first, first_err = None, None
+        if st.get("tdata"):                                 # на дорожку «Сборка» — первая сборка: start, млн, сотни, тысячи, сотни (дубль), тенге, end
+            try:
+                first = self.rsum_loop_prepare()
+                if first.get("error"):
+                    first_err, first = first["error"], None
+            except Exception as e:
+                first_err = str(e)
         a.send_command('SelectNone:')
         a.send_command('SelectTime: Start=0 End=20 RelativeTo=ProjectStart')
         a.send_command('ZoomSel:')
@@ -351,4 +359,6 @@ class RsumAudacityMixin:
                 pass
         if running:
             warn = ((warn + ' ') if warn else '') + 'Разбор ещё идёт: в проекте то, что уже нарезано. Новые куски — следующим нажатием «В Audacity» (они добавятся в этот же проект).'
-        return {"ok": True, "tracks": summary, "project": project, "warn": warn, "running": running}
+        if first_err:
+            warn = ((warn + ' ') if warn else '') + f'Первую сборку на дорожку «Сборка» не положил: {first_err}'
+        return {"ok": True, "tracks": summary, "project": project, "warn": warn, "running": running, "first": first}

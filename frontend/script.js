@@ -5495,13 +5495,34 @@ let isProcessing = false;
                 + (r.warn ? `<br><br><span class="clone-bad">${escapeHtml(r.warn)}</span>` : ''));
         }
 
+        async function rsumLoopRefresh() {
+            let r = await pywebview.api.rsum_loop_state(), el = document.getElementById('loopInfo'); if (!el || !r) return;
+            el.innerHTML = r.pending ? `Ожидает экспорта: сборка № ${r.row + 1} — <b>${r.total}</b> <span class="tts-dim">${escapeHtml(r.text || '')}</span> · готово сборок: ${r.done}`
+                : `Сборка не подготовлена. Готово сборок: ${r.done}. Нажмите «Собрать следующую в Audacity».`;
+        }
+        async function rsumLoopPrepare() {
+            let r = await pywebview.api.rsum_loop_prepare();
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            if (r && r.finished) showBeautifulAlert(escapeHtml(r.message));
+            else showToast(`Сборка ${r.total} на дорожке «Сборка»: ${r.order.join(' · ')}`, 7000);
+            rsumLoopRefresh();
+        }
+        async function rsumLoopExport() {
+            let btn = document.getElementById('btnLoopExport'), was = btn.innerText; btn.disabled = true; btn.innerText = 'Экспортирую…';
+            let r;
+            try { r = await pywebview.api.rsum_loop_export(); } finally { btn.disabled = false; btn.innerText = was; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); rsumLoopRefresh(); return; }
+            let nx = r.next || {};
+            showToast(`Сохранено кусков: ${r.saved.length} (сборка ${r.total}). ` + (nx.ok ? `Следующая: ${nx.total}` : (nx.message || nx.error || '')), 6000);
+            rsumLoopRefresh();
+        }
         // ---- авто-сборка сумм по шаблону первой сборки ----
         let asmItems = [], asmSel = 0;
         async function openRsumAsm() {
             document.getElementById('rsumAsmOverlay').style.display = 'flex';
             let r = await pywebview.api.rsum_asm_list();
             asmItems = (r && r.items) || []; asmSel = Math.max(0, asmItems.findIndex(x => x.status !== 'ok'));
-            asmRender();
+            asmRender(); rsumLoopRefresh();
         }
         function closeRsumAsm() { document.getElementById('rsumAsmOverlay').style.display = 'none'; try { pywebview.api.listen_stop_play && pywebview.api.listen_stop_play(); } catch (e) {} }
         function asmRender() {

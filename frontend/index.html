@@ -480,6 +480,15 @@
                 <button class="modal-close" onclick="closeRsumAsm()" title="Закрыть">&times;</button>
             </div>
             <div class="clone-step">
+                <div style="background:var(--card2,#1d222b);border-radius:12px;padding:12px;margin:0 0 12px">
+                    <div style="font-weight:700;margin-bottom:6px">Срезка по одной сборке</div>
+                    <div class="modal-hint" id="loopInfo" style="margin:0 0 8px">…</div>
+                    <div class="field-row" style="gap:8px;flex-wrap:wrap">
+                        <button class="custom-alert-btn" id="btnLoopExport" onclick="rsumLoopExport()" title="Читает дорожку «Сборка»: start пропускает, сохраняет миллион, сотни, тысячи, тенге; дубль сотен и end пропускает; потом кладёт следующую сборку">Экспортировать сборку</button>
+                        <button class="custom-alert-btn" onclick="rsumLoopPrepare()" title="Положить на дорожку «Сборка» следующую сборку (прежнее содержимое дорожки уберу)">Собрать следующую в Audacity</button>
+                    </div>
+                    <div class="modal-hint" style="margin:8px 0 0">На дорожке «Сборка»: start · миллион · сто · тысяча · сто (дубль) · тенге · end. Срежьте и расставьте клипы по времени, ничего не удаляя целиком.</div>
+                </div>
                 <p class="modal-hint" style="margin:0 0 8px">Паузы берутся из вашей <b>первой сборки</b> на дорожке «Сборка» открытого проекта Audacity. Остальные строки таблицы собираются из кусков с такими же паузами.</p>
                 <div class="field-row" style="gap:8px;flex-wrap:wrap;align-items:center">
                     <button class="custom-alert-btn" onclick="rsumAsmTemplate()">Шаблон из Audacity</button>
