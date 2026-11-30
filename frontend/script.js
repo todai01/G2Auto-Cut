@@ -5516,66 +5516,12 @@ let isProcessing = false;
             showToast(`Сохранено кусков: ${r.saved.length} (сборка ${r.total}). ` + (nx.ok ? `Следующая: ${nx.total}` : (nx.message || nx.error || '')), 6000);
             rsumLoopRefresh();
         }
-        // ---- авто-сборка сумм по шаблону первой сборки ----
-        let asmItems = [], asmSel = 0;
+        // ---- срезка сумм по одной сборке ----
         async function openRsumAsm() {
             document.getElementById('rsumAsmOverlay').style.display = 'flex';
-            let r = await pywebview.api.rsum_asm_list();
-            asmItems = (r && r.items) || []; asmSel = Math.max(0, asmItems.findIndex(x => x.status !== 'ok'));
-            asmRender(); rsumLoopRefresh();
+            rsumLoopRefresh();
         }
-        function closeRsumAsm() { document.getElementById('rsumAsmOverlay').style.display = 'none'; try { pywebview.api.listen_stop_play && pywebview.api.listen_stop_play(); } catch (e) {} }
-        function asmRender() {
-            let box = document.getElementById('asmList');
-            let ok = asmItems.filter(x => x.status === 'ok').length;
-            document.getElementById('asmInfo').innerText = asmItems.length ? `Собрано: ${asmItems.length} · принято: ${ok}` : 'Пока ничего не собрано.';
-            box.innerHTML = asmItems.map((x, i) => `<div class="row" data-i="${i}" onclick="asmPick(${i})" style="display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:10px;cursor:pointer;background:${i === asmSel ? 'var(--card2,#1d222b)' : 'transparent'}">
-                <span style="width:110px;font-variant-numeric:tabular-nums"><b>${x.total}</b></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" class="tts-dim">${escapeHtml(x.text || '')}</span>
-                <span style="flex:none;white-space:nowrap;color:${x.status === 'ok' ? 'var(--ok,#34d399)' : 'var(--dim,#9aa4b2)'}">${x.status === 'ok' ? '✓ принята' : 'новая'}</span>
-                <button class="custom-alert-btn" style="flex:none;width:auto;min-width:0;height:30px;padding:0 12px" onclick="event.stopPropagation();asmPlay(${i})">▶</button>
-                <button class="custom-alert-btn" style="flex:none;width:auto;min-width:0;height:30px;padding:0 12px" onclick="event.stopPropagation();asmFix(${i})" title="Отправить на правку в Audacity (новой дорожкой)">Правка</button></div>`).join('');
-            let cur = box.querySelector(`[data-i="${asmSel}"]`); if (cur) cur.scrollIntoView({ block: 'nearest' });
-        }
-        function asmPick(i) { asmSel = i; asmRender(); }
-        async function asmPlay(i) { asmSel = i; asmRender(); let r = await pywebview.api.rsum_asm_play(i); if (r && r.error) showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); }
-        async function asmAccept() {
-            if (!asmItems.length) return;
-            let r = await pywebview.api.rsum_asm_mark(asmSel, 'ok');
-            if (r && r.items) asmItems = r.items;
-            if (asmSel < asmItems.length - 1) asmSel++;
-            asmRender(); asmPlay(asmSel);
-        }
-        async function asmFix(i) {
-            let r = await pywebview.api.rsum_asm_fix(i === undefined ? asmSel : i);
-            if (r && r.error) showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); else showToast('Сборка — новой дорожкой «Правка…» в Audacity');
-        }
-        async function rsumAsmTemplate() {
-            document.getElementById('asmInfo').innerText = 'Читаю первую сборку из Audacity…';
-            let r = await pywebview.api.rsum_asm_template();
-            if (r && r.error) { document.getElementById('asmInfo').innerText = ''; showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
-            let g = Object.entries(r.gaps_ms).map(([k, v]) => `${escapeHtml(k)}: <b>${v} мс</b>`).join('<br>');
-            showBeautifulAlert(`<b>Шаблон прочитан</b><br><br>${g}` + (r.start_ms != null ? `<br>после начала: <b>${r.start_ms} мс</b>` : '') + (r.end_ms != null ? `<br>перед концом: <b>${r.end_ms} мс</b>` : ''));
-            asmRender();
-        }
-        async function rsumAsmBuild() {
-            let btn = document.getElementById('btnAsmBuild'), was = btn.innerText; btn.disabled = true; btn.innerText = 'Собираю…';
-            let r;
-            try { r = await pywebview.api.rsum_asm_build(parseInt(document.getElementById('asmGap').value, 10)); } finally { btn.disabled = false; btn.innerText = was; }
-            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
-            asmItems = r.items || []; if (asmSel >= asmItems.length) asmSel = 0;
-            asmRender();
-            showToast(`Собрано новых: ${r.made}${r.waiting ? ` · ждут кусков: ${r.waiting}` : ''}${r.template ? '' : ' · паузы без шаблона'}`, 5000);
-            if (r.made && asmItems.length) asmPlay(asmSel);
-        }
-        document.addEventListener('keydown', e => {
-            let ov = document.getElementById('rsumAsmOverlay');
-            if (!ov || ov.style.display !== 'flex' || e.target.matches('input,textarea')) return;
-            if (e.key === 'ArrowDown') { e.preventDefault(); asmPick(Math.min(asmItems.length - 1, asmSel + 1)); }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); asmPick(Math.max(0, asmSel - 1)); }
-            else if (e.key === ' ') { e.preventDefault(); asmPlay(asmSel); }
-            else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); asmAccept(); }
-            else if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') { e.preventDefault(); asmFix(); }
-        }, true);
+        function closeRsumAsm() { document.getElementById('rsumAsmOverlay').style.display = 'none'; }
         async function rsumStop() {
             await pywebview.api.rsum_stop();
             rsumEvent(await pywebview.api.rsum_state());
