@@ -45,25 +45,59 @@ async function listenStart() {
 }
 
 // ----- «Только таблица»: записей нет — имена синтезируются по одному (R) и сразу слушаются -----
+// Небольшое окно с полями ввода: fields — [{label, value, type}], → массив значений или null (отмена).
+function listenForm(title, hint, fields, okText = 'Далее') {
+    return new Promise(resolve => {
+        let ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);backdrop-filter:blur(3px)';
+        ov.innerHTML = `<form style="background:var(--card,#171b22);border:1px solid var(--line,#262c37);border-radius:16px;padding:22px;width:min(460px,92vw);max-height:88vh;overflow:auto;display:flex;flex-direction:column;gap:12px">
+            <b style="font-size:16px">${title}</b><span class="tts-dim">${hint}</span>
+            ${fields.map((f, i) => `<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim,#9aa4b2)">${escapeHtml(f.label)}
+                <input data-i="${i}" type="${f.type || 'text'}" value="${escapeHtml(String(f.value ?? ''))}" ${f.type === 'number' ? 'min="1" step="1"' : ''}
+                    style="height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#313948);background:var(--bg,#0e1116);color:inherit;font:inherit"></label>`).join('')}
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+                <button type="button" class="custom-alert-btn" data-c="1">Отмена</button><button class="custom-alert-btn custom-alert-btn--primary">${escapeHtml(okText)}</button></div></form>`;
+        document.body.appendChild(ov);
+        let done = v => { ov.remove(); resolve(v); };
+        ov.querySelector('[data-c]').onclick = () => done(null);
+        ov.querySelector('form').onsubmit = e => { e.preventDefault(); done([...ov.querySelectorAll('input')].map(x => x.value)); };
+        ov.querySelector('input').focus();
+        ov.querySelector('input').select();
+    });
+}
+
 async function listenStartTableOnly() {
-    let ok = await showBeautifulAlert('<b>Только таблица · шаг 1 из 3</b><br><br><b>Таблица с именами</b> (.xlsx): список имён в одной колонке — '
+    let first = await showBeautifulChoice('<b>Только таблица · синтез</b><br><br>Вы начинаете новую работу — или открываете <b>свою часть</b>, '
+        + 'которую уже подготовили при разбивке имён между сотрудниками?', 'Новая таблица', 'Открыть свою часть', 'P', 'Отмена');
+    if (!first) return;
+    if (first === 'alt') return listenOpenPart();
+    let ok = await showBeautifulAlert('<b>Только таблица · шаг 1</b><br><br><b>Таблица с именами</b> (.xlsx): список имён в одной колонке — '
         + 'шапку («Имя») пропущу, колонку найду сам.');
     if (!ok) return;
     let r = await pywebview.api.listen_pick_table();
     if (!r || r.error === 'cancel') return;
     if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
     LS = r;
-    ok = await showBeautifulAlert(`<b>Шаг 2 из 3</b><br><br>В таблице имён: <b>${r.rows.length}</b>.<br><br>Выберите <b>папку для результата</b> — туда лягут синтезированные имена `
+    let how = await showBeautifulChoice(`<b>В таблице имён: ${r.rows.length}</b><br><br>Работаете один — или делим имена поровну между несколькими сотрудниками `
+        + '(у каждого будет своя папка со своей частью таблицы)?', 'Работаю один', 'Разделить между сотрудниками', 'D', 'Отмена');
+    if (!how) return;
+    if (how === 'alt') return listenSplit(r.rows.length);
+    ok = await showBeautifulAlert('<b>Шаг 2</b><br><br>Выберите <b>папку для результата</b> — туда лягут синтезированные имена '
         + '(можно создать новую пустую). Записи в ней не нужны.');
     if (!ok) return;
     r = await pywebview.api.listen_pick_output();
     if (!r || r.error === 'cancel') return;
     if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
     LS = r;
-    ok = await showBeautifulAlert('<b>Шаг 3 из 3</b><br><br>Папка <b>«Фразы_Переменные»</b> с вашей <b>начальной фразой</b> (start): по её громкости выравнивается каждое имя, '
+    await listenTableOnlyGo();
+}
+
+// шаги «начальная фраза» и голос — общие для одиночной работы и для своей части
+async function listenTableOnlyGo() {
+    let ok = await showBeautifulAlert('<b>Начальная фраза</b><br><br>Папка <b>«Фразы_Переменные»</b> с вашей <b>начальной фразой</b> (start): по её громкости выравнивается каждое имя, '
         + 'и имя слышно внутри фразы. Отметьте «Начало» (и «Конец», если есть).');
     if (ok) {
-        r = await pywebview.api.listen_pick_phrases();
+        let r = await pywebview.api.listen_pick_phrases();
         if (r && r.error && r.error !== 'cancel') showBeautifulAlert('⚠️ ' + escapeHtml(r.error));
         if (r && !r.error) { LS = r; await listenPhrOpen(); }
     }
@@ -71,8 +105,49 @@ async function listenStartTableOnly() {
     if (await listenVoiceReady()) {                                  // голос и образец — сразу, дальше имена синтезируются сами
         let pos = LS.pos; LS = await pywebview.api.listen_autosynth_kick(); LS.pos = pos;
         listenRenderList(); listenRenderSynth();
-        showToast('Авто-синтез: первое имя уже синтезируется. Слушайте, Enter — сохранить; следующее синтезируется само и сразу звучит', 8000);
+        showToast('Авто-синтез: первое имя уже синтезируется. Слушайте, Enter — сохранить; следующее синтезируется само и сразу звучит в фразе', 8000);
     }
+}
+
+// разбивка: сколько человек → поровну → кто делает каждую часть → папки
+async function listenSplit(total) {
+    let inf = await pywebview.api.listen_split_info();
+    if (!inf || inf.error) { showBeautifulAlert('⚠️ ' + escapeHtml(inf && inf.error || 'Нет таблицы')); return; }
+    let a = await listenForm('Сколько человек будут работать?', `Имён: <b>${inf.total}</b>. Предлагаю <b>${inf.suggest}</b> — примерно по ${Math.round(inf.total / inf.suggest)} имён на человека. Можно изменить.`,
+        [{ label: 'Число человек', value: inf.suggest, type: 'number' }]);
+    if (!a) return;
+    let k = Math.max(1, Math.min(inf.total, parseInt(a[0], 10) || inf.suggest));
+    let base = Math.floor(inf.total / k), extra = inf.total % k, pos = 0, fields = [];
+    for (let i = 0; i < k; i++) {
+        let n = base + (i < extra ? 1 : 0);
+        fields.push({ label: `Часть ${i + 1} · имена ${pos + 1}–${pos + n} (${n})`, value: `Сотрудник ${i + 1}` });
+        pos += n;
+    }
+    let who = await listenForm('Кто делает каждую часть?', 'Впишите имя того, кто будет заниматься этой частью. По имени назову папку.', fields, 'Создать папки');
+    if (!who) return;
+    showToast('Создаю папки…', 2500);
+    let r = await pywebview.api.listen_split_make(who);
+    if (!r || r.error === 'cancel') return;
+    if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+    let open = await showBeautifulConfirm(`<b>Готово: ${r.parts.length} ${r.parts.length === 1 ? 'часть' : 'частей'}</b><br><br>`
+        + r.parts.map(p => `${escapeHtml(p.who)} — ${p.n} имён (${p.from}–${p.to})`).join('<br>')
+        + `<br><br>Раздайте папки. Каждый открывает <b>свою</b>: Прослушка → «Только таблица» → «Открыть свою часть». `
+        + `Общая сводка — «Разбивка.xlsx» в <span style="font-family:var(--font-mono);font-size:12px">${escapeHtml(r.root)}</span>.`, 'Открыть папку', 'Закрыть');
+    if (open) pywebview.api.audit_open_folder(r.root);
+}
+
+// сотрудник открывает свою часть: таблица и папка результата уже в ней
+async function listenOpenPart() {
+    let ok = await showBeautifulAlert('<b>Своя часть</b><br><br>Выберите <b>свою папку</b> из разбивки (например, «02_Иван»): в ней лежит ваша таблица «имена.xlsx». '
+        + 'Синтезированные имена будут сохраняться в эту же папку.');
+    if (!ok) return;
+    let r = await pywebview.api.listen_open_part();
+    if (!r || r.error === 'cancel') return;
+    if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+    LS = r;
+    let m = r.part || {};
+    showToast(`${m.who ? m.who + ' · ' : ''}${r.rows.length} имён${m.from ? ` (№ ${m.from}–${m.to} из ${m.total})` : ''}. Закончите — «Финальная папка» сверху`, 7000);
+    await listenTableOnlyGo();
 }
 
 // ----- режим «Фразы»: текст из таблицы + запись с этим названием (папка с ru / kz) -----

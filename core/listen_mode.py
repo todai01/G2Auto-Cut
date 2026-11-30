@@ -162,7 +162,7 @@ class ListenMixin:
         ls = self._ls()
         index, lang_dirs = {}, {}
         for root, dirs, files in os.walk(ls["folder"] or ''):
-            dirs[:] = [d for d in dirs if d not in LISTEN_SKIP_DIRS and not d.startswith('_дубли')]
+            dirs[:] = [d for d in dirs if d not in LISTEN_SKIP_DIRS and not d.startswith('_дубли') and not d.endswith('_финал')]
             lg = listen_lang_of(os.path.join(root, '_'), ls["folder"])
             if lg and lg not in lang_dirs and LISTEN_LANG_DIRS.get(os.path.basename(root).lower(), lg) == lg:
                 lang_dirs[lg] = root
@@ -381,7 +381,9 @@ class ListenMixin:
             webview.FileDialog.OPEN, file_types=('Excel (*.xlsx)', 'Все файлы (*.*)'))
         if not picked:
             return {"error": "cancel"}
-        path = picked if isinstance(picked, str) else picked[0]
+        return self._listen_load_table(picked if isinstance(picked, str) else picked[0])
+
+    def _listen_load_table(self, path):
         ls = self._ls()
         texts, skipped = None, 0
         try:
@@ -398,6 +400,97 @@ class ListenMixin:
         ls["rows"], ls["pos"], ls["synth"] = [], 0, {}
         self._listen_match()
         return {**self.listen_state(), "column": col, "skipped": skipped}
+
+    # ---------------- разбивка имён между сотрудниками ----------------
+    LISTEN_PART_TABLE, LISTEN_PART_META = 'имена.xlsx', 'часть.json'
+
+    def listen_split_info(self):
+        """Сколько имён в загруженной таблице и сколько человек предлагаем (≈ по 400 имён на человека)."""
+        n = len(self._listen_base())
+        if not n:
+            return {"error": "Таблица с именами не загружена."}
+        return {"total": n, "suggest": max(1, min(n, -(-n // 400)))}
+
+    @staticmethod
+    def listen_split_sizes(total, people):
+        """Поровну: остаток по одному — первым частям."""
+        people = max(1, min(int(people), max(1, total)))
+        base, extra = divmod(total, people)
+        return [base + (1 if i < extra else 0) for i in range(people)]
+
+    def listen_split_make(self, people):
+        """people — имена тех, кто будет работать (по порядку частей). Выбирается папка, внутри — по папке на человека
+        «01_Имя»: своя таблица имён («имена.xlsx») и «часть.json»; рядом — общая «Разбивка.xlsx». Сами аудио не создаются."""
+        import time as _t
+        import openpyxl
+        base = self._listen_base()
+        if not base:
+            return {"error": "Таблица с именами не загружена."}
+        who = [str(p or '').strip() for p in (people or [])]
+        if not who or any(not w for w in who):
+            return {"error": "Впишите имя каждого, кто будет работать."}
+        picked = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+        if not picked:
+            return {"error": "cancel"}
+        root = picked if isinstance(picked, str) else picked[0]
+        sizes = self.listen_split_sizes(len(base), len(who))
+        if len(sizes) != len(who):
+            return {"error": f"Людей больше, чем имён ({len(base)})."}
+        bilingual = any(ru != kz for ru, kz in base)
+        parts, pos = [], 0
+        for i, (nm, size) in enumerate(zip(who, sizes), 1):
+            safe = re.sub(r'[\\/:*?"<>|]+', '_', nm).strip(' .') or str(i)
+            folder = os.path.join(root, f"{i:02d}_{safe}")
+            if os.path.exists(os.path.join(folder, self.LISTEN_PART_TABLE)):
+                return {"error": f"В «{os.path.basename(folder)}» уже есть часть — выберите другую папку или удалите старую."}
+            os.makedirs(folder, exist_ok=True)
+            chunk = base[pos:pos + size]
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = 'Имена'
+            ws.append(['ru', 'kz'] if bilingual else ['Имя'])
+            for ru, kz in chunk:
+                ws.append([ru, kz] if bilingual else [ru])
+            tmp = os.path.join(folder, self.LISTEN_PART_TABLE + '.part.xlsx')
+            wb.save(tmp)
+            os.replace(tmp, os.path.join(folder, self.LISTEN_PART_TABLE))
+            meta = {"who": nm, "part": i, "of": len(who), "n": size, "from": pos + 1, "to": pos + size, "total": len(base),
+                    "created": _t.strftime('%Y-%m-%d %H:%M')}
+            with open(os.path.join(folder, self.LISTEN_PART_META), 'w', encoding='utf-8') as f:
+                json.dump(meta, f, ensure_ascii=False, indent=1)
+            parts.append({**meta, "folder": folder})
+            pos += size
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Разбивка'
+        ws.append(['Часть', 'Кто', 'Имён', 'С №', 'По №', 'Папка'])
+        for p_ in parts:
+            ws.append([p_["part"], p_["who"], p_["n"], p_["from"], p_["to"], os.path.basename(p_["folder"])])
+        wb.save(os.path.join(root, 'Разбивка.xlsx'))
+        return {"ok": True, "root": root, "parts": parts}
+
+    def listen_open_part(self):
+        """Сотрудник открывает свою часть: папку «01_Имя» из разбивки — таблица и папка результата берутся из неё."""
+        picked = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+        if not picked:
+            return {"error": "cancel"}
+        folder = picked if isinstance(picked, str) else picked[0]
+        table = os.path.join(folder, self.LISTEN_PART_TABLE)
+        if not os.path.isfile(table):
+            return {"error": "В этой папке нет «имена.xlsx» — выберите папку своей части (например, «01_Иван»), которую сделала разбивка."}
+        meta = {}
+        try:
+            with open(os.path.join(folder, self.LISTEN_PART_META), 'r', encoding='utf-8') as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            pass
+        r = self._listen_load_table(table)
+        if r.get("error"):
+            return r
+        self._listen_set_folder(folder)
+        ls = self._ls()
+        ls["qmark"], ls["autosynth"] = True, True
+        return {**self.listen_state(), "part": meta, "column": r.get("column")}
 
     def _listen_read_phrases(self, path):
         """Таблица фраз: на листе с шапкой <phrase> / <name_phrase> (и _ru / _kz) — текст и название файла; без шапки —
