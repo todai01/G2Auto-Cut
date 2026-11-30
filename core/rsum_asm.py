@@ -35,43 +35,42 @@ def asm_total(pieces):
 
 def asm_find_template(clips, seq, start_dur=None, end_dur=None, tol=ASM_TOL):
     """clips — [(начало, конец)] клипов дорожки «Сборка»; seq — [(класс, длительность)] кусков первой строки В ПОРЯДКЕ СБОРКИ.
-    Первая сборка — это клипы между клипом start и клипом end (длины как у файлов start / end; не выбраны — первый и последний клип
-    дорожки): их ровно столько, сколько кусков в строке. Куски по длине не сверяем — их могли подрезать при сборке.
-    Нет start / end (дорожка без них) — запасной путь: подряд идущие клипы с длинами кусков.
+    Первая сборка — m подряд идущих клипов (по числу кусков в строке) между клипом start и клипом end. Где они: клипов ровно m + 2 —
+    это start, куски, end; иначе — рядом с клипом, длина которого как у start (до) или end (после); клипов ровно m — только куски.
+    Длины кусков не сверяем — их подрезают при сборке; последний путь — подряд идущие клипы с длинами кусков.
     → {"gaps": {(класс, класс): с}, "start": с | None, "end": с | None, "at": номер первого клипа куска} или None."""
     clips = sorted(clips)
     m = len(seq)
-    if m == 0 or len(clips) < m:
+    n = len(clips)
+    if m == 0 or n < m:
         return None
     dur = lambda c: c[1] - c[0]
     ok = lambda c, d: d is not None and abs(dur(c) - d) <= tol
-    n = len(clips)
-    s = next((k for k in range(n) if ok(clips[k], start_dur)), None) if start_dur else None
-    if s is None and n == m + 2 and not start_dur:
-        s = 0
-    if s is not None:
-        e = next((k for k in range(s + 1 + m, n) if ok(clips[k], end_dur)), None) if end_dur else None
-        if e is None and s + 1 + m < n and (not end_dur):
-            e = s + 1 + m if (s + 1 + m == n - 1 or n == m + 2) else None
-        if e is not None and e - s - 1 == m:
-            run = clips[s + 1:e]
-            return {"gaps": {(seq[k][0], seq[k + 1][0]): round(run[k + 1][0] - run[k][1], 3) for k in range(m - 1)},
-                    "start": round(run[0][0] - clips[s][1], 3), "end": round(clips[e][0] - run[-1][1], 3), "at": s + 1,
-                    "err": 0.0}
-    best = None
-    for i in range(n - m + 1):
-        d = sum(abs(dur(c) - sd) for c, (_cl, sd) in zip(clips[i:i + m], seq)) / m
-        if best is None or d < best[0] - 0.01:
-            best = (d, i)
-    if best is None or best[0] > tol:
-        return None
-    i = best[1]
+    i = None
+    if n == m + 2:
+        i = 1
+    elif start_dur and any(ok(clips[k], start_dur) for k in range(n - m)):
+        i = next(k for k in range(n - m) if ok(clips[k], start_dur)) + 1
+    elif end_dur and any(ok(clips[k], end_dur) for k in range(m, n)):
+        i = next(k for k in range(m, n) if ok(clips[k], end_dur)) - m
+    elif n == m:
+        i = 0
+    err = 0.0
+    if i is None:
+        best = None
+        for k in range(n - m + 1):
+            d = sum(abs(dur(c) - sd) for c, (_cl, sd) in zip(clips[k:k + m], seq)) / m
+            if best is None or d < best[0] - 0.01:
+                best = (d, k)
+        if best is None or best[0] > tol:
+            return None
+        err, i = best
     run = clips[i:i + m]
     out = {"gaps": {(seq[k][0], seq[k + 1][0]): round(run[k + 1][0] - run[k][1], 3) for k in range(m - 1)},
-           "start": None, "end": None, "at": i, "err": round(best[0], 3)}
-    if start_dur and i > 0 and ok(clips[i - 1], start_dur):
+           "start": None, "end": None, "at": i, "err": round(err, 3)}
+    if i > 0:
         out["start"] = round(run[0][0] - clips[i - 1][1], 3)
-    if end_dur and i + m < n and ok(clips[i + m], end_dur):
+    if i + m < n:
         out["end"] = round(clips[i + m][0] - run[-1][1], 3)
     return out
 
@@ -180,19 +179,26 @@ class RsumAsmMixin:
             return {"error": "В открытом проекте Audacity нет дорожки «Сборка»."}
         ti = nm.index('Сборка')
         raw = self._aud_info('Clips') or []
+        waves = sum(1 for x in info[:ti] if isinstance(x, dict) and str(x.get("kind", 'wave')).lower() == 'wave')   # номер среди звуковых дорожек
         clips = []
-        for c in raw:
-            try:
-                if int(c.get("track", -1)) == ti:
-                    clips.append((float(c["start"]), float(c["end"])))
-            except (TypeError, ValueError, KeyError, AttributeError):
-                continue
+        for want in (ti, waves):                                    # индекс дорожки в клипах — общий или только среди звуковых
+            for c in raw:
+                try:
+                    if int(c.get("track", -1)) == want:
+                        clips.append((float(c["start"]), float(c["end"])))
+                except (TypeError, ValueError, KeyError, AttributeError):
+                    continue
+            if clips:
+                break
         if not clips:
             return {"error": "На дорожке «Сборка» нет клипов (или эта версия Audacity не отдаёт список клипов)."}
         dur = lambda p: len(AudioSegment.from_file(p)) / 1000.0 if p and os.path.exists(p) else None
         tpl = asm_find_template(clips, seq, dur(st.get("ctx_start")), dur(st.get("ctx_end")))
         if not tpl:
-            return {"error": "Первую сборку на дорожке «Сборка» не нашёл: куски должны идти подряд, как в строке таблицы (длины клипов — как у кусков)."}
+            lens = ', '.join(f'{c[1] - c[0]:.2f}' for c in sorted(clips)[:12])
+            return {"error": f"Первую сборку на дорожке «Сборка» не нашёл. В строке таблицы кусков: {len(seq)} "
+                             f"({', '.join(cl for cl, _d in seq)}), а на дорожке клипов: {len(clips)} (длины, с: {lens}). "
+                             "Нужно: клип start, затем подряд куски одной суммы, затем клип end — других клипов между ними быть не должно."}
         d = self._asm_dir()
         with open(os.path.join(d, 'шаблон.json'), 'w', encoding='utf-8') as f:
             json.dump({**tpl, "gaps": {'|'.join(k): v for k, v in tpl["gaps"].items()}}, f, ensure_ascii=False, indent=1)
