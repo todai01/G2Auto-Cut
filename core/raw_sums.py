@@ -1429,7 +1429,7 @@ def rs_phrase_table(texts):
     return {"phrases": phrases, "tiers": {'A': RS_PHR_TIER}, "skipped": []}
 
 
-def rs_run(model, wav_path, table, out_dir, log=None, stop=None, rec_words=None, workers=1, part=None, norm_ref=None):
+def rs_run(model, wav_path, table, out_dir, log=None, stop=None, rec_words=None, workers=1, part=None, norm_ref=None, portion=0):
     """Разбор записи: распознать → выровнять → нарезать. Куски пишутся в out_dir по ходу распознавания.
     log(dict) — ход работы: {"stage", "pct"} и подробности {"asr": …}, {"cut": …}, {"live": …}.
     rec_words — готовое распознавание (повторный разбор без распознавания).
@@ -1442,6 +1442,19 @@ def rs_run(model, wav_path, table, out_dir, log=None, stop=None, rec_words=None,
     cut = RsCutter(model, wav_path, table, out_dir, a16, db, thr, log, stop)
     cut.workers = max(1, int(workers))
     cut.set_norm_ref(norm_ref)
+    stop0, reached, target = stop, [False], None
+    pfile = (part + '.portion') if part else None
+    if portion and rec_words is None:
+        # порциями: после N новых фраз разбор встаёт на паузу (процессор свободен для Audacity), «Продолжить» — следующая порция
+        base = 0
+        try:
+            if pfile and os.path.exists(part) and os.path.exists(pfile):
+                with open(pfile, 'r', encoding='utf-8') as f:
+                    base = int(json.load(f).get("done", 0))
+        except (OSError, ValueError, TypeError):
+            base = 0
+        target = base + max(1, int(portion))
+        stop = lambda: stop0() or reached[0]
     if rec_words is None:
         log({"stage": "asr", "pct": 0})
         last = {"pos": 0.0}
@@ -1455,7 +1468,17 @@ def rs_run(model, wav_path, table, out_dir, log=None, stop=None, rec_words=None,
             if info["pos"] - last["pos"] >= RS_LIVE_STEP and info["pos"] < info["dur"]:
                 last["pos"] = info["pos"]
                 cut.process(info["words"], upto=info["pos"])
+                if target and len(cut.sig) >= target:
+                    reached[0] = True
         rec_words = rs_transcribe(model, a16, None, stop, db, thr, on_pack, workers, part)
+    if reached[0] and not stop0():
+        try:
+            with open(pfile, 'w', encoding='utf-8') as f:
+                json.dump({"done": len(cut.sig)}, f)
+        except (OSError, TypeError):
+            pass
+        log({"stage": "paused", "pct": 0})
+        return {"paused": True, "n": len(cut.sig), "of": len(table["phrases"])}
     if stop():
         return None
     log({"stage": "cut", "pct": 0})
@@ -1579,8 +1602,10 @@ def rs_worker_main(job_path):
         def log(d):
             rs_apply_log(state, d)
             write()
-        res = {"rec": None, "skip": True} if job.get("only_phrases") else rs_run(model, job["wav"], table, job["out"], log, stop, rec, 1, part, job.get("norm_ref"))
-        if res is not None and job.get("phr_wav") and not stop():
+        res = {"rec": None, "skip": True} if job.get("only_phrases") else rs_run(model, job["wav"], table, job["out"], log, stop, rec, 1, part, job.get("norm_ref"), job.get("portion") or 0)
+        if res is not None and res.get("paused"):
+            state["paused"] = {"n": res["n"], "of": res["of"]}
+        elif res is not None and job.get("phr_wav") and not stop():
             texts = rs_start_texts(table)
             if texts:                                          # начальные фразы — из отдельной записи фраз
                 log({"stage": "phr", "pct": 0})
@@ -1593,6 +1618,8 @@ def rs_worker_main(job_path):
                                             "of": len(texts)}
         if res is None:
             state["stopped"] = True
+        elif res.get("paused"):
+            pass
         elif res.get("skip"):
             state["done"] = True
         else:
@@ -1601,8 +1628,9 @@ def rs_worker_main(job_path):
                 with open(job["cache"] + '.tmp', 'w', encoding='utf-8') as f:
                     json.dump(res["rec"], f, ensure_ascii=False)
                 os.replace(job["cache"] + '.tmp', job["cache"])
-                if part and os.path.exists(part):
-                    os.remove(part)
+                for junk in ((part, part + '.portion') if part else ()):
+                    if os.path.exists(junk):
+                        os.remove(junk)
             state["done"] = True
     except Exception as e:
         state["error"] = f'{e}'
@@ -1763,7 +1791,7 @@ class RawSumsMixin:
         info.pop("asr_t0", None)
         return {"audio": st["audio"], "table": table, "run": st["run"], "stage": st["stage"], "pct": st["pct"],
                 "msg": st["msg"], "out": st["out"], "summary": summary, "need_model": st.get("need_model", False),
-                "elapsed": elapsed, "eta": eta, "stopping": bool(st["run"] and st["stop"]), "info": info,
+                "elapsed": elapsed, "eta": eta, "stopping": bool(st["run"] and st["stop"]), "info": info, "paused": None if st["run"] else st.get("paused"), "portion": st.get("portion", 0),
                 "cats": {c: len(v) for c, v in self._rsum_cat_files().items()} if st["out"] else {},
                 "cached": bool(st["audio"] and _rs_cache_file(st["audio"]) and os.path.exists(_rs_cache_file(st["audio"]))),
                 "partial": bool(st["audio"] and _rs_cache_file(st["audio"]) and os.path.exists(_rs_cache_file(st["audio"]) + '.part')),
@@ -1860,12 +1888,14 @@ class RawSumsMixin:
         st["result"], st["out"], st["msg"] = None, rs_prev_out(st["audio"]) if st["audio"] else None, ''
         return self.rsum_state()
 
-    def rsum_start(self, reuse_asr=True, mode='bg', only_phrases=False):
+    def rsum_start(self, reuse_asr=True, mode='bg', only_phrases=False, portion=0):
         """mode: 'bg' — фон (ядер на 2 меньше, приоритет ниже: остальная работа не заикается), 'max' — все ядра.
         only_phrases — куски сумм уже есть, нарезать только начальные фразы из записи фраз (в ту же папку)."""
         st = self._rsum()
         st["mode"] = 'max' if mode == 'max' else 'bg'
         st["par"] = 1
+        st["portion"] = max(0, min(int(portion or 0), 100))        # 0 — без пауз, иначе пауза после N новых фраз
+        st.pop("paused", None)
         if st["run"]:
             return {"error": "Разбор уже идёт."}
         if not st["audio"] or not os.path.exists(st["audio"]):
@@ -2025,6 +2055,7 @@ class RawSumsMixin:
                "cache": cache, "part": (cache + '.part') if cache else None, "reuse": bool(reuse_asr),
                "phr_wav": st.get("phr_audio") if st.get("phr_audio") and os.path.exists(st["phr_audio"]) else None,
                "only_phrases": bool(st.get("only_phrases")), "norm_ref": st.get("ctx_start"),
+               "portion": int(st.get("portion") or 0),
                "state": os.path.join(jd, 'state.json'), "stop": os.path.join(jd, 'stop')}
         with open(os.path.join(jd, 'job.json'), 'w', encoding='utf-8') as f:
             json.dump(job, f, ensure_ascii=False)
@@ -2071,6 +2102,11 @@ class RawSumsMixin:
                 st["msg"] = f'Разбор закончен, но отчёт не прочитался: {e}'
         elif state.get("error"):
             st["msg"] = f'Ошибка: {state["error"]}'
+        elif state.get("paused"):
+            pz = state["paused"]
+            st["paused"] = pz
+            st["msg"] = (f'Порция готова: нарезано {pz["n"]} из {pz["of"]} фраз. Куски лежат в папке — работайте с ними (В Audacity), '
+                         'процессор свободен. «Продолжить» — следующая порция.')
         elif state.get("stopped") or st["stop"]:
             st["msg"] = 'Остановлено. Распознанное сохранено — «Разобрать» продолжит с этого места.'
         else:

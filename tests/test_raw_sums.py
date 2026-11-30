@@ -691,3 +691,42 @@ def test_misread_number_is_not_accepted_wait_for_expected():
     assert not any(a["complete"] and a["r"] == 1 for a in a1)             # неверное число — не полная попытка строки
     assert rs_text_sim('восемьдесят восемь тысяч'.split(), 'пятьдесят восемь тысяч'.split()) < 0.6
     assert rs_text_sim('пятьдесят восемь тысячи'.split(), 'пятьдесят восемь тысяч'.split()) == 1.0
+
+
+def test_portion_pauses_after_n_phrases_and_resumes(tmp_path, monkeypatch):
+    import json
+    """«Порциями»: после N новых фраз разбор встаёт на паузу ({"paused"}), следующий запуск идёт дальше с того же места."""
+    import core.raw_sums as rsmod
+    table = rs_read_grid(GRID)
+    seq = ['сумма к оплате один миллион две тысячи одна тенге', 'сумма к оплате два миллиона три тысячи два тенге',
+           'сумма к оплате три миллиона пять тысяч три тенге']
+    rec, words_t, t = [], [], 0.5
+    for s_ in seq:
+        for w in s_.split():
+            rec.append((w, t, t + 0.35, 1.0))
+            words_t.append((t, t + 0.35))
+            t += 0.55
+        t += 30.0                                                   # пауза больше RS_SETTLE — фразы «созревают» по ходу
+    wav = tmp_path / 'запись.wav'
+    write_wav16(str(wav), tone_track(words_t))
+    calls = {"n": 0}
+
+    def fake_transcribe(model, a16, progress=None, stop=None, db=None, thr=None, on_pack=None, workers=1, part=None):
+        out = []
+        for k in range(0, len(rec), 4):                              # «пачки» по 4 слова
+            out += rec[k:k + 4]
+            calls["n"] += 1
+            if on_pack:
+                on_pack({"pack": k // 4 + 1, "packs": 99, "pos": out[-1][2] + 0.3, "dur": 9999.0, "words": list(out), "text": ''})
+            if stop and stop():
+                break
+        return [w[:4] for w in out]
+    monkeypatch.setattr(rsmod, 'rs_transcribe', fake_transcribe)
+    monkeypatch.setattr(rsmod, 'RS_LIVE_STEP', 0.0)
+    part = str(tmp_path / 'p.part')
+    open(part, 'w').write('')
+    r = rs_run(None, str(wav), table, str(tmp_path / 'o'), part=part, portion=1)
+    assert r and r.get("paused") and r["n"] >= 1 and r["n"] < 3
+    assert json.load(open(part + '.portion'))["done"] == r["n"]
+    r2 = rs_run(None, str(wav), table, str(tmp_path / 'o'), part=part, portion=1)
+    assert r2 and r2.get("paused") and r2["n"] > r["n"]            # следующая порция — дальше, а не заново

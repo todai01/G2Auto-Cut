@@ -5407,7 +5407,7 @@ let isProcessing = false;
         async function rsumStart() {
             let s = rsumSt, reuse = true;
             if (!s || s.run) return;
-            if (s.ready && !s.summary && !s.partial) {
+            if (s.ready && !s.summary && !s.partial && !s.paused) {
                 // куски этой записи уже нарезаны (и, может, рассортированы) — модель не нужна
                 if (s.phr_audio && !s.phr_ready) {
                     let how = await showBeautifulChoice(`<b>Куски этой записи уже есть: ${s.ready}.</b><br><br>`
@@ -5428,13 +5428,13 @@ let isProcessing = false;
                     if (open) { rsumToAudacity(); return; }
                 }
             }
-            if (s.partial) {
+            if (s.partial && !s.paused) {
                 if (!(await showBeautifulConfirm('<b>Разбор этой записи был прерван.</b><br><br>Продолжить с места остановки '
                     + '(в ту же папку кусков; готовые пачки распознавания не считаются заново) или начать сначала в новую папку?', 'Продолжить', 'Сначала'))) reuse = false;
             } else if (s.cached && !(await showBeautifulConfirm('<b>Эта запись уже распознавалась.</b><br><br>Взять прежнее распознавание '
                 + '(быстро — только выравнивание и нарезка) или распознать заново?', 'Взять прежнее', 'Заново'))) reuse = false;
             rsumEvent({ ...s, run: true, stage: 'start', pct: 0, msg: '', summary: null, elapsed: 0, eta: null, need_model: false });
-            let r = await pywebview.api.rsum_start(reuse, rsumMode);
+            let r = await pywebview.api.rsum_start(reuse, rsumMode, false, rsumPortion);
             if (r && r.error) { rsumEvent(await pywebview.api.rsum_state()); showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
             rsumEvent(r);
         }
@@ -5445,6 +5445,12 @@ let isProcessing = false;
                 if (m && m.error && m.error !== 'cancel') showBeautifulAlert('⚠️ ' + escapeHtml(m.error));
                 else if (m && !m.error) rsumStart();
             }
+        }
+        let rsumPortion = 0;
+        try { rsumPortion = parseInt(localStorage.getItem('gvox_rsum_portion') || '0', 10) || 0; } catch (e) {}
+        function rsumSetPortion(v) {
+            rsumPortion = parseInt(v, 10) || 0;
+            try { localStorage.setItem('gvox_rsum_portion', String(rsumPortion)); } catch (e) {}
         }
         let rsumMode = 'bg';
         try { rsumMode = localStorage.getItem('gvox_rsum_mode') === 'max' ? 'max' : 'bg'; } catch (e) {}
@@ -5562,7 +5568,7 @@ let isProcessing = false;
             let ctxLine = (k, empty) => s[k] ? `${escapeHtml(s[k])} <a href="#" onclick="rsumClearCtx('${k === 'ctx_end' ? 'end' : 'start'}'); return false;" title="Убрать">✕</a>` : empty;
             $('rsumStartF').innerHTML = ctxLine('ctx_start', 'Начальная фраза (start) — аудиофайл, звучит перед суммой');
             $('rsumEndF').innerHTML = ctxLine('ctx_end', 'Конечная фраза (end) — аудиофайл, звучит после суммы; необязательно');
-            btn.innerHTML = s.run ? '<span class="bsynth-spin"></span> Идёт разбор…' : 'Разобрать';
+            btn.innerHTML = s.run ? '<span class="bsynth-spin"></span> Идёт разбор…' : (s.paused ? 'Продолжить (следующая порция)' : 'Разобрать');
             let show = s.run || s.summary || s.msg || s.ready;
             $('rsumRun').style.display = show ? '' : 'none';
             let busy = s.run && (['start', 'model', 'prep', 'align'].includes(s.stage) || !s.pct);
@@ -5578,6 +5584,7 @@ let isProcessing = false;
             $('rsumSteps').innerHTML = (s.run || s.summary) ? rsumSteps(s) : '';
             $('btnRsumStop').style.display = s.run ? '' : 'none';
             rsumSetMode(rsumMode);
+            let rsp = document.getElementById('rsumPortion'); if (rsp) rsp.value = String(rsumPortion);
             document.querySelectorAll('#rsumMode button').forEach(b => b.disabled = !!s.run);
             if (s.need_model && !rsumWasNeed) setTimeout(rsumNeedModel, 0);
             rsumWasNeed = !!s.need_model;
