@@ -11,6 +11,7 @@ import shutil
 ASM_DIR = 'Сборки'
 ASM_GAP_DEFAULT = 0.15                  # с, если шаблон не прочитан
 ASM_TOL = 0.15                          # допуск совпадения длины клипа с куском, с
+ASM_ORDER = ('million', 'hundred_thousand', 'hundred', 'thousand', 'tenge')      # порядок кусков в сборке (логика 1: миллионы, сотни, тысячи, тенге)
 CAT_MUL = {'million': 1_000_000, 'hundred_thousand': 1000, 'thousand': 1000, 'hundred': 1, 'tenge': 1}
 
 
@@ -24,6 +25,7 @@ def asm_row_pieces(phrase, files):
         cl, n = cat[0], int(cat[1])
         p = (files.get(cl) or {}).get(n)
         (got if p else miss).append((cl, n, p) if p else f'{cl} {n}')
+    got.sort(key=lambda x: ASM_ORDER.index(x[0]) if x[0] in ASM_ORDER else 99)          # порядок сборки, а не порядок ячеек таблицы
     return got, miss
 
 
@@ -32,27 +34,44 @@ def asm_total(pieces):
 
 
 def asm_find_template(clips, seq, start_dur=None, end_dur=None, tol=ASM_TOL):
-    """clips — [(начало, конец)] клипов дорожки «Сборка»; seq — [(класс, длительность)] кусков первой строки по порядку.
-    Находит подряд идущие клипы с такими длинами (самое раннее лучшее совпадение) → {"gaps": {(класс, класс): с}, "start": с | None,
-    "end": с | None, "at": номер клипа} или None."""
+    """clips — [(начало, конец)] клипов дорожки «Сборка»; seq — [(класс, длительность)] кусков первой строки В ПОРЯДКЕ СБОРКИ.
+    Первая сборка — это клипы между клипом start и клипом end (длины как у файлов start / end; не выбраны — первый и последний клип
+    дорожки): их ровно столько, сколько кусков в строке. Куски по длине не сверяем — их могли подрезать при сборке.
+    Нет start / end (дорожка без них) — запасной путь: подряд идущие клипы с длинами кусков.
+    → {"gaps": {(класс, класс): с}, "start": с | None, "end": с | None, "at": номер первого клипа куска} или None."""
     clips = sorted(clips)
     m = len(seq)
     if m == 0 or len(clips) < m:
         return None
+    dur = lambda c: c[1] - c[0]
+    ok = lambda c, d: d is not None and abs(dur(c) - d) <= tol
+    n = len(clips)
+    s = next((k for k in range(n) if ok(clips[k], start_dur)), None) if start_dur else None
+    if s is None and n == m + 2 and not start_dur:
+        s = 0
+    if s is not None:
+        e = next((k for k in range(s + 1 + m, n) if ok(clips[k], end_dur)), None) if end_dur else None
+        if e is None and s + 1 + m < n and (not end_dur):
+            e = s + 1 + m if (s + 1 + m == n - 1 or n == m + 2) else None
+        if e is not None and e - s - 1 == m:
+            run = clips[s + 1:e]
+            return {"gaps": {(seq[k][0], seq[k + 1][0]): round(run[k + 1][0] - run[k][1], 3) for k in range(m - 1)},
+                    "start": round(run[0][0] - clips[s][1], 3), "end": round(clips[e][0] - run[-1][1], 3), "at": s + 1,
+                    "err": 0.0}
     best = None
-    for i in range(len(clips) - m + 1):
-        d = sum(abs((c[1] - c[0]) - sd) for c, (_cl, sd) in zip(clips[i:i + m], seq)) / m
+    for i in range(n - m + 1):
+        d = sum(abs(dur(c) - sd) for c, (_cl, sd) in zip(clips[i:i + m], seq)) / m
         if best is None or d < best[0] - 0.01:
             best = (d, i)
     if best is None or best[0] > tol:
         return None
     i = best[1]
     run = clips[i:i + m]
-    gaps = {(seq[k][0], seq[k + 1][0]): round(run[k + 1][0] - run[k][1], 3) for k in range(m - 1)}
-    out = {"gaps": gaps, "start": None, "end": None, "at": i, "err": round(best[0], 3)}
-    if start_dur and i > 0 and abs((clips[i - 1][1] - clips[i - 1][0]) - start_dur) <= tol:
+    out = {"gaps": {(seq[k][0], seq[k + 1][0]): round(run[k + 1][0] - run[k][1], 3) for k in range(m - 1)},
+           "start": None, "end": None, "at": i, "err": round(best[0], 3)}
+    if start_dur and i > 0 and ok(clips[i - 1], start_dur):
         out["start"] = round(run[0][0] - clips[i - 1][1], 3)
-    if end_dur and i + m < len(clips) and abs((clips[i + m][1] - clips[i + m][0]) - end_dur) <= tol:
+    if end_dur and i + m < n and ok(clips[i + m], end_dur):
         out["end"] = round(clips[i + m][0] - run[-1][1], 3)
     return out
 

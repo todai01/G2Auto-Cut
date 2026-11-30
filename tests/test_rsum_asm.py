@@ -86,3 +86,23 @@ def test_template_read_from_audacity_clips(tmp_path, monkeypatch):
     assert vals == [100, 200, 250] and os.path.exists(os.path.join(st["out"], 'Сборки', 'шаблон.json'))
     st.pop("asm_tpl")
     assert a._asm_tpl_load()["gaps"][('million', 'hundred')] == 0.25         # шаблон переживает перезапуск
+
+
+def test_template_between_start_and_end_even_if_pieces_trimmed():
+    """Как в проекте пользователя: start, 4 куска (сотни подрезаны), end — длины кусков с файлами не совпадают, паузы берём всё равно."""
+    clips = [(0.0, 5.0), (5.0, 6.6), (6.7, 7.15), (7.5, 9.2), (9.1, 10.2), (10.3, 15.0)]       # start | млн, сотни, тыс, тенге | end
+    seq = [('million', 1.5), ('hundred', 0.9), ('thousand', 1.7), ('tenge', 1.1)]
+    t = asm_find_template(clips, seq, start_dur=5.0, end_dur=4.7)
+    assert t and t["gaps"] == {('million', 'hundred'): 0.1, ('hundred', 'thousand'): 0.35, ('thousand', 'tenge'): -0.1}
+    assert t["start"] == 0.0 and t["end"] == 0.1
+    t2 = asm_find_template(clips, seq)                                  # файлы start / end не выбраны — первый и последний клип
+    assert t2 and t2["gaps"] == t["gaps"]
+    assert asm_find_template(clips[1:3], seq) is None                   # клипов меньше, чем кусков — шаблона нет
+
+
+def test_row_pieces_in_assembly_order(tmp_path):
+    a, st = _sums_api(tmp_path)
+    ph = rs_read_grid([['Начало', 'миллионы', 'тысячи', None, 'сотни', 'тенге'],
+                       ['Сумма к оплате', 'один миллион', 'одна', 'тысяча', 'сто', 'одна тенге']])["phrases"][0]
+    got, miss = asm_row_pieces(ph, a._rsum_cat_files())
+    assert [c for c, _n, _p in got] == ['million', 'hundred', 'thousand', 'tenge'] and not miss        # млн, сотни, тысячи, тенге
