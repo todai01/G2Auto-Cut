@@ -698,13 +698,63 @@ class ProjectMixin:
                     skipped[top] = skipped.get(top, 0) + 1
         return out, [{"folder": k, "files": v} for k, v in sorted(skipped.items(), key=lambda kv: kv[0].lower())]
 
+    def _audit_names_expected(self, excel_path, scan_dir):
+        """Таблица без листов Студии — обычный список имён / значений (одна колонка, шапка «Имя» не обязательна; колонки
+        «ru» / «kz» — по группе на язык). Ожидаемый файл — «<имя>.wav» где угодно в выбранной папке (регистр, ё/е, лишние
+        знаки не важны). → тот же список, что у `_audit_studio_expected`."""
+        import openpyxl
+        from core.listen_mode import LISTEN_HEADER_WORDS, listen_norm, listen_stem
+        try:
+            wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
+        except Exception:
+            return []
+        on_disk = {}
+        for paths in self._audit_scan_folder(scan_dir)[0].values():
+            for pth in paths:
+                on_disk.setdefault(listen_norm(os.path.splitext(os.path.basename(pth))[0]), os.path.basename(pth))
+        cols = []                                                  # (подпись языка | None, [(строка, имя)])
+        for ws in wb.worksheets:
+            grid = [list(r) for r in ws.iter_rows(values_only=True)]
+            for c in range(max((len(r) for r in grid), default=0)):
+                col = [(i + 1, str(r[c]).strip()) for i, r in enumerate(grid) if c < len(r) and r[c] is not None and str(r[c]).strip()]
+                if not col:
+                    continue
+                head = col[0][1].lower().strip('<> ')
+                lang = head if head in ('ru', 'kz') else None
+                if lang or head in LISTEN_HEADER_WORDS or re.fullmatch(r'<.*>', col[0][1]):
+                    col = col[1:]
+                if col:
+                    cols.append((lang, col))
+            if cols:
+                break                                              # первый лист, где что-то нашлось
+        wb.close()
+        if not cols:
+            return []
+        if not any(lang for lang, _ in cols):
+            cols = cols[:1]                                        # одна колонка — первая заполненная
+        else:
+            cols = [x for x in cols if x[0]]
+        out, seen = [], set()
+        for lang, col in cols:
+            gid, title = (f"ph_{lang}", self._AUDIT_LANG_TITLE[lang]) if lang else ("ph_ru", "Имена")
+            for row, name in col:
+                key = (gid, listen_norm(name))
+                if key in seen:
+                    continue
+                seen.add(key)
+                have = on_disk.get(listen_norm(name))
+                out.append(((have or (listen_stem(name) + '.wav')), "Имена", gid, title, name, row, None))
+        return out
+
     def _audit_studio(self, scan_dir, excel_path, only_work=True):
         try:
             expected = self._audit_studio_expected(excel_path)
         except Exception as e:
             return {"error": f"Не удалось прочитать таблицу «{os.path.basename(excel_path)}»: {e}"}
         if not expected:
-            return {"error": "В таблице не нашлось ни фраз, ни переменных для записи."}
+            expected = self._audit_names_expected(excel_path, scan_dir)          # таблица — просто список имён
+        if not expected:
+            return {"error": "В таблице не нашлось ни фраз, ни переменных, ни списка имён."}
         # Выбрали папку внутри проекта («Проверенные», «Значения», «Фразы_Переменные») —
         # соседние папки проекта тоже нужны: смотрим весь проект.
         widened = None
