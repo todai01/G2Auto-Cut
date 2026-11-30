@@ -472,6 +472,27 @@
         </div>
     </div>
 
+    <!-- Авто-сборка сумм по шаблону первой сборки: слушать, принять, на правку -->
+    <div id="rsumAsmOverlay" class="custom-alert-overlay">
+        <div class="custom-alert-box modal--lg">
+            <div class="modal-head">
+                <h3 class="modal-title">Сборка сумм по шаблону</h3>
+                <button class="modal-close" onclick="closeRsumAsm()" title="Закрыть">&times;</button>
+            </div>
+            <div class="clone-step">
+                <p class="modal-hint" style="margin:0 0 8px">Паузы берутся из вашей <b>первой сборки</b> на дорожке «Сборка» открытого проекта Audacity. Остальные строки таблицы собираются из кусков с такими же паузами.</p>
+                <div class="field-row" style="gap:8px;flex-wrap:wrap;align-items:center">
+                    <button class="custom-alert-btn" onclick="rsumAsmTemplate()">Шаблон из Audacity</button>
+                    <button class="custom-alert-btn" id="btnAsmBuild" onclick="rsumAsmBuild()">Собрать</button>
+                    <label class="modal-hint" style="margin:0" title="Если шаблона нет — одна пауза между всеми кусками">пауза без шаблона, мс <input id="asmGap" type="number" value="150" min="-500" max="2000" style="width:70px;height:30px;border-radius:9px"></label>
+                </div>
+                <div class="modal-hint" id="asmInfo" style="margin:8px 0"></div>
+                <div id="asmList" style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:4px"></div>
+                <div class="modal-hint" style="margin-top:8px"><kbd>↑</kbd><kbd>↓</kbd> выбрать · <kbd>Space</kbd> слушать · <kbd>Enter</kbd> принять и дальше · <kbd>F</kbd> на правку в Audacity</div>
+            </div>
+        </div>
+    </div>
+
     <!-- Разбор сырой записи сумм: один длинный дубль по таблице → куски по ярусам (распознавание + выравнивание) -->
     <div id="rsumOverlay" class="custom-alert-overlay">
         <div class="custom-alert-box modal--lg">
@@ -505,6 +526,7 @@
                 <div class="rsum-go">
                     <button class="splash-btn" id="btnRsumStart" onclick="rsumStart()" disabled>Разобрать</button>
                     <button class="custom-alert-btn" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Проект Audacity: 1-я дорожка — сырая запись, 2-я — «Сборка» (start, место, end), ниже — каждый класс сумм в ряд по порядку, с метками">В Audacity</button>
+                    <button class="custom-alert-btn" id="btnRsumAsm" onclick="openRsumAsm()" title="Собрать остальные суммы по шаблону вашей первой сборки (паузы между кусками), слушать и принимать">Собрать суммы</button>
                     <a href="#" class="modal-hint" style="margin-left:10px" onclick="if (confirm('Собрать НОВЫЙ проект Audacity (прежний останется как есть, пополняться больше не будет)?')) rsumToAudacity(true); return false;" title="По умолчанию «В Audacity» пополняет прежний проект этой записи новыми кусками">новый проект</a>
                 </div>
             </div>
