@@ -5498,7 +5498,7 @@ let isProcessing = false;
         async function rsumLoopRefresh() {
             let r = await pywebview.api.rsum_loop_state(), el = document.getElementById('loopInfo'); if (!el || !r) return;
             el.innerHTML = r.pending ? `Ожидает экспорта: сборка № ${r.row + 1} — <b>${r.total}</b> <span class="tts-dim">${escapeHtml(r.text || '')}</span> · готово сборок: ${r.done}`
-                : `Сборка не подготовлена. Готово сборок: ${r.done}. Нажмите «Собрать следующую в Audacity».`;
+                : `Сборка не подготовлена. Готово сборок: ${r.done}. Нажмите «Собрать следующую в Audacity» — или соберите на дорожке «Сборка» сами (start · куски по порядку строки таблицы · сто (дубль) · end): экспорт возьмёт следующую строку таблицы.`;
         }
         async function rsumLoopPrepare() {
             let r = await pywebview.api.rsum_loop_prepare();
@@ -5513,7 +5513,7 @@ let isProcessing = false;
             try { r = await pywebview.api.rsum_loop_export(); } finally { btn.disabled = false; btn.innerText = was; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); rsumLoopRefresh(); return; }
             let nx = r.next || {};
-            showToast(`Сохранено кусков: ${r.saved.length} (сборка ${r.total}). ` + (nx.ok ? `Следующая: ${nx.total}` : (nx.message || nx.error || '')), 6000);
+            showToast(`Сохранено кусков: ${r.saved.length} (сборка ${r.total}${r.manual && r.text ? ' · ' + r.text : ''}). ` + (nx.ok ? `Следующая: ${nx.total}` : (nx.message || nx.error || '')), 6000);
             rsumLoopRefresh();
         }
         // ---- срезка сумм по одной сборке ----

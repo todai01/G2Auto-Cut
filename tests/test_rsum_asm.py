@@ -80,3 +80,26 @@ def test_loop_prepare_export_next(tmp_path, monkeypatch):
     assert json.load(open(os.path.join(out, 'Сборки', 'цикл.json'), encoding='utf-8'))["done"] == [0]
     fake.clips = fake.clips[:5]
     assert 'клипов' in a.rsum_loop_export().get("error", '')                                                      # клипов не по числу — не гадаем
+
+
+def test_export_without_prepare_manual_assembly(tmp_path, monkeypatch):
+    """Сборку собрали руками (программа её не готовила): экспорт берёт следующую строку таблицы, число клипов определяет start / end;
+    куска, которого не было (сотни не нарезаны), создаётся в папке класса."""
+    import json
+    a, st = _sums_api(tmp_path)
+    out = st["out"]
+    st["tdata"] = rs_read_grid([['Начало', 'миллионы', 'сотни', 'тысячи', None, 'тенге'],
+                                ['Сумма к оплате', 'один миллион', 'сто', 'одна', 'тысяча', 'одна тенге'],
+                                ['Сумма к оплате', 'два миллиона', 'двести', 'две', 'тысячи', 'два тенге']])
+    trimmed = tmp_path / 'срез.wav'
+    write_wav16(str(trimmed), tone_track([(0.05, 0.3)]), sr=8000)
+    fake = LoopFake(str(trimmed))
+    a.audacity = fake
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    fake.clips = [(0.2, 1.0), (1.5, 1.9), (2.4, 2.8), (3.3, 3.7), (4.2, 4.5), (5.0, 5.4), (5.9, 6.5)]
+    assert a.rsum_loop_state()["pending"] is False
+    ex = a.rsum_loop_export()
+    assert ex["ok"] and ex["manual"] and [x["cat"] for x in ex["saved"]] == ['million', 'hundred', 'thousand', 'tenge'], ex
+    assert json.load(open(os.path.join(out, 'Сборки', 'цикл.json'), encoding='utf-8'))["done"] == [0]
+    fake.clips = [(0.2, 1.0)]
+    assert 'клипов' in a.rsum_loop_export()["error"]

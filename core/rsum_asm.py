@@ -136,6 +136,40 @@ class RsumAsmMixin:
             waiting += 1
         return None, waiting
 
+    def _loop_manual(self, state, n_clips):
+        """Сборка не готовилась программой (собрана руками): берём следующую по порядку строку таблицы, не сделанную; куски — по ячейкам
+        (нет файла — создаётся в папке класса), start / end — по числу клипов на дорожке. → (строка, seq) или (None, сообщение)."""
+        from core.raw_sums import RS_CAT_DIRS
+        st = self._rsum()
+        tbl = st.get("tdata")
+        out = st.get("out")
+        if not tbl or not out:
+            return None, "Нужны куски разбора и таблица."
+        done = set(state.get("done", []))
+        row = next((r for r in range(len(tbl["phrases"])) if r not in done), None)
+        if row is None:
+            return None, "Все строки таблицы уже обработаны."
+        files = self._rsum_cat_files()
+        got = []
+        for c in tbl["phrases"][row]["cells"]:
+            cat = c.get("cat")
+            if not c.get("num", True) or not cat:
+                continue
+            cl, n = cat[0], int(cat[1])
+            p = (files.get(cl) or {}).get(n) or os.path.join(out, RS_CAT_DIRS[cl], f'{n}.wav')
+            got.append((cl, n, p))
+        got.sort(key=lambda x: ASM_ORDER.index(x[0]) if x[0] in ASM_ORDER else 99)
+        for ws, we in ((True, True), (True, False), (False, True), (False, False)):
+            seq = loop_seq(got, ws, we)
+            if len(seq) == n_clips:
+                text = ' '.join(c["text"] for c in tbl["phrases"][row]["cells"] if c.get("num", True) and c.get("cat"))
+                return row, (seq, asm_total(got), text)
+        want = len(loop_seq(got, True, True))
+        names = ', '.join(f'{cl} {n}' for cl, n, _p in got)
+        return None, (f"Сборка не подготовлена программой, а на дорожке «Сборка» клипов: {n_clips}. Для строки {row + 1} таблицы ({names}) "
+                      f"их должно быть {want - 2}–{want}: [start] · {names} · сто (дубль) · [end]. Подрежьте клипы так, чтобы каждый кусок был отдельным, "
+                      "или нажмите «Собрать следующую в Audacity» — программа сама положит сборку.")
+
     def rsum_loop_state(self):
         st = self._asm_dir() and self._loop_load() or {"done": []}
         tbl = self._rsum().get("tdata")
@@ -199,13 +233,19 @@ class RsumAsmMixin:
         st = self._rsum()
         state = self._loop_load()
         seq = state.get("seq")
-        if not seq or state.get("row") is None or state["row"] in state.get("done", []):
-            return {"error": "Сначала подготовьте сборку («Собрать следующую сборку»)."}
+        manual = False
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает."}
         ti, clips, _e = self._loop_clips()
         if ti is None:
             return {"error": _e}
+        if not seq or state.get("row") is None or state["row"] in state.get("done", []):
+            row, res = self._loop_manual(state, len(clips))          # собрано руками, без «Собрать следующую»
+            if row is None:
+                return {"error": res}
+            seq, state["total"], state["text"] = res
+            state["row"] = row
+            manual = True
         if len(clips) != len(seq):
             return {"error": f"На дорожке «Сборка» клипов: {len(clips)}, а в сборке их должно быть {len(seq)} "
                              f"({', '.join(x['role'] if x['role'] in ('start', 'end') else x['cat'] + (' (дубль)' if x['role'] == 'dup' else '') for x in seq)}). "
@@ -231,7 +271,8 @@ class RsumAsmMixin:
                 return {"error": f"Audacity не сохранил клип «{it['cat']} {it['n']}» (команда Export2). Сохранено до этого места: {len(saved)}.",
                         "saved": saved}
             dst = it["path"]
-            if out_dir:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if out_dir and os.path.exists(dst):
                 bak = os.path.join(out_dir, '_до_правок', os.path.basename(os.path.dirname(dst)), os.path.basename(dst))
                 if not os.path.exists(bak):
                     os.makedirs(os.path.dirname(bak), exist_ok=True)
@@ -243,4 +284,4 @@ class RsumAsmMixin:
         state.setdefault("done", []).append(state["row"])
         self._loop_save(state)
         nxt = self.rsum_loop_prepare()
-        return {"ok": True, "saved": saved, "row": state["row"], "total": state.get("total"), "next": nxt}
+        return {"ok": True, "saved": saved, "row": state["row"], "total": state.get("total"), "text": state.get("text"), "manual": manual, "next": nxt}
