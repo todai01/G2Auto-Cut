@@ -505,6 +505,7 @@
                 <div class="rsum-go">
                     <button class="splash-btn" id="btnRsumStart" onclick="rsumStart()" disabled>Разобрать</button>
                     <button class="custom-alert-btn" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Проект Audacity: 1-я дорожка — сырая запись, 2-я — «Сборка» (start, место, end), ниже — каждый класс сумм в ряд по порядку, с метками">В Audacity</button>
+                    <a href="#" class="modal-hint" style="margin-left:10px" onclick="if (confirm('Собрать НОВЫЙ проект Audacity (прежний останется как есть, пополняться больше не будет)?')) rsumToAudacity(true); return false;" title="По умолчанию «В Audacity» пополняет прежний проект этой записи новыми кусками">новый проект</a>
                 </div>
             </div>
             <div id="rsumRun" class="bsynth-run" style="display:none">

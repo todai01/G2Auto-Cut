@@ -5477,7 +5477,7 @@ let isProcessing = false;
             rsumEvent(r);
             return true;
         }
-        async function rsumToAudacity() {
+        async function rsumToAudacity(fresh) {
             // проект Audacity: «Сборка» (start, место, end) и дорожка на каждый класс сумм — куски в ряд по порядку
             // первая дорожка — сырая запись (если выбрана), вторая — «Сборка»; кусков нет — только они, сборка руками
             if (rsumSt && !rsumSt.ready && !rsumSt.summary && !rsumSt.audio) {
@@ -5488,9 +5488,9 @@ let isProcessing = false;
             let btn = document.getElementById('btnRsumAud'), was = btn.innerHTML;
             btn.disabled = true; btn.innerHTML = '<span class="bsynth-spin"></span> Собираю…';
             let r;
-            try { r = await pywebview.api.rsum_to_audacity(); } finally { btn.innerHTML = was; btn.disabled = false; }
+            try { r = await pywebview.api.rsum_to_audacity(!!fresh); } finally { btn.innerHTML = was; btn.disabled = false; }
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
-            showBeautifulAlert(`<b>Проект в Audacity собран</b><br><br>${r.tracks.map(t => `${escapeHtml(t.name)}: ${t.n}`).join('<br>')}`
+            showBeautifulAlert(`<b>${r.appended ? `Тот же проект пополнен: новых кусков ${r.added}` : 'Проект в Audacity собран'}</b><br><br>${r.tracks.map(t => `${escapeHtml(t.name)}: ${t.n}`).join('<br>')}`
                 + (r.project ? `<br><br><span class="tts-dim">${escapeHtml(r.project)}</span>` : '')
                 + (r.warn ? `<br><br><span class="clone-bad">${escapeHtml(r.warn)}</span>` : ''));
         }

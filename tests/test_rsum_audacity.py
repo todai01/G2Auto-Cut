@@ -134,3 +134,73 @@ def test_to_audacity_while_running_uses_ready_pieces(tmp_path, monkeypatch):
     r = a.rsum_to_audacity()
     assert r.get("ok") and r["running"] and 'идёт' in r["warn"], r
     assert [t["n"] for t in r["tracks"] if t["name"] == '1 - 100 тенге'] == [3]
+
+
+class SmartFake:
+    """Помнит дорожки по именам: GetInfo Tracks / Labels, Import2, SetTrack, SelectTracks, Cut / Paste / RemoveTracks."""
+    def __init__(self):
+        self.cmds, self.t, self.sel, self.labels, self.pending = [], [], None, {}, None
+        self.pasted = []
+
+    def send_command(self, cmd, auto_start=False, timeout=20):
+        import json
+        import re
+        self.cmds.append(cmd)
+        if cmd.startswith('GetInfo: Type=Tracks'):
+            return json.dumps(self.t) + '\nBatchCommand finished: OK'
+        if cmd.startswith('GetInfo: Type=Labels'):
+            return json.dumps([[i, self.labels.get(i, [])] for i, x in enumerate(self.t) if x["kind"] == 'label']) + '\n'
+        if cmd.startswith('Import2:'):
+            self.t.append({"name": '', "kind": 'wave', "end": 5.0})
+        elif cmd == 'NewLabelTrack:':
+            self.t.append({"name": '', "kind": 'label', "end": 0.0})
+        elif cmd == 'NewMonoTrack:':
+            self.t.append({"name": '', "kind": 'wave', "end": 0.0})
+        elif cmd == 'New:':
+            self.t, self.labels = [], {}
+        elif cmd.startswith('SetTrack:'):
+            m = re.match(r'SetTrack: Track=(\d+) Name="(.*)"', cmd)
+            self.t[int(m.group(1))]["name"] = m.group(2)
+        elif cmd.startswith('SelectTracks:'):
+            self.sel = int(re.search(r'Track=(\d+)', cmd).group(1))
+        elif cmd == 'RemoveTracks:':
+            del self.t[self.sel]
+        elif cmd == 'Paste:':
+            self.pasted.append(self.t[self.sel]["name"])
+            self.t[self.sel]["end"] += 4.0
+        elif cmd == 'AddLabel:':
+            self.labels.setdefault(self.sel, []).append([0, 0, ''])
+        if cmd.startswith('SaveProject2:'):
+            open(cmd.split('Filename="', 1)[1].rstrip('"'), 'wb').close()
+        return 'BatchCommand finished: OK'
+
+
+def test_second_press_appends_only_new_pieces_to_same_project(tmp_path, monkeypatch):
+    """Проект уже собирали — «В Audacity» добавляет в конец тех же дорожек только НОВЫЕ куски, старые и правки не трогает."""
+    import json
+    import shutil
+    a, st = _sums_api(tmp_path)
+    out = st["out"]
+    fake = SmartFake()
+    a.audacity = fake
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    r1 = a.rsum_to_audacity()
+    assert r1.get("ok") and not r1.get("appended")
+    state = json.load(open(os.path.join(out, 'Суммы в Audacity.json'), encoding='utf-8'))
+    assert state["project"] == r1["project"] and state["added"]["1 - 100 тенге"] == ['1', '2', '3']
+    n_tracks = len(fake.t)
+    names1 = [x["name"] for x in fake.t]
+    fake.cmds.clear()
+    shutil.copy(os.path.join(out, '1 - 100 тенге', '1.wav'), os.path.join(out, '1 - 100 тенге', '4.wav'))      # дошёл новый кусок
+    r2 = a.rsum_to_audacity()
+    assert r2.get("ok") and r2["appended"] and r2["added"] == 1, r2
+    assert 'New:' not in fake.cmds and fake.cmds.count('Paste:') == 1 and fake.pasted == ['1 - 100 тенге']
+    assert [x["name"] for x in fake.t] == names1 and len(fake.t) == n_tracks          # дорожки те же, лишних не осталось
+    assert sum(1 for c in fake.cmds if c.startswith('Import2:')) == 1
+    assert sum(1 for c in fake.cmds if c.startswith('SaveProject2:')) == 1
+    state = json.load(open(os.path.join(out, 'Суммы в Audacity.json'), encoding='utf-8'))
+    assert state["added"]["1 - 100 тенге"] == ['1', '2', '3', '4']
+    fake.cmds.clear()
+    assert a.rsum_to_audacity()["added"] == 0 and 'Paste:' not in fake.cmds                # больше нового нет — ничего не делаем
+    fake.cmds.clear()
+    assert not a.rsum_to_audacity(True).get("appended") and 'New:' in fake.cmds            # «новый проект» — по запросу
