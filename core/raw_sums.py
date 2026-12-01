@@ -23,6 +23,7 @@ import difflib
 import hashlib
 import json
 import os
+import shutil
 import re
 import threading
 import time
@@ -1246,8 +1247,6 @@ class RsCutter:
     def _write(self, rel, s_, e):
         from utils.wav_io import slice_or_export
         dst = os.path.join(self.out, rel)
-        if str(rel).replace('\\', '/') in rs_saved_set(self.out):        # поправлен и сохранён из Audacity — не трогаем
-            return
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         s_, e = rs_pad_edges(self.db, self.thr, s_, e)                 # запас тишины по краям — не обрываем
         slice_or_export(self.wav, dst, s_ * 1000, e * 1000)
@@ -1256,9 +1255,8 @@ class RsCutter:
 
     def _drop_files(self, r):
         """Свои файлы фразы r (резали заново) — убрать; основной кусок, который сохранён от другой фразы, не трогаем."""
-        saved = rs_saved_set(self.out)
         for rel in self.written.pop(r, []):
-            if any(pc["file"] == rel and pc["r"] != r for pc in self.keep.values()) or str(rel).replace('\\', '/') in saved:
+            if any(pc["file"] == rel and pc["r"] != r for pc in self.keep.values()):
                 continue
             try:
                 os.remove(os.path.join(self.out, rel))
@@ -1722,26 +1720,49 @@ def rs_worker_main(job_path):
     return 0
 
 
-RS_SAVED_FILE = os.path.join('Сборки', 'сохранено.json')        # куски, сохранённые из Audacity («Сохранить сборку»): разбор их не трогает
+RS_FINAL_DIR = 'Финал'          # поправленные в Audacity куски («Сохранить сборку»): <куски>/Финал/<класс>/<число>.wav — отдельно от сырых
+RS_SAVED_FILE = os.path.join('Сборки', 'сохранено.json')        # старый способ (правка поверх сырого файла) — переносится в «Финал»
+
+
+def rs_final_dir(out):
+    return os.path.join(out, RS_FINAL_DIR)
+
+
+def rs_final_migrate(out):
+    """Прежние версии писали правку поверх сырого куска и помнили это в «сохранено.json»: такие файлы копируются в «Финал» (один раз)."""
+    p = os.path.join(out, RS_SAVED_FILE)
+    if not os.path.exists(p):
+        return 0
+    try:
+        with open(p, 'r', encoding='utf-8') as f:
+            rels = [str(x).replace('\\', '/') for x in json.load(f)]
+    except (OSError, ValueError, TypeError):
+        rels = []
+    n = 0
+    for rel in rels:
+        src, dst = os.path.join(out, rel), os.path.join(rs_final_dir(out), rel)
+        if os.path.exists(src) and not os.path.exists(dst):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+            n += 1
+    try:
+        os.replace(p, p + '.перенесено')
+    except OSError:
+        pass
+    return n
 
 
 def rs_saved_set(out):
-    """Относительные пути кусков, которые пользователь уже поправил и сохранил: разбор их больше не перезаписывает и не удаляет."""
-    try:
-        with open(os.path.join(out, RS_SAVED_FILE), 'r', encoding='utf-8') as f:
-            return {str(x).replace('\\', '/') for x in json.load(f)}
-    except (OSError, ValueError, TypeError):
-        return set()
-
-
-def rs_saved_add(out, rels):
-    have = rs_saved_set(out)
-    have.update(str(r).replace('\\', '/') for r in rels)
-    p = os.path.join(out, RS_SAVED_FILE)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p + '.tmp', 'w', encoding='utf-8') as f:
-        json.dump(sorted(have), f, ensure_ascii=False, indent=1)
-    os.replace(p + '.tmp', p)
+    """Что уже поправлено и лежит в «Финале»: {«100 - 900/100.wav», …}."""
+    fin = rs_final_dir(out)
+    have = set()
+    for d in RS_CAT_DIRS.values():
+        try:
+            names = os.listdir(os.path.join(fin, d))
+        except OSError:
+            continue
+        have.update(f'{d}/{f}' for f in names if re.fullmatch(r'\d+\.wav', f, re.I))
+    return have
 
 
 def rs_find_sum_dirs(folder, depth=3):
@@ -1758,8 +1779,8 @@ def rs_find_sum_dirs(folder, depth=3):
         except OSError:
             return
         for e in subs:
-            if e.startswith('_') or e.startswith('.'):
-                continue                                      # _запасные, _до_правок, служебные
+            if e.startswith('_') or e.startswith('.') or e == RS_FINAL_DIR:
+                continue                                      # _запасные, _до_правок, служебные; «Финал» — поправленные, отдельно
             cat = names.get(e.lower())
             if cat and cat not in found:
                 found[cat] = os.path.join(d, e)

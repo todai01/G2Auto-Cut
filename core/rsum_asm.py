@@ -4,7 +4,7 @@
 3 «Обмен» (программа кладёт сюда сборку строки таблицы и забирает её обратно). Порядок работы:
 «В Audacity» → на «Обмене» первая сборка (миллион · сотни · тысячи · сотни (ДУБЛЬ — тот же кусок) · тенге, каждый кусок — свой клип) →
 пользователь переносит куски на «Сборку», режет, спускает готовую сборку обратно на «Обмен» → «Сохранить сборку»: клипы «Обмена» по времени —
-первый миллион, второй сотни и т.д. (start / дубль / end пропускаются) — куски сохраняются в папки классов (прежний — в «_до_правок») →
+первый миллион, второй сотни и т.д. (start / дубль / end пропускаются) — куски сохраняются в «Финал/<класс>/<число>.wav» (сырые из разбора не трогаются) →
 следующая сборка сама ложится на «Обмен» (и start / end — на «Сборку», если дорожка опустела)."""
 import json
 import os
@@ -88,6 +88,18 @@ def loop_names_nums(names):
 class RsumAsmMixin:
     """Срезка сумм по одной сборке: сборка на «Обмен» → правка в Audacity → сохранение → следующая."""
 
+    def _asm_files(self):
+        """Куски для сборок: поправленный (из «Финала») — вместо сырого, остальные — сырые из разбора. {класс: {число: путь}}."""
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_final_migrate, rs_sum_files
+        files = {c: dict(d) for c, d in self._rsum_cat_files().items()}
+        out = self._rsum().get("out")
+        if out and os.path.isdir(out):
+            rs_final_migrate(out)
+            fin = rs_final_dir(out)
+            for c, d in rs_sum_files({c: os.path.join(fin, sub) for c, sub in RS_CAT_DIRS.items()}).items():
+                files.setdefault(c, {}).update(d)
+        return files
+
     def _asm_dir(self):
         st = self._rsum()
         if not st.get("out") or not os.path.isdir(st["out"]):
@@ -139,7 +151,7 @@ class RsumAsmMixin:
     def _loop_pick(self, done):
         """Следующая строка таблицы, у которой нарезаны все куски и сборка ещё не сделана: (номер, куски) или (None, сколько ждёт кусков)."""
         st = self._rsum()
-        files = self._rsum_cat_files()
+        files = self._asm_files()
         tbl = st.get("tdata")
         waiting = 0
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
@@ -159,11 +171,12 @@ class RsumAsmMixin:
         rows = len(tbl["phrases"]) if tbl else 0
         state = self._loop_load() if self._asm_dir() else {"done": []}
         done = set(state.get("done", []))
-        files = self._rsum_cat_files() if st.get("out") else {}
-        from core.raw_sums import rs_saved_set
+        files = self._asm_files() if st.get("out") else {}
+        from core.raw_sums import rs_final_dir, rs_saved_set
         saved = rs_saved_set(st["out"]) if st.get("out") else set()
-        rel = lambda p_: os.path.relpath(p_, st["out"]).replace(os.sep, '/') if st.get("out") and p_ else ''
-        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": rel(x.get("path")) in saved} for x in seq]
+        fin = os.path.normpath(rs_final_dir(st["out"])) if st.get("out") else None
+        is_fin = lambda p_: bool(fin and p_ and os.path.normpath(p_).startswith(fin + os.sep))
+        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": is_fin(x.get("path"))} for x in seq]
         ready, nxt = 0, None
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
             if r in done:
@@ -281,7 +294,7 @@ class RsumAsmMixin:
         tbl = st.get("tdata")
         if not tbl or not (0 <= r < len(tbl["phrases"])):
             return None
-        pieces, miss = asm_row_pieces(tbl["phrases"][r], self._rsum_cat_files())
+        pieces, miss = asm_row_pieces(tbl["phrases"][r], self._asm_files())
         if not pieces or miss:
             return None
         text = ' '.join(c["text"] for c in tbl["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
@@ -322,10 +335,6 @@ class RsumAsmMixin:
                 restored += 1
             elif not f.get("had") and os.path.exists(dst):
                 os.remove(dst)
-        from core.raw_sums import RS_SAVED_FILE, rs_saved_set
-        keep = rs_saved_set(out) - set(u.get("new_saved", []))
-        with open(os.path.join(out, RS_SAVED_FILE), 'w', encoding='utf-8') as fh:
-            json.dump(sorted(keep), fh, ensure_ascii=False, indent=1)
         if u.get("row") is not None and u["row"] in state.get("done", []):
             state["done"].remove(u["row"])
         state.pop("undo", None)
@@ -356,7 +365,7 @@ class RsumAsmMixin:
         return r
 
     def _rsum_loop_export(self, row=None, confirm=False):
-        """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в папки классов (прежний файл — в «_до_правок»);
+        """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в «Финал/<класс>/<число>.wav» (сырые не трогаются);
         start, дубль сотен и end пропускает; потом кладёт следующую сборку. КАКАЯ это сборка — по названиям клипов («10», «100», «1»…):
         пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — спрашиваем (confirm / row — номер строки с 0)."""
         st = self._rsum()
@@ -412,9 +421,8 @@ class RsumAsmMixin:
         if undo_dir:                                                      # для «Отменить последнее сохранение»: прежние файлы этой сборки
             shutil.rmtree(undo_dir, ignore_errors=True)
             os.makedirs(undo_dir, exist_ok=True)
-        from core.raw_sums import rs_saved_set
-        was_saved = rs_saved_set(out_dir) if out_dir else set()
-        undo = {"row": None if custom else state.get("row"), "files": [], "new_saved": []}
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        undo = {"row": None if custom else state.get("row"), "files": []}
         for (c0, c1), it in zip(clips, layout):
             if it["role"] != 'piece':
                 continue
@@ -431,7 +439,7 @@ class RsumAsmMixin:
             if not ready:
                 return {"error": f"Audacity не сохранил клип «{it['cat']} {it['n']}» (команда Export2). Сохранено до этого места: {len(saved)}.",
                         "saved": saved}
-            dst = it["path"]
+            dst = os.path.join(rs_final_dir(out_dir), RS_CAT_DIRS[it["cat"]], f'{it["n"]}.wav') if out_dir else it["path"]   # в «Финал», сырой не трогаем
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if undo_dir:
                 rel = os.path.relpath(dst, out_dir)
@@ -440,20 +448,10 @@ class RsumAsmMixin:
                     os.makedirs(os.path.dirname(os.path.join(undo_dir, rel)), exist_ok=True)
                     shutil.copy2(dst, os.path.join(undo_dir, rel))
                 undo["files"].append({"rel": rel, "had": had})
-                if rel.replace(os.sep, '/') not in was_saved:
-                    undo["new_saved"].append(rel.replace(os.sep, '/'))
-            if out_dir and os.path.exists(dst):
-                bak = os.path.join(out_dir, '_до_правок', os.path.basename(os.path.dirname(dst)), os.path.basename(dst))
-                if not os.path.exists(bak):
-                    os.makedirs(os.path.dirname(bak), exist_ok=True)
-                    shutil.copy2(dst, bak)
             shutil.copy2(tmp, dst + '.part')
             os.replace(dst + '.part', dst)
             saved.append({"cat": it["cat"], "n": it["n"]})
         a.send_command('SelectNone:')
-        if out_dir:                                                      # поправленные куски: разбор их больше не перезаписывает
-            from core.raw_sums import rs_saved_add
-            rs_saved_add(out_dir, [os.path.relpath(x["path"], out_dir) for x in layout if x["role"] == 'piece'])
         if custom:                                                       # сборка из конструктора: строки таблицы не отмечаются
             state.pop("custom", None)
             state["seq"] = None
@@ -480,14 +478,13 @@ class RsumCtorMixin:
     и «Сохранить сборку» оттуда (как обычная сборка, только строка таблицы не отмечается)."""
 
     def _ctor_files(self):
-        """Только поправленные куски — те, что сохранены из Audacity («Сохранить сборку»): {класс: {число: путь}}."""
-        from core.raw_sums import rs_saved_set
+        """Только поправленные куски — из «Финала» (то, что сохранено через «Сохранить сборку»): {класс: {число: путь}}."""
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_final_migrate, rs_sum_files
         out = self._rsum().get("out")
-        if not out:
+        if not out or not os.path.isdir(out):
             return {}
-        saved = rs_saved_set(out)
-        rel = lambda p_: os.path.relpath(p_, out).replace(os.sep, '/')
-        return {c: {n: p_ for n, p_ in d.items() if rel(p_) in saved} for c, d in self._rsum_cat_files().items()}
+        rs_final_migrate(out)
+        return rs_sum_files({c: os.path.join(rs_final_dir(out), sub) for c, sub in RS_CAT_DIRS.items()})
 
     def _ctor_parts(self, parts):
         files = self._ctor_files()

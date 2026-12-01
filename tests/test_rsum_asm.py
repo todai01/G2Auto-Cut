@@ -137,12 +137,14 @@ def test_save_assembly_then_next_goes_to_exchange(setup):
     fake.set_clips('Сборка', [])                                                             # всё спустили вниз
     ex = a.rsum_loop_export(confirm=True)
     assert ex["ok"] and [x["cat"] for x in ex["saved"]] == ['million', 'hundred', 'thousand', 'tenge'], ex     # start, дубль, end пропущены
-    assert hashlib.md5(open(f_mil, 'rb').read()).hexdigest() != before                       # файл заменён срезом
-    bak = os.path.join(out, '_до_правок', '1 - 100 млн', '1.wav')
-    assert hashlib.md5(open(bak, 'rb').read()).hexdigest() == before                         # оригинал сохранён
-    assert ex["next"]["ok"] and ex["next"]["row"] == 1 and 'Обмен' in fake.cleared          # следующая сборка, прежняя убрана
-    assert fake.names('Обмен') == ['2', '200', '2', '200', '2'] and fake.names('Сборка') == ['start', 'end']      # следующая сборка; start / end вернулись на пустую «Сборку»
+    fin = os.path.join(out, 'Финал', '1 - 100 млн', '1.wav')
+    assert os.path.exists(fin) and hashlib.md5(open(fin, 'rb').read()).hexdigest() != before                 # правка — в «Финал»
+    assert hashlib.md5(open(f_mil, 'rb').read()).hexdigest() == before                                       # сырой не тронут
+    assert sorted(os.listdir(os.path.join(out, 'Финал'))) == ['1 - 100 млн', '1 - 100 тенге', '1 - 99 тыс', '100 - 900']
+    assert ex["next"]["ok"] and ex["next"]["row"] == 1 and 'Обмен' in fake.cleared
+    assert fake.names('Обмен') == ['2', '200', '2', '200', '2'] and fake.names('Сборка') == ['start', 'end']
     assert json.load(open(os.path.join(out, 'Сборки', 'цикл.json'), encoding='utf-8'))["done"] == [0]
+    assert len(a._rsum_cat_files()["million"]) == 3                                                         # «Финал» не путается с сырыми
 
 
 @pytest.mark.parametrize('n', [5, 6, 4])
@@ -170,25 +172,29 @@ def test_to_audacity_needs_pieces_and_table(setup):
     assert a.rsum_to_audacity().get("error") and not fake.cmds
 
 
-def test_saved_pieces_locked_from_recut(setup):
-    """Сохранённые из Audacity куски разбор больше не перезаписывает и не удаляет (повторы «сто» и т. п. не заменят поправленное)."""
-    import types
-    from core.raw_sums import RsCutter, rs_saved_set
+def test_final_used_in_next_assemblies_raw_kept(setup):
+    """Поправленный кусок лежит в «Финале» и дальше идёт в сборки вместо сырого; сырые остаются (разбор пишет только их)."""
     a, st, fake = setup
     out = st["out"]
     a.rsum_to_audacity()
     fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)])
     assert a.rsum_loop_export(confirm=True)["ok"]
-    saved = rs_saved_set(out)
-    assert {'1 - 100 млн/1.wav', '100 - 900/100.wav', '1 - 99 тыс/1.wav', '1 - 100 тенге/1.wav'} <= saved
-    f = os.path.join(out, '100 - 900', '100.wav')
-    before = hashlib.md5(open(f, 'rb').read()).hexdigest()
-    RsCutter._write(types.SimpleNamespace(out=out), '100 - 900/100.wav', 0.0, 1.0)            # разбор пытается перезаписать — нет
-    cut = types.SimpleNamespace(out=out, written={3: ['100 - 900/100.wav']}, keep={})
-    RsCutter._drop_files(cut, 3)                                                               # и удалить — нет
-    assert os.path.exists(f) and hashlib.md5(open(f, 'rb').read()).hexdigest() == before
-    chips = a.rsum_loop_state()["current"]["chips"]                                            # следующая сборка: 2 млн… — ещё не сохранены
+    from core.raw_sums import rs_saved_set
+    assert rs_saved_set(out) == {'1 - 100 млн/1.wav', '100 - 900/100.wav', '1 - 99 тыс/1.wav', '1 - 100 тенге/1.wav'}
+    files = a._asm_files()
+    assert 'Финал' in files["hundred"][100] and 'Финал' not in files["hundred"][200]                         # 100 — поправленный, 200 — сырой
+    chips = a.rsum_loop_state()["current"]["chips"]                                                          # следующая: 2 млн… — ещё не поправлены
     assert not any(c["saved"] for c in chips)
+
+
+def test_old_saved_json_migrates_to_final(setup):
+    """Прежняя версия писала правку поверх сырого и помнила в «сохранено.json» — такие файлы переезжают в «Финал»."""
+    a, st, fake = setup
+    out = st["out"]
+    os.makedirs(os.path.join(out, 'Сборки'), exist_ok=True)
+    json.dump(['100 - 900/200.wav'], open(os.path.join(out, 'Сборки', 'сохранено.json'), 'w', encoding='utf-8'))
+    assert a.rsum_ctor_options()["slots"][1]["nums"] == [200]
+    assert os.path.exists(os.path.join(out, 'Финал', '100 - 900', '200.wav'))
 
 
 def test_ctor_random_play_and_save(setup):
@@ -197,8 +203,10 @@ def test_ctor_random_play_and_save(setup):
     a.player.play = lambda p: played.append(p)
     assert all(not o["nums"] for o in a.rsum_ctor_options()["slots"]) and a.rsum_ctor_random().get("error")     # правок ещё нет — пусто
     assert 'не поправлен' in a.rsum_ctor_play([3, 200, 1, 100, 2])["error"]
-    from core.raw_sums import rs_saved_add
-    rs_saved_add(st["out"], ['1 - 100 млн/3.wav', '100 - 900/200.wav', '100 - 900/100.wav', '1 - 99 тыс/1.wav', '1 - 100 тенге/2.wav'])   # будто сохранены из Audacity
+    import shutil
+    for rel in ['1 - 100 млн/3.wav', '100 - 900/200.wav', '100 - 900/100.wav', '1 - 99 тыс/1.wav', '1 - 100 тенге/2.wav']:     # будто сохранены из Audacity
+        os.makedirs(os.path.dirname(os.path.join(st["out"], 'Финал', rel)), exist_ok=True)
+        shutil.copy(os.path.join(st["out"], rel), os.path.join(st["out"], 'Финал', rel))
     opts = a.rsum_ctor_options()["slots"]
     assert [o["cat"] for o in opts] == ['million', 'hundred', 'thousand', 'hundred', 'tenge'] and opts[0]["nums"] == [3] and opts[1]["nums"] == [100, 200]
     r = a.rsum_ctor_random()
@@ -223,12 +231,11 @@ def test_save_detects_assembly_by_clip_names(setup):
     a, st, fake = setup
     out = st["out"]
     a.rsum_to_audacity()                                                      # программа положила строку 1 (1 млн …)
-    f1 = os.path.join(out, '1 - 100 млн', '1.wav')
-    before1 = hashlib.md5(open(f1, 'rb').read()).hexdigest()
+    f1 = os.path.join(out, 'Финал', '1 - 100 млн', '1.wav')
     fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(7)], ['start', '2', '200', '2', '200.1', '2.1', 'end'])
     ex = a.rsum_loop_export()
     assert ex["ok"] and ex["row"] == 1 and [(x["cat"], x["n"]) for x in ex["saved"]] == [('million', 2), ('hundred', 200), ('thousand', 2), ('tenge', 2)], ex
-    assert hashlib.md5(open(f1, 'rb').read()).hexdigest() == before1         # 1 млн не тронут
+    assert not os.path.exists(f1)                                             # 1 млн не тронут
     assert a._loop_load()["done"] == [1]
     fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['7', '100', '1', '100', '1'])
     assert a.rsum_loop_export().get("ask")                                    # такой сборки нет — ничего не сохраняем, спрашиваем
@@ -241,12 +248,11 @@ def test_save_without_names_asks_and_undo(setup):
     fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)])
     c = a.rsum_loop_export()
     assert c["confirm"]["row"] == 0 and c["confirm"]["order"][0] == '1'      # названий нет — сперва подтверждение
-    f = os.path.join(out, '1 - 100 млн', '2.wav')
-    before = hashlib.md5(open(f, 'rb').read()).hexdigest()
+    f = os.path.join(out, 'Финал', '1 - 100 млн', '2.wav')
     ex = a.rsum_loop_export(row=1)                                            # «это сборка № 2»
-    assert ex["ok"] and ex["row"] == 1 and hashlib.md5(open(f, 'rb').read()).hexdigest() != before
+    assert ex["ok"] and ex["row"] == 1 and os.path.exists(f)
     u = a.rsum_loop_undo()
-    assert u["ok"] and u["row"] == 1 and hashlib.md5(open(f, 'rb').read()).hexdigest() == before        # вернули как было
+    assert u["ok"] and u["row"] == 1 and not os.path.exists(f)              # в «Финале» его не было — убрали
     from core.raw_sums import rs_saved_set
     assert '1 - 100 млн/2.wav' not in rs_saved_set(out) and 1 not in a._loop_load()["done"]
     assert a.rsum_loop_undo().get("error")
