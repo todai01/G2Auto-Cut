@@ -69,6 +69,22 @@ def _pcm(path):
     return AudioSegment.from_file(path).set_sample_width(2)
 
 
+def loop_names_nums(names):
+    """Названия клипов «Обмена» → числа кусков: «10» → 10, «100.1» (Audacity добавляет .1 к повтору) → 100; start / end пропускаются.
+    Хоть один клип без числа в названии — None (узнать сборку по названиям нельзя)."""
+    import re
+    out = []
+    for nm in names or []:
+        nm = str(nm or '').strip()
+        if nm.lower().split('.')[0] in ('start', 'end'):
+            continue
+        m = re.fullmatch(r'(\d+)(?:\.\d+)?', nm)
+        if not m:
+            return None
+        out.append(int(m.group(1)))
+    return out or None
+
+
 class RsumAsmMixin:
     """Срезка сумм по одной сборке: сборка на «Обмен» → правка в Audacity → сохранение → следующая."""
 
@@ -111,12 +127,14 @@ class RsumAsmMixin:
             for c in raw:
                 try:
                     if int(c.get("track", -1)) == want:
-                        clips.append((float(c["start"]), float(c["end"])))
+                        clips.append((float(c["start"]), float(c["end"]), str(c.get("name") or '')))
                 except (TypeError, ValueError, KeyError, AttributeError):
                     continue
             if clips:
                 break
-        return ti, sorted(clips), float((info[ti] or {}).get("end") or 0.0)
+        clips.sort()
+        self._loop_clip_names = [c[2] for c in clips]                    # названия клипов («10», «100.1», «start») — чтобы узнать сборку
+        return ti, [(c[0], c[1]) for c in clips], float((info[ti] or {}).get("end") or 0.0)
 
     def _loop_pick(self, done):
         """Следующая строка таблицы, у которой нарезаны все куски и сборка ещё не сделана: (номер, куски) или (None, сколько ждёт кусков)."""
@@ -257,20 +275,106 @@ class RsumAsmMixin:
             out["warn"] = f"На «Обмене» клипов {len(got)}, а положено {len(seq)}: возможно, часть клипов слилась."
         return out
 
-    def rsum_loop_export(self):
+    def _loop_row_seq(self, r):
+        """Сборка строки r таблицы: (seq, сумма, текст) или None, если не все куски нарезаны."""
+        st = self._rsum()
+        tbl = st.get("tdata")
+        if not tbl or not (0 <= r < len(tbl["phrases"])):
+            return None
+        pieces, miss = asm_row_pieces(tbl["phrases"][r], self._rsum_cat_files())
+        if not pieces or miss:
+            return None
+        text = ' '.join(c["text"] for c in tbl["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
+        return loop_seq(pieces), asm_total(pieces), text
+
+    def _loop_find_rows(self, nums):
+        """Строки таблицы, чья сборка совпадает с числами клипов (с дублем сотен или без); сначала не сделанные."""
+        st = self._rsum()
+        tbl = st.get("tdata")
+        done = set(self._loop_load().get("done", []))
+        hits = []
+        for r in range(len(tbl["phrases"]) if tbl else 0):
+            got = self._loop_row_seq(r)
+            if not got:
+                continue
+            full = [x["n"] for x in got[0]]
+            bare = [x["n"] for x in got[0] if x["role"] != 'dup']
+            if nums in (full, bare):
+                hits.append(r)
+        return sorted(hits, key=lambda r: (r in done, r))
+
+    def rsum_loop_undo(self):
+        """Отменить последнее «Сохранить сборку»: файлы кусков — как были до него, строка снова не сделана, защита снята с тех, кого она добавила."""
+        st = self._rsum()
+        out = st.get("out")
+        state = self._loop_load()
+        u = state.get("undo")
+        if not out or not u:
+            return {"error": "Отменять нечего."}
+        undo_dir = os.path.join(self._asm_dir(), 'отмена')
+        restored = 0
+        for f in u.get("files", []):
+            dst = os.path.join(out, f["rel"])
+            src = os.path.join(undo_dir, f["rel"])
+            if f.get("had") and os.path.exists(src):
+                shutil.copy2(src, dst + '.part')
+                os.replace(dst + '.part', dst)
+                restored += 1
+            elif not f.get("had") and os.path.exists(dst):
+                os.remove(dst)
+        from core.raw_sums import RS_SAVED_FILE, rs_saved_set
+        keep = rs_saved_set(out) - set(u.get("new_saved", []))
+        with open(os.path.join(out, RS_SAVED_FILE), 'w', encoding='utf-8') as fh:
+            json.dump(sorted(keep), fh, ensure_ascii=False, indent=1)
+        if u.get("row") is not None and u["row"] in state.get("done", []):
+            state["done"].remove(u["row"])
+        state.pop("undo", None)
+        self._loop_save(state)
+        return {"ok": True, "restored": restored, "row": u.get("row")}
+
+    def rsum_loop_export(self, row=None, confirm=False):
         """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в папки классов (прежний файл — в «_до_правок»);
-        start, дубль сотен и end пропускает; потом кладёт следующую сборку."""
+        start, дубль сотен и end пропускает; потом кладёт следующую сборку. КАКАЯ это сборка — по названиям клипов («10», «100», «1»…):
+        пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — спрашиваем (confirm / row — номер строки с 0)."""
         st = self._rsum()
         state = self._loop_load()
-        seq = state.get("seq")
-        custom = bool(state.get("custom"))
-        if not seq or (not custom and (state.get("row") is None or state["row"] in state.get("done", []))):
-            return {"error": "Сборка не подготовлена: нажмите «В Audacity» — первая сборка ляжет на дорожку «Обмен»."}
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает."}
         ti, clips, _e = self._loop_clips(TRACK_XCHG)
         if ti is None:
             return {"error": _e}
+        if not clips:
+            return {"error": "На дорожке «Обмен» нет клипов — спустите туда готовую сборку."}
+        custom = bool(state.get("custom")) and row is None
+        nums = loop_names_nums(getattr(self, '_loop_clip_names', []))
+        if row is not None:                                               # пользователь сам указал строку
+            got = self._loop_row_seq(int(row))
+            if not got:
+                return {"error": f"У строки {int(row) + 1} таблицы ещё не все куски нарезаны."}
+            state.update({"row": int(row), "seq": got[0], "total": got[1], "text": got[2]})
+            state.pop("custom", None)
+            custom = False
+        elif custom:
+            pass
+        elif nums is not None:                                            # узнаём сборку по названиям клипов
+            seq0 = state.get("seq") or []
+            same = nums in ([x["n"] for x in seq0], [x["n"] for x in seq0 if x["role"] != 'dup']) and state.get("row") is not None
+            if not same:
+                rows = self._loop_find_rows(nums)
+                if not rows:
+                    return {"error": f"На «Обмене» клипы {' · '.join(map(str, nums))} — такой сборки нет среди строк таблицы с нарезанными кусками. "
+                                     "Проверьте порядок клипов или названия.", "ask": True}
+                got = self._loop_row_seq(rows[0])
+                state.update({"row": rows[0], "seq": got[0], "total": got[1], "text": got[2]})
+        else:                                                             # названий нет — подтверждение строки
+            if state.get("row") is None or not state.get("seq"):
+                return {"error": "Не знаю, какая сборка на «Обмене». Укажите номер строки.", "ask": True}
+            if not confirm:
+                return {"confirm": {"row": state["row"], "total": state.get("total"), "text": state.get("text"),
+                                    "order": [f'{x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in state["seq"]]}}
+        seq = state.get("seq")
+        if not seq:
+            return {"error": "Сборка не подготовлена: нажмите «В Audacity» — первая сборка ляжет на дорожку «Обмен»."}
         has = lambda k: bool(st.get(k) and os.path.exists(st[k]))
         layout = next((lay for lay in loop_layouts(seq, has("ctx_start"), has("ctx_end")) if len(lay) == len(clips)), None)
         if layout is None:
@@ -281,6 +385,13 @@ class RsumAsmMixin:
         a = self.audacity
         tmpd = tempfile.mkdtemp(prefix='gvox_rsum_exp_')
         saved, out_dir = [], st.get("out")
+        undo_dir = os.path.join(self._asm_dir(), 'отмена') if out_dir else None
+        if undo_dir:                                                      # для «Отменить последнее сохранение»: прежние файлы этой сборки
+            shutil.rmtree(undo_dir, ignore_errors=True)
+            os.makedirs(undo_dir, exist_ok=True)
+        from core.raw_sums import rs_saved_set
+        was_saved = rs_saved_set(out_dir) if out_dir else set()
+        undo = {"row": None if custom else state.get("row"), "files": [], "new_saved": []}
         for (c0, c1), it in zip(clips, layout):
             if it["role"] != 'piece':
                 continue
@@ -299,6 +410,15 @@ class RsumAsmMixin:
                         "saved": saved}
             dst = it["path"]
             os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if undo_dir:
+                rel = os.path.relpath(dst, out_dir)
+                had = os.path.exists(dst)
+                if had:
+                    os.makedirs(os.path.dirname(os.path.join(undo_dir, rel)), exist_ok=True)
+                    shutil.copy2(dst, os.path.join(undo_dir, rel))
+                undo["files"].append({"rel": rel, "had": had})
+                if rel.replace(os.sep, '/') not in was_saved:
+                    undo["new_saved"].append(rel.replace(os.sep, '/'))
             if out_dir and os.path.exists(dst):
                 bak = os.path.join(out_dir, '_до_правок', os.path.basename(os.path.dirname(dst)), os.path.basename(dst))
                 if not os.path.exists(bak):
@@ -314,8 +434,9 @@ class RsumAsmMixin:
         if custom:                                                       # сборка из конструктора: строки таблицы не отмечаются
             state.pop("custom", None)
             state["seq"] = None
-        else:
-            state.setdefault("done", []).append(state["row"])
+        elif state["row"] not in state.setdefault("done", []):
+            state["done"].append(state["row"])
+        state["undo"] = undo
         self._loop_save(state)
         nxt = self.rsum_loop_prepare(desk=True)
         return {"ok": True, "saved": saved, "row": state.get("row"), "custom": custom, "total": state.get("total"), "text": state.get("text"), "next": nxt}

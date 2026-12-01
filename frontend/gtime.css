@@ -264,3 +264,5 @@ button:active{ transform: scale(0.98); }
 @media (max-width: 720px){ .rsum-ctor__slots{ grid-template-columns: repeat(3, 1fr); } }
 .rsum-ctor.is-empty .rsum-ctor__slots, .rsum-ctor.is-empty .rsum-ctor__btns{ opacity: .35; pointer-events: none; }
 .rsum-ctor.is-empty .rsum-ctor__sum{ font-size: 13px; font-weight: 500; color: #7d8898; }
+.rsum-undo{ position: absolute; right: 12px; bottom: 8px; font-size: 11.5px; color: #7d8898; text-decoration: none; }
+.rsum-undo:hover{ color: #fbbf24; }

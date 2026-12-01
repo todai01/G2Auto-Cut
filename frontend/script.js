@@ -5621,28 +5621,65 @@ let isProcessing = false;
                 + (r.project ? `<br><br><span class="tts-dim">${escapeHtml(r.project)}</span>` : ''));
         }
         // «Сохранить сборку»: клипы дорожки «Обмен» по порядку → куски в папки; следующая сборка ложится на «Обмен» сама
-        async function rsumSaveAsm() {
+        // номер сборки (строки таблицы) — спросить у пользователя; → номер с 0 или null
+        async function rsumAskRow(hint) {
+            let total = (rsumAsmSt && rsumAsmSt.rows) || 0, v = null;
+            if (typeof listenForm === 'function') {
+                let a = await listenForm('Какая сборка на «Обмене»?', hint + (total ? ` Строк в таблице: ${total}.` : ''), [{ label: 'Номер сборки', value: '', type: 'number' }], 'Сохранить');
+                v = a && a[0];
+            } else v = prompt('Номер сборки на «Обмене»:');
+            let n = parseInt(v, 10);
+            return n >= 1 ? n - 1 : null;
+        }
+        // «Сохранить сборку»: какая сборка на «Обмене» — по названиям клипов; нет названий — подтверждение; куски → в папки; следующая — на «Обмен»
+        async function rsumSaveAsm(opts) {
+            opts = opts || {};
             let btn = document.getElementById('btnLoopExport');
             btn.disabled = true; rsumBtnText(btn, 'Сохраняю…', true);
-            let st = rsumAsmSt || {};
-            rsumAnim = true;
-            rsumAnimSave();
-            rsumAudSay('Забираю «Обмен» и сохраняю куски…', true);
-            let r, t0 = Date.now();
-            try { r = await pywebview.api.rsum_loop_export(); }
-            catch (e) { r = { error: 'Ошибка при сохранении сборки: ' + (e && e.message || e) }; }
-            if (r && r.ok && r.next && r.next.ok) {
-                await new Promise(ok => setTimeout(ok, Math.max(0, 650 - (Date.now() - t0))));   // куски успели улететь
-                let s2 = await pywebview.api.rsum_loop_state();
-                rsumAnimLoad(s2 && s2.current && s2.current.chips, false);
-                await new Promise(ok => setTimeout(ok, 900));
+            let call = async () => { try { return await pywebview.api.rsum_loop_export(opts.row ?? null, !!opts.confirm); } catch (e) { return { error: 'Ошибка при сохранении сборки: ' + (e && e.message || e) }; } };
+            let r = await call();
+            let done = () => { rsumBtnText(btn, 'Сохранить сборку', false); btn.disabled = false; rsumAnim = false; };
+            if (r && r.confirm) {                                       // Audacity не отдал названия клипов — уточняем, что сохраняем
+                done();
+                let c = r.confirm;
+                let ok = await showBeautifulConfirm(`<b>Сохранить как сборку № ${c.row + 1}?</b><br><br><b>${rsumNum(c.total)}</b> <span class="tts-dim">${escapeHtml(c.text || '')}</span><br>${c.order.map(escapeHtml).join(' · ')}`
+                    + '<br><br><span class="tts-dim">Если на «Обмене» другая сборка — нажмите «Другая» и укажите номер.</span>', 'Да, сохранить', 'Другая…');
+                if (ok) return rsumSaveAsm({ confirm: true });
+                let row = await rsumAskRow('Номер строки таблицы, которую вы собрали на «Обмене».');
+                if (row != null) return rsumSaveAsm({ row });
+                return;
             }
-            rsumBtnText(btn, 'Сохранить сборку', false); btn.disabled = false; rsumAnim = false;
+            if (r && r.ask) {
+                done();
+                showBeautifulAlert('⚠️ ' + escapeHtml(r.error || ''));
+                let row = await rsumAskRow('Сборку по названиям клипов найти не удалось.');
+                if (row != null) return rsumSaveAsm({ row });
+                return;
+            }
+            if (r && r.ok) {
+                rsumAnim = true; rsumAnimSave();
+                rsumAudSay('Сохраняю куски…', true);
+                if (r.next && r.next.ok) {
+                    await new Promise(ok => setTimeout(ok, 650));
+                    let s2 = await pywebview.api.rsum_loop_state();
+                    rsumAnimLoad(s2 && s2.current && s2.current.chips, false);
+                    await new Promise(ok => setTimeout(ok, 900));
+                }
+            }
+            done();
             await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
-            let nx = r.next || {};
             rsumCtorInit();
-            showToast(`Сборка ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. ` + (nx.ok ? `Следующая на «Обмене»: ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 7000);
+            let nx = r.next || {};
+            showToast(`${r.custom ? 'Сумма из конструктора' : `Сборка № ${r.row + 1}`} — ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. `
+                + (nx.ok ? `Следующая на «Обмене»: № ${nx.row + 1} — ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 8000);
+        }
+        async function rsumUndoAsm() {
+            if (!(await showBeautifulConfirm('Отменить последнее «Сохранить сборку»? Файлы кусков вернутся как были до него, сборка снова станет несделанной.', 'Отменить', 'Нет'))) return;
+            let r = await pywebview.api.rsum_loop_undo();
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            await rsumAsmRefresh(); rsumCtorInit();
+            showToast(`Отменено: возвращено файлов ${r.restored}` + (r.row != null ? ` · сборка № ${r.row + 1} снова не сделана` : ''), 6000);
         }
         async function rsumStop() {
             await pywebview.api.rsum_stop();
