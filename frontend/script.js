@@ -5667,8 +5667,15 @@ let isProcessing = false;
                 }
             }
             done();
-            await rsumAsmRefresh();
-            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            if (!r || r.error) {                                         // ошибку — сразу и на виду (не ждём обновления панели)
+                rsumAudSay('Не сохранено: ' + (r && r.error || 'нет ответа'), false);
+                document.getElementById('rsumAudStatus').classList.add('is-bad');
+                showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Нет ответа от программы — сборка не сохранена.'));
+                rsumAsmRefresh();
+                return;
+            }
+            document.getElementById('rsumAudStatus').classList.remove('is-bad');
+            rsumAsmRefresh().then(() => rsumAudSay(`Сохранено: ${r.custom ? 'сумма из конструктора' : `сборка № ${r.row + 1}`} — ${rsumNum(r.total)}`, false));
             rsumCtorInit();
             let nx = r.next || {};
             showToast(`${r.custom ? 'Сумма из конструктора' : `Сборка № ${r.row + 1}`} — ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. `

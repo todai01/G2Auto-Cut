@@ -266,3 +266,4 @@ button:active{ transform: scale(0.98); }
 .rsum-ctor.is-empty .rsum-ctor__sum{ font-size: 13px; font-weight: 500; color: #7d8898; }
 .rsum-undo{ position: absolute; right: 12px; bottom: 8px; font-size: 11.5px; color: #7d8898; text-decoration: none; }
 .rsum-undo:hover{ color: #fbbf24; }
+.rsum-aud__status.is-bad{ color: #ff8a8e; }

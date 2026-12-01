@@ -332,7 +332,30 @@ class RsumAsmMixin:
         self._loop_save(state)
         return {"ok": True, "restored": restored, "row": u.get("row")}
 
+    def _loop_log(self, text):
+        """Журнал «Сохранить сборку» (`<куски>/Сборки/журнал.txt`): что прочитано из Audacity и чем кончилось — для разбора, если «ничего не происходит»."""
+        try:
+            d = self._asm_dir()
+            if d:
+                with open(os.path.join(d, 'журнал.txt'), 'a', encoding='utf-8') as f:
+                    f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + text + '\n')
+        except OSError:
+            pass
+
     def rsum_loop_export(self, row=None, confirm=False):
+        """Обёртка: любая ошибка — понятным сообщением (а не молчанием), всё — в журнал."""
+        import traceback
+        try:
+            r = self._rsum_loop_export(row, confirm)
+        except Exception as e:
+            self._loop_log('ОШИБКА ' + traceback.format_exc().replace('\n', ' | '))
+            return {"error": f"Не получилось сохранить сборку: {e}. Подробности — в «Сборки/журнал.txt» в папке кусков."}
+        names = getattr(self, '_loop_clip_names', None)
+        self._loop_log(f"row={row} confirm={confirm} клипы={names} → " + json.dumps(
+            {k: r.get(k) for k in ('ok', 'error', 'confirm', 'ask', 'row', 'saved') if k in r}, ensure_ascii=False, default=str))
+        return r
+
+    def _rsum_loop_export(self, row=None, confirm=False):
         """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в папки классов (прежний файл — в «_до_правок»);
         start, дубль сотен и end пропускает; потом кладёт следующую сборку. КАКАЯ это сборка — по названиям клипов («10», «100», «1»…):
         пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — спрашиваем (confirm / row — номер строки с 0)."""
