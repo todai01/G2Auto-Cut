@@ -194,8 +194,12 @@ def test_ctor_random_play_and_save(setup):
     a, st, fake = setup
     played = []
     a.player.play = lambda p: played.append(p)
+    assert all(not o["nums"] for o in a.rsum_ctor_options()["slots"]) and a.rsum_ctor_random().get("error")     # правок ещё нет — пусто
+    assert 'не поправлен' in a.rsum_ctor_play([3, 200, 1, 100, 2])["error"]
+    from core.raw_sums import rs_saved_add
+    rs_saved_add(st["out"], ['1 - 100 млн/3.wav', '100 - 900/200.wav', '100 - 900/100.wav', '1 - 99 тыс/1.wav', '1 - 100 тенге/2.wav'])   # будто сохранены из Audacity
     opts = a.rsum_ctor_options()["slots"]
-    assert [o["cat"] for o in opts] == ['million', 'hundred', 'thousand', 'hundred', 'tenge'] and opts[0]["nums"] == [1, 2, 3]
+    assert [o["cat"] for o in opts] == ['million', 'hundred', 'thousand', 'hundred', 'tenge'] and opts[0]["nums"] == [3] and opts[1]["nums"] == [100, 200]
     r = a.rsum_ctor_random()
     assert len(r["parts"]) == 5 and all(p in o["nums"] for p, o in zip(r["parts"], opts))
     p = a.rsum_ctor_play([3, 200, 1, 100, 2])

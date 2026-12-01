@@ -5497,7 +5497,7 @@ let isProcessing = false;
             if (!r) return;
             rsumAsmSt = r;
             if (!rsumAnim) rsumAsmRender(r);
-            if (!rsumCtorOpts || rsumCtorOpts.every(o => !o.nums.length)) rsumCtorInit();
+            rsumCtorInit();
         }
         function rsumChips(list, cls = '') {
             return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : ''}">`
@@ -5546,6 +5546,9 @@ let isProcessing = false;
             if (!r) return;
             let keep = rsumCtorVals();
             rsumCtorOpts = r.slots;
+            let none = r.slots.every(o => !o.nums.length);
+            document.getElementById('rsumCtor').classList.toggle('is-empty', none);
+            document.getElementById('rsumCtorSum').innerText = none ? 'Пока пусто — здесь будут суммы из поправленных и сохранённых сборок' : '—';
             document.getElementById('rsumCtorSlots').innerHTML = r.slots.map((o, k) =>
                 `<label class="rsum-ctor__slot rsum-chip--${o.cat}"><i>${escapeHtml(o.label)}</i><select data-k="${k}" onchange="rsumCtorSum()">`
                 + `<option value="">—</option>${o.nums.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>`).join('');

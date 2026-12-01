@@ -335,8 +335,18 @@ class RsumCtorMixin:
     """Конструктор сумм в «Разборе записи сумм»: любая сумма из нарезанных кусков — послушать, кубик (случайная), на «Обмен» в Audacity
     и «Сохранить сборку» оттуда (как обычная сборка, только строка таблицы не отмечается)."""
 
+    def _ctor_files(self):
+        """Только поправленные куски — те, что сохранены из Audacity («Сохранить сборку»): {класс: {число: путь}}."""
+        from core.raw_sums import rs_saved_set
+        out = self._rsum().get("out")
+        if not out:
+            return {}
+        saved = rs_saved_set(out)
+        rel = lambda p_: os.path.relpath(p_, out).replace(os.sep, '/')
+        return {c: {n: p_ for n, p_ in d.items() if rel(p_) in saved} for c, d in self._rsum_cat_files().items()}
+
     def _ctor_parts(self, parts):
-        files = self._rsum_cat_files()
+        files = self._ctor_files()
         out, miss = [], []
         for k, (cat, _lab) in enumerate(CTOR_SLOTS):
             v = (parts or [None] * 5)[k] if k < len(parts or []) else None
@@ -346,12 +356,12 @@ class RsumCtorMixin:
             n = int(v)
             p = (files.get(cat) or {}).get(n)
             if not p:
-                miss.append(f'{n} ({_lab})')
+                miss.append(f'{n} ({_lab}) — ещё не поправлен')
             out.append((cat, n, p))
         return out, miss
 
     def rsum_ctor_options(self):
-        files = self._rsum_cat_files() if self._rsum().get("out") else {}
+        files = self._ctor_files()
         return {"slots": [{"cat": c, "label": l, "nums": sorted(files.get(c) or {}, key=lambda n: (n == 0, n))} for c, l in CTOR_SLOTS]}
 
     def rsum_ctor_random(self):
@@ -360,7 +370,7 @@ class RsumCtorMixin:
         opts = self.rsum_ctor_options()["slots"]
         parts = [random.choice(o["nums"]) if o["nums"] else None for o in opts]
         if not any(p is not None for p in parts):
-            return {"error": "Кусков ещё нет — сначала «Разобрать»."}
+            return {"error": "Поправленных кусков ещё нет — конструктор работает с тем, что сохранено через «Сохранить сборку»."}
         return {"parts": parts, "total": ctor_total([(o["cat"], p) if p is not None else None for o, p in zip(opts, parts)])}
 
     def rsum_ctor_play(self, parts):
