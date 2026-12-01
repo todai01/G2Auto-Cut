@@ -5497,9 +5497,10 @@ let isProcessing = false;
             if (!r) return;
             rsumAsmSt = r;
             if (!rsumAnim) rsumAsmRender(r);
+            if (!rsumCtorOpts || rsumCtorOpts.every(o => !o.nums.length)) rsumCtorInit();
         }
         function rsumChips(list, cls = '') {
-            return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''} ${cls}" style="--k:${k}">`
+            return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : ''}">`
                 + `<b>${escapeHtml(String(c.n))}</b><i>${RSUM_CHIP[c.cat] || ''}${c.dup ? ' · дубль' : ''}</i></span>`).join('');
         }
         function rsumAsmRender(r) {
@@ -5513,7 +5514,7 @@ let isProcessing = false;
             $('rsumAsmArc').style.strokeDashoffset = String(97.4 * (1 - pct / 100));
             let c = r.current;
             $('rsumAsmNow').innerHTML = c
-                ? `<span class="rsum-asm__tag">Сейчас</span><span>сборка № ${c.row + 1} из ${r.rows}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>`
+                ? `<span class="rsum-asm__tag">Сейчас</span><span>${c.custom ? 'сумма из конструктора' : `сборка № ${c.row + 1} из ${r.rows}`}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>`
                 : (r.left ? `<span class="rsum-asm__tag is-idle">Ждёт</span><span>${r.ready ? 'Нажмите «В Audacity» — первая сборка ляжет на «Обмен»' : 'Куски ещё нарезаются — сборки появятся по ходу разбора'}</span>`
                     : '<span class="rsum-asm__tag is-ok">Готово</span><span>Все сборки сохранены</span>');
             $('rsumLaneDesk').innerHTML = (r.start ? '<span class="rsum-chip rsum-chip--ctx"><b>start</b></span>' : '') + '<span class="rsum-aud__gap"></span>'
@@ -5537,6 +5538,59 @@ let isProcessing = false;
         }
         function rsumAnimSave() {               // куски «Обмена» уходят в папки
             document.querySelectorAll('#rsumLaneX .rsum-chip').forEach(el => el.classList.add('is-out'));
+        }
+        // ---- конструктор сумм: любые числа по слотам · кубик · слушать · на «Обмен» (правка в Audacity, «Сохранить сборку») ----
+        let rsumCtorOpts = null;
+        async function rsumCtorInit() {
+            let r; try { r = await pywebview.api.rsum_ctor_options(); } catch (e) { return; }
+            if (!r) return;
+            let keep = rsumCtorVals();
+            rsumCtorOpts = r.slots;
+            document.getElementById('rsumCtorSlots').innerHTML = r.slots.map((o, k) =>
+                `<label class="rsum-ctor__slot rsum-chip--${o.cat}"><i>${escapeHtml(o.label)}</i><select data-k="${k}" onchange="rsumCtorSum()">`
+                + `<option value="">—</option>${o.nums.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>`).join('');
+            rsumCtorSet(keep);
+        }
+        function rsumCtorVals() { return [...document.querySelectorAll('#rsumCtorSlots select')].map(x => x.value === '' ? null : Number(x.value)); }
+        function rsumCtorSet(vals) {
+            document.querySelectorAll('#rsumCtorSlots select').forEach((x, k) => { if (vals && vals[k] != null && [...x.options].some(o => o.value === String(vals[k]))) x.value = String(vals[k]); });
+            rsumCtorSum();
+        }
+        function rsumCtorSum() {
+            let v = rsumCtorVals().map(x => x || 0);
+            let total = (v[0] || 0) * 1e6 + ((v[1] || 0) + (v[2] || 0)) * 1000 + (v[3] || 0) + (v[4] || 0);
+            let el = document.getElementById('rsumCtorSum'); if (el) el.innerText = rsumCtorVals().some(x => x != null) ? rsumNum(total) : '—';
+        }
+        async function rsumCtorPlay() {
+            let r = await pywebview.api.rsum_ctor_play(rsumCtorVals());
+            if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
+            let b = document.getElementById('rsumCtorSum'); b.classList.remove('is-play'); void b.offsetWidth; b.classList.add('is-play');
+        }
+        async function rsumCtorDice() {
+            let d = document.getElementById('btnRsumDice');
+            d.classList.remove('is-roll'); void d.offsetWidth; d.classList.add('is-roll');
+            let r = await pywebview.api.rsum_ctor_random();
+            if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
+            let sel = [...document.querySelectorAll('#rsumCtorSlots select')], spins = 7;
+            for (let i = 0; i < spins; i++) {                  // числа «прокручиваются», как на барабане
+                sel.forEach(x => { if (x.options.length > 1) x.selectedIndex = 1 + Math.floor(Math.random() * (x.options.length - 1)); });
+                rsumCtorSum();
+                await new Promise(ok => setTimeout(ok, 45 + i * 12));
+            }
+            rsumCtorSet(r.parts);
+            rsumCtorPlay();
+        }
+        async function rsumCtorToAud() {
+            rsumAnim = true;
+            let vals = rsumCtorVals(), cats = (rsumCtorOpts || []).map(o => o.cat), seen = new Set();
+            rsumAnimLoad(vals.map((n, k) => n == null ? null : { n, cat: cats[k], dup: seen.has(cats[k] + n) || !seen.add(cats[k] + n) }).filter(Boolean), false);
+            rsumAudSay('Кладу сумму на «Обмен»…', true);
+            let r; try { r = await pywebview.api.rsum_ctor_to_audacity(vals); } catch (e) { r = { error: String(e && e.message || e) }; }
+            await new Promise(ok => setTimeout(ok, 700));
+            rsumAnim = false;
+            await rsumAsmRefresh();
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            showToast(`На «Обмене»: ${rsumNum(r.total)}. Поправьте в Audacity, спустите обратно и нажмите «Сохранить сборку»`, 7000);
         }
         async function rsumToAudacity() {
             // проект Audacity из трёх дорожек: исходник, «Сборка» (start / end), «Обмен» (первая сборка для срезки)
@@ -5584,6 +5638,7 @@ let isProcessing = false;
             await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             let nx = r.next || {};
+            rsumCtorInit();
             showToast(`Сборка ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. ` + (nx.ok ? `Следующая на «Обмене»: ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 7000);
         }
         async function rsumStop() {

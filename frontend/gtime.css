@@ -239,3 +239,26 @@ button:active{ transform: scale(0.98); }
     font: inherit; font-size: 12.5px; appearance: none; cursor: pointer;
     background-image: linear-gradient(45deg, transparent 50%, #8a95a5 50%), linear-gradient(135deg, #8a95a5 50%, transparent 50%);
     background-position: calc(100% - 14px) 13px, calc(100% - 9px) 13px; background-size: 5px 5px; background-repeat: no-repeat; }
+
+/* Разбор сумм: конструктор */
+.rsum-ctor{ display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: #141920; border: 1px solid rgba(255,255,255,.05); }
+.rsum-ctor__head{ display: flex; align-items: center; gap: 10px; }
+.rsum-ctor__sum{ font-size: 22px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.rsum-ctor__sum.is-play{ animation: rsumBeat .7s ease; }
+@keyframes rsumBeat{ 30%{ color: #34d399; transform: scale(1.06); } }
+.rsum-ctor__slots{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.rsum-ctor__slot{ display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 7px; border-radius: 10px; }
+.rsum-ctor__slot i{ font-style: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.75); }
+.rsum-ctor__slot select{ width: 100%; height: 28px; border-radius: 7px; border: none; background: rgba(0,0,0,.28); color: #fff; font: inherit; font-size: 14px; font-weight: 700; padding: 0 6px; cursor: pointer; }
+.rsum-ctor__btns{ display: grid; grid-template-columns: 52px 1fr 1fr; gap: 8px; }
+.rsum-ctor__btns .rsum-btn{ height: 44px; }
+.rsum-dice{ height: 44px; border-radius: 13px; border: 1px solid rgba(255,255,255,.1); background: linear-gradient(135deg, #f5c451, #e09a1f); color: #3a2600; cursor: pointer;
+    display: grid; place-items: center; box-shadow: 0 6px 16px -8px rgba(251,191,36,.7); transition: transform .15s; }
+.rsum-dice svg{ width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.rsum-dice svg circle{ fill: currentColor; stroke: none; }
+.rsum-dice:hover{ transform: translateY(-1px) rotate(-6deg); }
+.rsum-dice.is-roll svg{ animation: rsumRoll .6s cubic-bezier(.3,1.4,.5,1); }
+@keyframes rsumRoll{ from{ transform: rotate(0) scale(.7); } to{ transform: rotate(720deg) scale(1); } }
+.rsum-chip.is-saved{ box-shadow: 0 0 0 2px rgba(52,211,153,.55); }
+.rsum-chip.is-saved b::after{ content: ' ✓'; font-size: 10px; color: #b7f5d9; }
+@media (max-width: 720px){ .rsum-ctor__slots{ grid-template-columns: repeat(3, 1fr); } }

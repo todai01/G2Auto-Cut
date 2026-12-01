@@ -167,3 +167,47 @@ def test_to_audacity_needs_pieces_and_table(setup):
     a, st, fake = setup
     st["tdata"] = None
     assert a.rsum_to_audacity().get("error") and not fake.cmds
+
+
+def test_saved_pieces_locked_from_recut(setup):
+    """Сохранённые из Audacity куски разбор больше не перезаписывает и не удаляет (повторы «сто» и т. п. не заменят поправленное)."""
+    import types
+    from core.raw_sums import RsCutter, rs_saved_set
+    a, st, fake = setup
+    out = st["out"]
+    a.rsum_to_audacity()
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)])
+    assert a.rsum_loop_export()["ok"]
+    saved = rs_saved_set(out)
+    assert {'1 - 100 млн/1.wav', '100 - 900/100.wav', '1 - 99 тыс/1.wav', '1 - 100 тенге/1.wav'} <= saved
+    f = os.path.join(out, '100 - 900', '100.wav')
+    before = hashlib.md5(open(f, 'rb').read()).hexdigest()
+    RsCutter._write(types.SimpleNamespace(out=out), '100 - 900/100.wav', 0.0, 1.0)            # разбор пытается перезаписать — нет
+    cut = types.SimpleNamespace(out=out, written={3: ['100 - 900/100.wav']}, keep={})
+    RsCutter._drop_files(cut, 3)                                                               # и удалить — нет
+    assert os.path.exists(f) and hashlib.md5(open(f, 'rb').read()).hexdigest() == before
+    chips = a.rsum_loop_state()["current"]["chips"]                                            # следующая сборка: 2 млн… — ещё не сохранены
+    assert not any(c["saved"] for c in chips)
+
+
+def test_ctor_random_play_and_save(setup):
+    a, st, fake = setup
+    played = []
+    a.player.play = lambda p: played.append(p)
+    opts = a.rsum_ctor_options()["slots"]
+    assert [o["cat"] for o in opts] == ['million', 'hundred', 'thousand', 'hundred', 'tenge'] and opts[0]["nums"] == [1, 2, 3]
+    r = a.rsum_ctor_random()
+    assert len(r["parts"]) == 5 and all(p in o["nums"] for p, o in zip(r["parts"], opts))
+    p = a.rsum_ctor_play([3, 200, 1, 100, 2])
+    assert p["ok"] and p["total"] == 3_201_102 and played
+    assert a.rsum_ctor_to_audacity([3, 200, 1, 100, 2]).get("error")                          # проекта ещё нет
+    a.rsum_to_audacity()
+    done0 = a._loop_load()["done"]
+    r = a.rsum_ctor_to_audacity([3, 200, 1, 200, 2])
+    assert r["ok"] and r["total"] == 3_201_202 and fake.names('Обмен') == ['3', '200', '1', '200', '2']
+    assert a.rsum_loop_state()["current"]["custom"]
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)])
+    ex = a.rsum_loop_export()
+    assert ex["ok"] and ex["custom"] and [(x["cat"], x["n"]) for x in ex["saved"]] == [('million', 3), ('hundred', 200), ('thousand', 1), ('tenge', 2)]
+    assert a._loop_load()["done"] == done0                                                     # строки таблицы не отмечены
+    assert ex["next"]["ok"] and ex["next"]["row"] == 0                                         # дальше — снова сборка по таблице

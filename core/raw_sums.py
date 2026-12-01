@@ -1246,6 +1246,8 @@ class RsCutter:
     def _write(self, rel, s_, e):
         from utils.wav_io import slice_or_export
         dst = os.path.join(self.out, rel)
+        if str(rel).replace('\\', '/') in rs_saved_set(self.out):        # поправлен и сохранён из Audacity — не трогаем
+            return
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         s_, e = rs_pad_edges(self.db, self.thr, s_, e)                 # запас тишины по краям — не обрываем
         slice_or_export(self.wav, dst, s_ * 1000, e * 1000)
@@ -1254,8 +1256,9 @@ class RsCutter:
 
     def _drop_files(self, r):
         """Свои файлы фразы r (резали заново) — убрать; основной кусок, который сохранён от другой фразы, не трогаем."""
+        saved = rs_saved_set(self.out)
         for rel in self.written.pop(r, []):
-            if any(pc["file"] == rel and pc["r"] != r for pc in self.keep.values()):
+            if any(pc["file"] == rel and pc["r"] != r for pc in self.keep.values()) or str(rel).replace('\\', '/') in saved:
                 continue
             try:
                 os.remove(os.path.join(self.out, rel))
@@ -1717,6 +1720,28 @@ def rs_worker_main(job_path):
     rs_lock_free(job.get("cache"))
     write(True)
     return 0
+
+
+RS_SAVED_FILE = os.path.join('Сборки', 'сохранено.json')        # куски, сохранённые из Audacity («Сохранить сборку»): разбор их не трогает
+
+
+def rs_saved_set(out):
+    """Относительные пути кусков, которые пользователь уже поправил и сохранил: разбор их больше не перезаписывает и не удаляет."""
+    try:
+        with open(os.path.join(out, RS_SAVED_FILE), 'r', encoding='utf-8') as f:
+            return {str(x).replace('\\', '/') for x in json.load(f)}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def rs_saved_add(out, rels):
+    have = rs_saved_set(out)
+    have.update(str(r).replace('\\', '/') for r in rels)
+    p = os.path.join(out, RS_SAVED_FILE)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(sorted(have), f, ensure_ascii=False, indent=1)
+    os.replace(p + '.tmp', p)
 
 
 def rs_find_sum_dirs(folder, depth=3):

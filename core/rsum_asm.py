@@ -142,7 +142,10 @@ class RsumAsmMixin:
         state = self._loop_load() if self._asm_dir() else {"done": []}
         done = set(state.get("done", []))
         files = self._rsum_cat_files() if st.get("out") else {}
-        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup'} for x in seq]
+        from core.raw_sums import rs_saved_set
+        saved = rs_saved_set(st["out"]) if st.get("out") else set()
+        rel = lambda p_: os.path.relpath(p_, st["out"]).replace(os.sep, '/') if st.get("out") and p_ else ''
+        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": rel(x.get("path")) in saved} for x in seq]
         ready, nxt = 0, None
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
             if r in done:
@@ -153,9 +156,11 @@ class RsumAsmMixin:
                 if nxt is None and r != state.get("row"):
                     nxt = {"row": r, "total": asm_total(pieces), "chips": chips(loop_seq(pieces))}
         cur = None
-        if state.get("seq") and state.get("row") is not None and state["row"] not in done:
+        if state.get("seq") and state.get("custom"):
+            cur = {"row": None, "custom": True, "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
+        elif state.get("seq") and state.get("row") is not None and state["row"] not in done:
             cur = {"row": state["row"], "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
-        return {"rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt,
+        return {"rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
                 "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio"))}
 
     def _loop_lay(self, items, ti, name, gap):
@@ -242,6 +247,7 @@ class RsumAsmMixin:
             self._loop_desk()
         total = asm_total(pieces)
         text = ' '.join(c["text"] for c in st["tdata"]["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
+        state.pop("custom", None)
         state.update({"row": r, "total": total, "text": text, "seq": seq})
         self._loop_save(state)
         got = self._loop_clips(TRACK_XCHG)[1]
@@ -257,7 +263,8 @@ class RsumAsmMixin:
         st = self._rsum()
         state = self._loop_load()
         seq = state.get("seq")
-        if not seq or state.get("row") is None or state["row"] in state.get("done", []):
+        custom = bool(state.get("custom"))
+        if not seq or (not custom and (state.get("row") is None or state["row"] in state.get("done", []))):
             return {"error": "Сборка не подготовлена: нажмите «В Audacity» — первая сборка ляжет на дорожку «Обмен»."}
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает."}
@@ -301,7 +308,111 @@ class RsumAsmMixin:
             os.replace(dst + '.part', dst)
             saved.append({"cat": it["cat"], "n": it["n"]})
         a.send_command('SelectNone:')
-        state.setdefault("done", []).append(state["row"])
+        if out_dir:                                                      # поправленные куски: разбор их больше не перезаписывает
+            from core.raw_sums import rs_saved_add
+            rs_saved_add(out_dir, [os.path.relpath(x["path"], out_dir) for x in layout if x["role"] == 'piece'])
+        if custom:                                                       # сборка из конструктора: строки таблицы не отмечаются
+            state.pop("custom", None)
+            state["seq"] = None
+        else:
+            state.setdefault("done", []).append(state["row"])
         self._loop_save(state)
         nxt = self.rsum_loop_prepare(desk=True)
-        return {"ok": True, "saved": saved, "row": state["row"], "total": state.get("total"), "text": state.get("text"), "next": nxt}
+        return {"ok": True, "saved": saved, "row": state.get("row"), "custom": custom, "total": state.get("total"), "text": state.get("text"), "next": nxt}
+
+
+CTOR_SLOTS = (('million', 'млн'), ('hundred', 'сотни'), ('thousand', 'тыс'), ('hundred', 'сотни'), ('tenge', 'тенге'))   # порядок суммы: 1 млн · сто · одна тыс · сто · одна тенге
+
+
+def ctor_total(parts):
+    """Сумма конструктора: [(класс, число) | None] по слотам CTOR_SLOTS → число."""
+    vals = [(p or (None, 0))[1] for p in parts] + [0] * 5
+    m, h1, t, h2, tg = vals[:5]
+    return m * 1_000_000 + (h1 + t) * 1000 + h2 + tg
+
+
+class RsumCtorMixin:
+    """Конструктор сумм в «Разборе записи сумм»: любая сумма из нарезанных кусков — послушать, кубик (случайная), на «Обмен» в Audacity
+    и «Сохранить сборку» оттуда (как обычная сборка, только строка таблицы не отмечается)."""
+
+    def _ctor_parts(self, parts):
+        files = self._rsum_cat_files()
+        out, miss = [], []
+        for k, (cat, _lab) in enumerate(CTOR_SLOTS):
+            v = (parts or [None] * 5)[k] if k < len(parts or []) else None
+            if v in (None, '', '—'):
+                out.append(None)
+                continue
+            n = int(v)
+            p = (files.get(cat) or {}).get(n)
+            if not p:
+                miss.append(f'{n} ({_lab})')
+            out.append((cat, n, p))
+        return out, miss
+
+    def rsum_ctor_options(self):
+        files = self._rsum_cat_files() if self._rsum().get("out") else {}
+        return {"slots": [{"cat": c, "label": l, "nums": sorted(files.get(c) or {}, key=lambda n: (n == 0, n))} for c, l in CTOR_SLOTS]}
+
+    def rsum_ctor_random(self):
+        """Случайная сумма из того, что нарезано (у каждого слота — любое число своего класса)."""
+        import random
+        opts = self.rsum_ctor_options()["slots"]
+        parts = [random.choice(o["nums"]) if o["nums"] else None for o in opts]
+        if not any(p is not None for p in parts):
+            return {"error": "Кусков ещё нет — сначала «Разобрать»."}
+        return {"parts": parts, "total": ctor_total([(o["cat"], p) if p is not None else None for o, p in zip(opts, parts)])}
+
+    def rsum_ctor_play(self, parts):
+        """Послушать сумму: start · куски · end (короткие паузы), частота — как у первого куска."""
+        from pydub import AudioSegment
+        from utils.wav_io import segment_to
+        got, miss = self._ctor_parts(parts)
+        if miss:
+            return {"error": "Нет кусков: " + ', '.join(miss)}
+        st = self._rsum()
+        paths = [st.get("ctx_start")] + [x[2] for x in got if x] + [st.get("ctx_end")]
+        paths = [p for p in paths if p and os.path.exists(p)]
+        if not any(x for x in got):
+            return {"error": "Выберите хотя бы одно число."}
+        segs = [_pcm(p) for p in paths]
+        rate = next(sg.frame_rate for p, sg in zip(paths, segs) if p in [x[2] for x in got if x])
+        gap = AudioSegment.silent(60, frame_rate=rate)
+        audio = AudioSegment.silent(0, frame_rate=rate)
+        for k, sg in enumerate(segs):
+            audio += (gap if k else AudioSegment.empty()) + segment_to(sg, rate, 1)
+        tmp = os.path.join(tempfile.gettempdir(), f'gvox_rsum_ctor_{os.getpid()}.wav')
+        audio.export(tmp, format='wav')
+        self.player.stop()
+        self.player.play(tmp)
+        return {"ok": True, "total": ctor_total([(x[0], x[1]) if x else None for x in got]), "dur": len(audio) / 1000.0}
+
+    def rsum_ctor_to_audacity(self, parts):
+        """Сумму конструктора — на «Обмен» (прежнее содержимое уберётся); дальше — правка и «Сохранить сборку»."""
+        full, miss = self._ctor_parts(parts)
+        if miss:
+            return {"error": "Нет кусков: " + ', '.join(miss)}
+        got = [x for x in full if x]
+        if not got:
+            return {"error": "Выберите хотя бы одно число."}
+        if not self._ensure_audacity_ready():
+            return {"error": "Audacity не отвечает. Сначала «В Audacity» — откроется проект с дорожкой «Обмен»."}
+        ti, clips, end_t = self._loop_clips(TRACK_XCHG)
+        if ti is None:
+            return {"error": "В открытом проекте нет дорожки «Обмен» — сначала нажмите «В Audacity»."}
+        seen, seq = set(), []
+        for cl, n, p in got:
+            seq.append({"role": 'dup' if (cl, n) in seen else 'piece', "cat": cl, "n": n, "path": p})
+            seen.add((cl, n))
+        a = self.audacity
+        if clips or end_t >= 0.01:
+            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+            a.send_command(f'SelectTime: Start=0 End={max(end_t, max((c1 for _c0, c1 in clips), default=0)) + 1:.3f} RelativeTo=ProjectStart')
+            a.send_command('Delete:')
+        self._loop_lay([(x["role"], x["path"], str(x["n"])) for x in seq], ti, TRACK_XCHG, LOOP_GAP)
+        self._loop_desk()
+        state = self._loop_load()
+        total = ctor_total([(x[0], x[1]) if x else None for x in full])
+        state.update({"custom": True, "seq": seq, "total": total, "text": 'конструктор'})
+        self._loop_save(state)
+        return {"ok": True, "total": total, "order": [f'{x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}
