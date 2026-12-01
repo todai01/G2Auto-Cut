@@ -5500,7 +5500,9 @@ let isProcessing = false;
         async function rsumSaveAsm() {
             let btn = document.getElementById('btnLoopExport'), was = btn.innerText; btn.disabled = true; btn.innerText = 'Сохраняю…';
             let r;
-            try { r = await pywebview.api.rsum_loop_export(); } finally { btn.disabled = false; btn.innerText = was; }
+            try { r = await pywebview.api.rsum_loop_export(); }
+            catch (e) { r = { error: 'Ошибка при сохранении сборки: ' + (e && e.message || e) }; }
+            finally { btn.disabled = false; btn.innerText = was; }
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             let nx = r.next || {};
             showToast(`Сборка ${r.total}: сохранено кусков ${r.saved.length}. ` + (nx.ok ? `Следующая на «Обмене»: ${nx.total}` : (nx.message || nx.error || '')), 7000);

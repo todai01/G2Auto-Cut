@@ -505,7 +505,7 @@
                 <div class="rsum-go">
                     <button class="splash-btn" id="btnRsumStart" onclick="rsumStart()" disabled>Разобрать</button>
                     <button class="custom-alert-btn" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Новый проект Audacity из трёх дорожек: 1 — сырая запись, 2 — «Сборка» (start и end), 3 — «Обмен» (сюда ложится сборка строки таблицы)">В Audacity</button>
-                    <button class="custom-alert-btn" id="btnLoopExport" onclick="rsumSaveAsm()" title="Забирает сборку с дорожки «Обмен»: клипы по порядку — миллион, сотни, тысячи, тенге (start, дубль сотен и end пропускаются) — в папки кусков; потом кладёт следующую сборку">Сохранить сборку</button>
+                    <button class="custom-alert-btn" id="btnLoopExport" onclick="typeof rsumSaveAsm === 'function' ? rsumSaveAsm() : alert('Замените frontend/script.js из js.zip — старый файл не знает кнопки «Сохранить сборку».')" title="Забирает сборку с дорожки «Обмен»: клипы по порядку — миллион, сотни, тысячи, тенге (start, дубль сотен и end пропускаются) — в папки кусков; потом кладёт следующую сборку">Сохранить сборку</button>
                 </div>
             </div>
             <div id="rsumRun" class="bsynth-run" style="display:none">
