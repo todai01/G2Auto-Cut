@@ -5640,13 +5640,25 @@ let isProcessing = false;
                 try { rsumEvent(await pywebview.api.rsum_state()); } finally { rsumBusy = false; }
             }, 800);
         }
+        // плитка выбора файла: имя файла крупно, папка — подсказкой; выбран — зелёная галочка; ✕ — убрать (start / end)
+        function rsumTile(id, path, empty, sub, clear) {
+            let el = document.getElementById(id), tile = document.getElementById(id + 'Tile');
+            if (!el || !tile) return;
+            let name = path ? String(path).split(/[\\/]/).pop() : '';
+            tile.classList.toggle('is-set', !!path);
+            tile.title = path ? String(path) : empty;
+            el.innerHTML = path ? escapeHtml(name) + (sub ? ` <small>${escapeHtml(sub)}</small>` : '') : `<span class="rsum-file__empty">${escapeHtml(empty)}</span>`;
+            let x = tile.querySelector('.rsum-file__x');
+            if (x) x.remove();
+            if (path && clear) tile.insertAdjacentHTML('beforeend', `<button type="button" class="rsum-file__x" title="Убрать" onclick="event.stopPropagation(); rsumClearCtx('${clear}')">✕</button>`);
+        }
         function rsumEvent(s) {
             if (!s) return;
             rsumSt = s;
             let $ = id => document.getElementById(id);
-            $('rsumAudio').innerText = s.audio || 'Один длинный дубль, прочитанный по таблице';
             let t = s.table;
-            $('rsumTable').innerText = t ? `${t.path} · лист «${t.sheet}»` : 'Нет таблицы — создам стандартную сама, когда выберете запись (строка 1 — заголовки; строка блока — фраза, ячейка — ярус)';
+            rsumTile('rsumAudio', s.audio, 'Один длинный дубль, прочитанный по таблице');
+            rsumTile('rsumTable', t && (t.path || 'таблица'), 'Нет — создам стандартную сама', t && t.sheet ? `лист «${t.sheet}» · фраз ${t.phrases}` : '');
             $('rsumPreview').innerHTML = t
                 ? `<div class="tts-dim">Фраз: <b>${t.phrases}</b> в ${t.blocks} ${t.blocks === 1 ? 'блоке' : 'блоках'} · ярусы: ${t.tiers.map(escapeHtml).join(' · ')}`
                     + (t.skipped.length ? ` · пропущено строк: ${t.skipped.length}` : '') + `</div>`
@@ -5657,9 +5669,8 @@ let isProcessing = false;
             document.getElementById('btnRsumAud').disabled = !(s.ready || s.summary || s.out || s.audio);
             $('rsumPhr').innerHTML = s.phr_audio ? escapeHtml(s.phr_audio.split(/[\\/]/).pop()) + (s.phr_ready ? ' · нарезаны' : '')
                 + ` <a href="#" onclick="rsumClearPhrases(); return false;" title="Не резать запись фраз">✕</a>` : '';
-            let ctxLine = (k, empty) => s[k] ? `${escapeHtml(s[k])} <a href="#" onclick="rsumClearCtx('${k === 'ctx_end' ? 'end' : 'start'}'); return false;" title="Убрать">✕</a>` : empty;
-            $('rsumStartF').innerHTML = ctxLine('ctx_start', 'Начальная фраза (start) — аудиофайл, звучит перед суммой');
-            $('rsumEndF').innerHTML = ctxLine('ctx_end', 'Конечная фраза (end) — аудиофайл, звучит после суммы; необязательно');
+            rsumTile('rsumStartF', s.ctx_start, 'Фраза перед суммой', '', 'start');
+            rsumTile('rsumEndF', s.ctx_end, 'Фраза после суммы — необязательно', '', 'end');
             rsumBtnText(btn, s.run ? 'Идёт разбор…' : (s.paused ? 'Продолжить (следующая порция)' : 'Разобрать'), s.run);
             rsumAsmSoon();
             let show = s.run || s.summary || s.msg || s.ready;

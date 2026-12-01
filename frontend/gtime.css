@@ -213,3 +213,29 @@ button:active{ transform: scale(0.98); }
 @keyframes rsumOut{ 30%{ transform: translateY(-3px) scale(1.04); box-shadow: 0 0 0 3px rgba(52,211,153,.45); }
     to{ opacity: 0; transform: translate(40px, -18px) scale(.7); } }
 @media (max-width: 720px){ .rsum-go{ grid-template-columns: 1fr; } .rsum-asm__head{ grid-template-columns: repeat(3, 1fr); } .rsum-asm__ring{ display: none; } }
+
+/* Разбор сумм: файлы — плитками 2 × 2 */
+.rsum-files{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.rsum-file{ position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 14px; border-radius: 14px; cursor: pointer;
+    background: #1b2029; border: 1px dashed rgba(255,255,255,.14); transition: border-color .2s, background .2s, transform .15s; }
+.rsum-file:hover{ background: #20262f; border-color: rgba(91,140,255,.55); transform: translateY(-1px); }
+.rsum-file:focus-visible{ outline: 2px solid #5b8cff; outline-offset: 2px; }
+.rsum-file__ic{ flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: rgba(91,140,255,.14); color: #8fb0ff; }
+.rsum-file__ic svg{ width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rsum-file__txt{ display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rsum-file__txt i{ font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #7d8898; }
+.rsum-file__txt b{ font-size: 13.5px; font-weight: 600; color: #e9edf3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rsum-file__txt b small{ font-size: 11.5px; font-weight: 500; color: #7d8898; margin-left: 4px; }
+.rsum-file__empty{ font-weight: 500; color: #6b7686; }
+.rsum-file.is-set{ border-style: solid; border-color: rgba(52,211,153,.35); background: linear-gradient(180deg, #1b2420, #19201d); }
+.rsum-file.is-set .rsum-file__ic{ background: rgba(52,211,153,.16); color: #34d399; }
+.rsum-file.is-set::after{ content: '✓'; position: absolute; top: 8px; right: 10px; font-size: 12px; font-weight: 800; color: #34d399; }
+.rsum-file__x{ position: absolute; right: 8px; bottom: 7px; width: 22px; height: 22px; border: none; border-radius: 7px; cursor: pointer;
+    background: rgba(255,255,255,.06); color: #9aa4b2; font-size: 11px; line-height: 22px; padding: 0; }
+.rsum-file__x:hover{ background: rgba(229,72,77,.2); color: #ff8a8e; }
+.rsum-file.is-set .rsum-file__txt{ padding-right: 18px; }
+@media (max-width: 640px){ .rsum-files{ grid-template-columns: 1fr; } }
+#rsumPortion{ height: 30px; padding: 0 28px 0 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.1); background: #1b2029; color: #e6ebf3;
+    font: inherit; font-size: 12.5px; appearance: none; cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, #8a95a5 50%), linear-gradient(135deg, #8a95a5 50%, transparent 50%);
+    background-position: calc(100% - 14px) 13px, calc(100% - 9px) 13px; background-size: 5px 5px; background-repeat: no-repeat; }

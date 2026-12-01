@@ -480,21 +480,23 @@
                 <button class="modal-close" onclick="closeRsum()" title="Закрыть (разбор продолжится)">&times;</button>
             </div>
             <div class="clone-step">
-                <div class="field-row">
-                    <button class="custom-alert-btn" onclick="rsumPickAudio()">Запись…</button>
-                    <span id="rsumAudio" class="modal-hint" style="margin:0;">Один длинный дубль, прочитанный по таблице</span>
-                </div>
-                <div class="field-row">
-                    <button class="custom-alert-btn" onclick="rsumPickTable()">Таблица…</button>
-                    <span id="rsumTable" class="modal-hint" style="margin:0;">Строка 1 — заголовки; строка блока столбцов — фраза, ячейка — ярус</span>
-                </div>
-                <div class="field-row">
-                    <button class="custom-alert-btn" onclick="rsumPickCtx('start')">Начало…</button>
-                    <span id="rsumStartF" class="modal-hint" style="margin:0;">Начальная фраза (start) — аудиофайл, звучит перед суммой</span>
-                </div>
-                <div class="field-row">
-                    <button class="custom-alert-btn" onclick="rsumPickCtx('end')">Конец…</button>
-                    <span id="rsumEndF" class="modal-hint" style="margin:0;">Конечная фраза (end) — аудиофайл, звучит после суммы; необязательно</span>
+                <div class="rsum-files">
+                    <div class="rsum-file" id="rsumAudioTile" role="button" tabindex="0" onclick="rsumPickAudio()" title="Один длинный дубль, прочитанный по таблице">
+                        <span class="rsum-file__ic"><svg viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-12 3 9 2-2h3"/></svg></span>
+                        <span class="rsum-file__txt"><i>Запись</i><b id="rsumAudio">Один длинный дубль, прочитанный по таблице</b></span>
+                    </div>
+                    <div class="rsum-file" id="rsumTableTile" role="button" tabindex="0" onclick="rsumPickTable()" title="Нет — создам стандартную сама">
+                        <span class="rsum-file__ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></svg></span>
+                        <span class="rsum-file__txt"><i>Таблица</i><b id="rsumTable">Нет — создам стандартную сама</b></span>
+                    </div>
+                    <div class="rsum-file" id="rsumStartFTile" role="button" tabindex="0" onclick="rsumPickCtx('start')" title="Фраза перед суммой">
+                        <span class="rsum-file__ic"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg></span>
+                        <span class="rsum-file__txt"><i>Начало · start</i><b id="rsumStartF">Фраза перед суммой</b></span>
+                    </div>
+                    <div class="rsum-file" id="rsumEndFTile" role="button" tabindex="0" onclick="rsumPickCtx('end')" title="Фраза после суммы — необязательно">
+                        <span class="rsum-file__ic"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></span>
+                        <span class="rsum-file__txt"><i>Конец · end</i><b id="rsumEndF">Фраза после суммы — необязательно</b></span>
+                    </div>
                 </div>
                 <div class="rsum-phr-alt"><a href="#" onclick="rsumPickPhrases(); return false;" title="Длинная запись, где прочитаны только начальные фразы таблицы: программа сама нарежет их по таблице">или нарезать начальные фразы из записи фраз…</a> <span id="rsumPhr" class="tts-dim"></span></div>
                 <div id="rsumPreview" class="bsynth-preview"></div>
