@@ -5392,6 +5392,7 @@ let isProcessing = false;
         async function openRsum() {
             document.getElementById('rsumOverlay').style.display = 'flex';
             rsumEvent(await pywebview.api.rsum_state());
+            rsumAsmRefresh();
         }
         function closeRsum() { document.getElementById('rsumOverlay').style.display = 'none'; }
         async function rsumPickAudio() {
@@ -5477,6 +5478,66 @@ let isProcessing = false;
             rsumEvent(r);
             return true;
         }
+        // ---- кнопки и панель «Сборки» (мини-Audacity: три дорожки, куски сборки, счётчики) ----
+        function rsumBtnText(btn, text, busy) {
+            let sp = btn.querySelector('span'); if (sp) sp.innerText = text; else btn.innerText = text;
+            btn.classList.toggle('is-busy', !!busy);
+        }
+        const RSUM_CHIP = { million: 'млн', hundred_thousand: 'сот. тыс', hundred: 'сотни', thousand: 'тыс', tenge: 'тенге' };
+        const rsumNum = n => n == null ? '—' : Number(n).toLocaleString('ru-RU');
+        let rsumAsmSt = null, rsumAsmT = null, rsumAsmAt = 0, rsumAnim = false;
+        function rsumAsmSoon() {                       // во время разбора состояние приходит часто — панель не чаще раза в 3 с
+            clearTimeout(rsumAsmT);
+            let wait = Math.max(0, 3000 - (Date.now() - rsumAsmAt));
+            rsumAsmT = setTimeout(rsumAsmRefresh, wait);
+        }
+        async function rsumAsmRefresh() {
+            rsumAsmAt = Date.now();
+            let r; try { r = await pywebview.api.rsum_loop_state(); } catch (e) { return; }
+            if (!r) return;
+            rsumAsmSt = r;
+            if (!rsumAnim) rsumAsmRender(r);
+        }
+        function rsumChips(list, cls = '') {
+            return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''} ${cls}" style="--k:${k}">`
+                + `<b>${escapeHtml(String(c.n))}</b><i>${RSUM_CHIP[c.cat] || ''}${c.dup ? ' · дубль' : ''}</i></span>`).join('');
+        }
+        function rsumAsmRender(r) {
+            let $ = id => document.getElementById(id), box = $('rsumAsm');
+            if (!box) return;
+            box.style.display = r.rows ? '' : 'none';
+            if (!r.rows) return;
+            $('rsumAsmDone').innerText = r.done; $('rsumAsmLeft').innerText = r.left; $('rsumAsmReady').innerText = r.ready;
+            let pct = r.rows ? Math.round(r.done / r.rows * 100) : 0;
+            $('rsumAsmPct').innerText = pct + '%';
+            $('rsumAsmArc').style.strokeDashoffset = String(97.4 * (1 - pct / 100));
+            let c = r.current;
+            $('rsumAsmNow').innerHTML = c
+                ? `<span class="rsum-asm__tag">Сейчас</span><span>сборка № ${c.row + 1} из ${r.rows}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>`
+                : (r.left ? `<span class="rsum-asm__tag is-idle">Ждёт</span><span>${r.ready ? 'Нажмите «В Audacity» — первая сборка ляжет на «Обмен»' : 'Куски ещё нарезаются — сборки появятся по ходу разбора'}</span>`
+                    : '<span class="rsum-asm__tag is-ok">Готово</span><span>Все сборки сохранены</span>');
+            $('rsumLaneDesk').innerHTML = (r.start ? '<span class="rsum-chip rsum-chip--ctx"><b>start</b></span>' : '') + '<span class="rsum-aud__gap"></span>'
+                + (r.end ? '<span class="rsum-chip rsum-chip--ctx"><b>end</b></span>' : '');
+            $('rsumLaneX').innerHTML = c ? rsumChips(c.chips) : '<span class="rsum-aud__empty">пусто</span>';
+            $('rsumAud').classList.toggle('has-raw', !!r.raw);
+            $('rsumAudStatus').innerHTML = r.next ? `дальше: <b>${rsumNum(r.next.total)}</b>` : '';
+        }
+        function rsumAudSay(text, busy) {
+            let el = document.getElementById('rsumAudStatus');
+            if (el) el.innerHTML = (busy ? '<span class="bsynth-spin"></span> ' : '') + escapeHtml(text);
+        }
+        // анимация «загрузка в Audacity»: дорожки заполняются, куски следующей сборки падают на «Обмен» по одному
+        function rsumAnimLoad(chips, fresh) {
+            let aud = document.getElementById('rsumAud'), x = document.getElementById('rsumLaneX');
+            if (!aud) return;
+            document.getElementById('rsumAsm').style.display = '';
+            aud.classList.remove('is-loading'); void aud.offsetWidth;
+            if (fresh) aud.classList.add('is-loading');
+            x.innerHTML = chips && chips.length ? rsumChips(chips, 'is-drop') : '<span class="rsum-aud__empty">…</span>';
+        }
+        function rsumAnimSave() {               // куски «Обмена» уходят в папки
+            document.querySelectorAll('#rsumLaneX .rsum-chip').forEach(el => el.classList.add('is-out'));
+        }
         async function rsumToAudacity() {
             // проект Audacity из трёх дорожек: исходник, «Сборка» (start / end), «Обмен» (первая сборка для срезки)
             if (rsumSt && !rsumSt.ready && !rsumSt.summary && !rsumSt.audio) {
@@ -5484,28 +5545,46 @@ let isProcessing = false;
                     + '(«1 - 100 млн», «100 - 900», «1 - 99 тыс»… — как после разбора)?', 'Указать папку', 'Отмена'))) return;
                 if (!(await rsumPickOut())) return;
             }
-            let btn = document.getElementById('btnRsumAud'), was = btn.innerHTML;
-            btn.disabled = true; btn.innerHTML = '<span class="bsynth-spin"></span> Собираю…';
+            let btn = document.getElementById('btnRsumAud');
+            let st = rsumAsmSt || {}, upcoming = st.current || st.next;
+            btn.disabled = true; rsumBtnText(btn, 'Собираю…', true);
+            rsumAnim = true;
+            rsumAnimLoad(upcoming && upcoming.chips, true);
+            rsumAudSay('Открываю новый проект и загружаю дорожки…', true);
             let r;
-            try { r = await pywebview.api.rsum_to_audacity(); } finally { btn.innerHTML = was; btn.disabled = false; }
+            try { r = await pywebview.api.rsum_to_audacity(); }
+            catch (e) { r = { error: 'Ошибка: ' + (e && e.message || e) }; }
+            finally { rsumBtnText(btn, 'В Audacity', false); btn.disabled = false; rsumAnim = false; }
+            await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             let f = r.first;
-            showBeautifulAlert('<b>Проект в Audacity собран</b><br><br>1 — Сырая запись · 2 — Сборка (start, end) · 3 — Обмен'
-                + (f ? `<br><br>На «Обмене» сборка № ${f.row + 1}: <b>${f.total}</b> <span class="tts-dim">${escapeHtml(f.text || '')}</span><br>${f.order.map(escapeHtml).join(' · ')}`
-                    + '<br><br>Перенесите куски на «Сборку», срежьте, спустите готовую сборку обратно на «Обмен» и нажмите «Сохранить сборку».' : '')
-                + (r.project ? `<br><br><span class="tts-dim">${escapeHtml(r.project)}</span>` : '')
-                + (r.warn ? `<br><br><span class="clone-bad">${escapeHtml(r.warn)}</span>` : ''));
+            showToast(f ? `В Audacity: сборка № ${f.row + 1} — ${rsumNum(f.total)} на «Обмене». Перенесите на «Сборку», срежьте, спустите обратно и нажмите «Сохранить сборку»`
+                : 'Проект в Audacity собран', 8000);
+            if (r.warn) showBeautifulAlert(`<b>Проект собран</b><br><br><span class="clone-bad">${escapeHtml(r.warn)}</span>`
+                + (r.project ? `<br><br><span class="tts-dim">${escapeHtml(r.project)}</span>` : ''));
         }
         // «Сохранить сборку»: клипы дорожки «Обмен» по порядку → куски в папки; следующая сборка ложится на «Обмен» сама
         async function rsumSaveAsm() {
-            let btn = document.getElementById('btnLoopExport'), was = btn.innerText; btn.disabled = true; btn.innerText = 'Сохраняю…';
-            let r;
+            let btn = document.getElementById('btnLoopExport');
+            btn.disabled = true; rsumBtnText(btn, 'Сохраняю…', true);
+            let st = rsumAsmSt || {};
+            rsumAnim = true;
+            rsumAnimSave();
+            rsumAudSay('Забираю «Обмен» и сохраняю куски…', true);
+            let r, t0 = Date.now();
             try { r = await pywebview.api.rsum_loop_export(); }
             catch (e) { r = { error: 'Ошибка при сохранении сборки: ' + (e && e.message || e) }; }
-            finally { btn.disabled = false; btn.innerText = was; }
+            if (r && r.ok && r.next && r.next.ok) {
+                await new Promise(ok => setTimeout(ok, Math.max(0, 650 - (Date.now() - t0))));   // куски успели улететь
+                let s2 = await pywebview.api.rsum_loop_state();
+                rsumAnimLoad(s2 && s2.current && s2.current.chips, false);
+                await new Promise(ok => setTimeout(ok, 900));
+            }
+            rsumBtnText(btn, 'Сохранить сборку', false); btn.disabled = false; rsumAnim = false;
+            await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             let nx = r.next || {};
-            showToast(`Сборка ${r.total}: сохранено кусков ${r.saved.length}. ` + (nx.ok ? `Следующая на «Обмене»: ${nx.total}` : (nx.message || nx.error || '')), 7000);
+            showToast(`Сборка ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. ` + (nx.ok ? `Следующая на «Обмене»: ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 7000);
         }
         async function rsumStop() {
             await pywebview.api.rsum_stop();
@@ -5581,7 +5660,8 @@ let isProcessing = false;
             let ctxLine = (k, empty) => s[k] ? `${escapeHtml(s[k])} <a href="#" onclick="rsumClearCtx('${k === 'ctx_end' ? 'end' : 'start'}'); return false;" title="Убрать">✕</a>` : empty;
             $('rsumStartF').innerHTML = ctxLine('ctx_start', 'Начальная фраза (start) — аудиофайл, звучит перед суммой');
             $('rsumEndF').innerHTML = ctxLine('ctx_end', 'Конечная фраза (end) — аудиофайл, звучит после суммы; необязательно');
-            btn.innerHTML = s.run ? '<span class="bsynth-spin"></span> Идёт разбор…' : (s.paused ? 'Продолжить (следующая порция)' : 'Разобрать');
+            rsumBtnText(btn, s.run ? 'Идёт разбор…' : (s.paused ? 'Продолжить (следующая порция)' : 'Разобрать'), s.run);
+            rsumAsmSoon();
             let show = s.run || s.summary || s.msg || s.ready;
             $('rsumRun').style.display = show ? '' : 'none';
             let busy = s.run && (['start', 'model', 'prep', 'align'].includes(s.stage) || !s.pct);

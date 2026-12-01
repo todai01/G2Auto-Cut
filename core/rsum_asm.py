@@ -133,6 +133,31 @@ class RsumAsmMixin:
             waiting += 1
         return None, waiting
 
+    def rsum_loop_state(self):
+        """Для панели «Сборки»: сколько строк таблицы, сколько сохранено, сколько ещё можно собрать (куски готовы), что сейчас на «Обмене»
+        и что будет следующим."""
+        st = self._rsum()
+        tbl = st.get("tdata")
+        rows = len(tbl["phrases"]) if tbl else 0
+        state = self._loop_load() if self._asm_dir() else {"done": []}
+        done = set(state.get("done", []))
+        files = self._rsum_cat_files() if st.get("out") else {}
+        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup'} for x in seq]
+        ready, nxt = 0, None
+        for r, ph in enumerate(tbl["phrases"] if tbl else []):
+            if r in done:
+                continue
+            pieces, miss = asm_row_pieces(ph, files)
+            if pieces and not miss:
+                ready += 1
+                if nxt is None and r != state.get("row"):
+                    nxt = {"row": r, "total": asm_total(pieces), "chips": chips(loop_seq(pieces))}
+        cur = None
+        if state.get("seq") and state.get("row") is not None and state["row"] not in done:
+            cur = {"row": state["row"], "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
+        return {"rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt,
+                "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio"))}
+
     def _loop_lay(self, items, ti, name, gap):
         """Куски — на дорожку: каждый — своим файлом «<метка>.wav» (так клип в Audacity называется по числу: «1», «100», «start»),
         по порядку, через gap секунд. ti — дорожка, на которую кладём; None — первый кусок сам становится дорожкой name.

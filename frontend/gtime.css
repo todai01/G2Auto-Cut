@@ -136,3 +136,80 @@ button:active{ transform: scale(0.98); }
     white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; padding: 4px 0;
 }
 .audit-file__name, .audit-line__name, .audit-line__text{ user-select: text; -webkit-user-select: text; cursor: text; }
+
+/* ===== Разбор записи сумм: кнопки и панель «Сборки» (мини-Audacity) ===== */
+.rsum-go{ display: grid; grid-template-columns: 1.25fr 1fr 1.35fr; gap: 10px; margin-top: 6px; }
+.rsum-btn{ position: relative; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 52px; padding: 0 16px;
+    border: 1px solid rgba(255,255,255,.08); border-radius: 14px; font: inherit; font-size: 14.5px; font-weight: 650; letter-spacing: .01em; color: #fff;
+    cursor: pointer; overflow: hidden; transition: transform .15s ease, box-shadow .2s ease, filter .2s ease, opacity .2s;
+    box-shadow: 0 6px 18px -8px var(--glow, rgba(91,140,255,.6)), inset 0 1px 0 rgba(255,255,255,.14); }
+.rsum-btn svg{ width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.rsum-btn--run{ background: linear-gradient(135deg, #6f9bff, #4a74f0); --glow: rgba(91,140,255,.65); }
+.rsum-btn--aud{ background: linear-gradient(135deg, #2a3240, #222936); --glow: rgba(0,0,0,.5); color: #e6ebf3; }
+.rsum-btn--save{ background: linear-gradient(135deg, #3fe0a6, #22b884); --glow: rgba(52,211,153,.55); color: #05271b; }
+.rsum-btn:hover:not(:disabled){ transform: translateY(-1px); filter: brightness(1.07); box-shadow: 0 10px 24px -8px var(--glow), inset 0 1px 0 rgba(255,255,255,.18); }
+.rsum-btn:active:not(:disabled){ transform: translateY(0) scale(.985); }
+.rsum-btn:disabled{ opacity: .42; cursor: default; box-shadow: none; }
+.rsum-btn::after{ content: ''; position: absolute; inset: 0; transform: translateX(-120%);
+    background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.28) 50%, transparent 70%); }
+.rsum-btn.is-busy::after{ animation: rsumShine 1.15s ease-in-out infinite; }
+.rsum-btn.is-busy svg{ animation: rsumPulse 1s ease-in-out infinite; }
+@keyframes rsumShine{ to{ transform: translateX(120%); } }
+@keyframes rsumPulse{ 50%{ opacity: .35; transform: scale(.85); } }
+
+.rsum-asm{ margin-top: 14px; padding: 14px; border-radius: 16px; background: linear-gradient(180deg, #1a1f28, #161a22); border: 1px solid rgba(255,255,255,.06);
+    display: flex; flex-direction: column; gap: 12px; animation: rsumIn .35s ease both; }
+@keyframes rsumIn{ from{ opacity: 0; transform: translateY(6px); } }
+.rsum-asm__head{ display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 10px; align-items: center; }
+.rsum-asm__stat{ display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.035); }
+.rsum-asm__stat b{ font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; color: #f1f4f9; }
+.rsum-asm__stat span{ font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-faint, #6b7686); }
+.rsum-asm__stat:nth-child(1) b{ color: #34d399; }
+.rsum-asm__stat:nth-child(3) b{ color: #fbbf24; }
+.rsum-asm__ring{ position: relative; width: 58px; height: 58px; }
+.rsum-asm__ring svg{ width: 100%; height: 100%; transform: rotate(-90deg); }
+.rsum-asm__ring circle{ fill: none; stroke: rgba(255,255,255,.08); stroke-width: 3.4; }
+.rsum-asm__ring .rsum-asm__arc{ stroke: #34d399; stroke-linecap: round; stroke-dasharray: 97.4; stroke-dashoffset: 97.4; transition: stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1); }
+.rsum-asm__ring i{ position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 12.5px; font-weight: 700; color: #dfe5ee; }
+.rsum-asm__now{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 13.5px; color: #c9d1dd; }
+.rsum-asm__tag{ padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+    background: rgba(91,140,255,.16); color: #8fb0ff; align-self: center; }
+.rsum-asm__tag.is-idle{ background: rgba(251,191,36,.14); color: #fbbf24; }
+.rsum-asm__tag.is-ok{ background: rgba(52,211,153,.15); color: #34d399; }
+.rsum-asm__sum{ font-size: 20px; font-weight: 750; color: #fff; font-variant-numeric: tabular-nums; }
+
+.rsum-aud{ position: relative; display: flex; flex-direction: column; gap: 5px; padding: 10px; border-radius: 12px; background: #0e1116; border: 1px solid rgba(255,255,255,.05); }
+.rsum-aud__lane{ display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 8px; }
+.rsum-aud__lane > b{ font-size: 11px; font-weight: 600; color: #7d8898; white-space: nowrap; }
+.rsum-aud__track{ position: relative; display: flex; align-items: center; gap: 5px; height: 38px; padding: 0 6px; border-radius: 8px;
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 40px), #151a22; overflow: hidden; }
+.rsum-aud__wave{ position: absolute; inset: 8px 6px; opacity: .0; transform-origin: left; border-radius: 4px;
+    background: radial-gradient(ellipse 6px 12px at 50% 50%, #5b8cff 0 55%, transparent 60%) 0 50% / 13px 100% repeat-x,
+                radial-gradient(ellipse 4px 7px at 50% 50%, #5b8cff 0 55%, transparent 60%) 6px 50% / 9px 100% repeat-x; }
+.rsum-aud.has-raw .rsum-aud__wave{ opacity: .55; }
+.rsum-aud.is-loading .rsum-aud__wave{ animation: rsumWave 1.1s cubic-bezier(.3,.7,.2,1) both; }
+@keyframes rsumWave{ from{ transform: scaleX(0); opacity: .2; } to{ transform: scaleX(1); opacity: .55; } }
+.rsum-aud.is-loading [data-l="desk"] .rsum-chip{ animation: rsumDrop .45s cubic-bezier(.2,1.3,.4,1) both; animation-delay: .5s; }
+.rsum-aud__gap{ flex: 1; }
+.rsum-aud__empty{ font-size: 11.5px; color: #4d5766; padding-left: 4px; }
+.rsum-aud__status{ min-height: 16px; font-size: 12px; color: #8a95a5; padding: 4px 2px 0 120px; }
+.rsum-aud__status b{ color: #dfe5ee; }
+
+.rsum-chip{ display: inline-flex; align-items: baseline; gap: 5px; height: 28px; padding: 0 10px; border-radius: 7px; white-space: nowrap;
+    background: #2a3346; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 2px 6px rgba(0,0,0,.3); line-height: 28px; }
+.rsum-chip b{ font-size: 13.5px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.rsum-chip i{ font-style: normal; font-size: 10.5px; color: rgba(255,255,255,.6); }
+.rsum-chip--million{ background: linear-gradient(180deg, #3b5bd6, #3049b4); }
+.rsum-chip--hundred{ background: linear-gradient(180deg, #8b5cf6, #7244d8); }
+.rsum-chip--hundred_thousand{ background: linear-gradient(180deg, #c05ad8, #9d41b8); }
+.rsum-chip--thousand{ background: linear-gradient(180deg, #1fae9a, #168a7a); }
+.rsum-chip--tenge{ background: linear-gradient(180deg, #d9922a, #b5761c); }
+.rsum-chip--ctx{ background: #39414f; }
+.rsum-chip--ctx b{ font-size: 12px; font-weight: 600; color: #cfd6e0; }
+.rsum-chip.is-dup{ opacity: .55; border-style: dashed; }
+.rsum-chip.is-drop{ animation: rsumDrop .5s cubic-bezier(.2,1.3,.4,1) both; animation-delay: calc(.35s + var(--k) * .16s); }
+.rsum-chip.is-out{ animation: rsumOut .55s ease-in both; animation-delay: calc(var(--k) * .07s); }
+@keyframes rsumDrop{ from{ opacity: 0; transform: translateY(-26px) scale(.85); } 60%{ opacity: 1; } to{ opacity: 1; transform: none; } }
+@keyframes rsumOut{ 30%{ transform: translateY(-3px) scale(1.04); box-shadow: 0 0 0 3px rgba(52,211,153,.45); }
+    to{ opacity: 0; transform: translate(40px, -18px) scale(.7); } }
+@media (max-width: 720px){ .rsum-go{ grid-template-columns: 1fr; } .rsum-asm__head{ grid-template-columns: repeat(3, 1fr); } .rsum-asm__ring{ display: none; } }
