@@ -13,6 +13,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 from collections import OrderedDict
 
 import webview
@@ -20,7 +21,7 @@ from pydub import AudioSegment
 
 from core.voice_trim import voice_span
 from utils.wav_io import segment_like, segment_to
-from core.tts_synth import _SynthWorker, clean_wav, synth_collect, preset_pick, SYNTH_PRESET_SEL, SYNTH_SEL, SYNTH_LANG_INDEX
+from core.tts_synth import _SynthWorker, clean_wav, synth_collect, preset_pick, SYNTH_PRESET_SEL, SYNTH_SEL, SYNTH_LANG_INDEX, SYNTH_PRESET_VOICES
 
 LISTEN_EXTS = ('.wav', '.mp3', '.ogg', '.flac', '.m4a')
 LISTEN_SKIP_DIRS = {'_до_правок', '_синтез'}
@@ -39,7 +40,33 @@ def listen_norm(name):
     """Имя для поиска: без регистра, ё=е, без пробелов/знаков/расширения."""
     s = os.path.splitext(str(name or '').strip())[0] if re.search(r'\.(wav|mp3|ogg|flac|m4a)$', str(name or ''), re.I) \
         else str(name or '').strip()
+    s = unicodedata.normalize('NFC', s).replace('İ', 'i').replace('ı', 'i')       # турецкие İ / ı / I — одна буква для поиска
     return re.sub(r'[\W_]+', '', s.lower().replace('ё', 'е'))
+
+
+def listen_tr_title(name):
+    """Турецкое имя для синтеза: «AYTUNÇ» → «Aytunç», «KADIR» → «Kadır» (I → ı, İ → i), «ÖZKAN KIRANÇ» → «Özkan Kıranç».
+    Смешанный регистр («McDonald») не трогаем."""
+    s = str(name or '')
+    if not (s.isupper() or s.islower()):
+        return s
+
+    def word(m):
+        w = m.group(0)
+        head = {'i': 'İ', 'ı': 'I'}.get(w[0], w[0].upper())
+        return head + w[1:].replace('I', 'ı').replace('İ', 'i').lower()
+    return re.sub(r"[^\s\-'’]+", word, s)
+
+
+def listen_is_turkish(names):
+    """Турецкие имена: латиница с буквами, которых нет в других языках сервиса (ğ ş ı İ), кириллицы почти нет."""
+    names = [str(n) for n in names if n]
+    if not names:
+        return False
+    cyr = sum(1 for n in names if re.search(r'[а-яёәғқңөұүһі]', n.lower()))
+    if cyr > len(names) * 0.2:
+        return False
+    return sum(1 for n in names if re.search('[ğşıİĞŞ]', n)) >= min(3, len(names))
 
 
 _NUM_WORDS = {}
@@ -147,7 +174,8 @@ class ListenMixin:
         if ls is None:
             ls = sessions[mode] = {"mode": mode, "folder": None, "index": {}, "start": None, "end": None, "table": None,
                                    "rows": [], "pos": 0, "lang": "ru", "short": True, "norm": True, "auto_on": True, "synth": {},
-                                   "phr_folder": None, "phrases": [], "pick": {"ru": {}, "kz": {}}, "lang_dirs": {}}
+                                   "phr_folder": None, "phrases": [], "pick": {"ru": {}, "kz": {}}, "lang_dirs": {},
+                                   "tr": False, "grid": None, "grid_meta": None}
         return ls
 
     def listen_mode(self, mode=None):
@@ -201,6 +229,7 @@ class ListenMixin:
         natural = lambda x: [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', x)]
         names = sorted({os.path.splitext(os.path.basename(p))[0] for paths in ls["index"].values() for p in paths}, key=natural)
         ls["table"], ls["table_names"] = None, {"ru": names, "kz": names}
+        ls["grid"], ls["grid_meta"], ls["tr"] = None, None, listen_is_turkish(names)
         ls["rows"], ls["pos"], ls["synth"] = [], 0, {}
         self._listen_match()
         return self.listen_state()
@@ -216,7 +245,7 @@ class ListenMixin:
         """'uni' — универсал: в названии нет цифр и записей в папках ru / kz нет (лежит в общей или её нет совсем);
         'lang' — своя у каждого языка. Папка не разделена на ru / kz — делить не на что (всё 'lang')."""
         ls = self._ls()
-        if not ls["lang_dirs"] or ls["mode"] == 'phrase':      # фразы — всегда своя запись на язык, универсалов нет
+        if not ls["lang_dirs"] or ls["mode"] == 'phrase' or ls.get("tr"):      # фразы и турецкие имена — универсалов нет
             return 'lang'
         if any(re.search(r'\d', x) or listen_num(x) for x in (ru, kz)):
             return 'lang'
@@ -236,7 +265,8 @@ class ListenMixin:
         old = ls["rows"]
         cur = old[ls["pos"]].get("base") if old and 0 <= ls["pos"] < len(old) else None
         old_synth = {r.get("base"): ls["synth"][i] for i, r in enumerate(old) if i in ls["synth"]}
-        lang, split = ls["lang"], bool(ls["lang_dirs"])
+        lang, split = ls["lang"], bool(ls["lang_dirs"]) and not ls.get("tr")
+        meta = ls.get("grid_meta") or []
         kinds = ls["kinds"] = [self._listen_kind(ru, kz) for ru, kz in base]
         rows, synth = [], {}
         for k, (ru, kz) in enumerate(base):
@@ -249,18 +279,19 @@ class ListenMixin:
             texts = ls.get("texts") or {}
             text = (texts.get('kz' if lang == 'kz' else 'ru') or [])
             rows.append({"name": name, "path": hits[0] if hits else None, "dups": max(0, len(hits) - 1), "base": k,
-                         "text": text[k] if k < len(text) else None})
+                         "text": text[k] if k < len(text) else None,
+                         "gr": meta[k][0] if k < len(meta) else None, "gc": meta[k][1] if k < len(meta) else None})
         ls["rows"], ls["synth"] = rows, synth
         ls["pos"] = next((i for i, r in enumerate(rows) if r["base"] == cur), min(ls["pos"], max(0, len(rows) - 1)))
 
     def listen_totals(self):
         """Счётчик по всей таблице: проверено / строк — по RU, KZ, универсалам и вместе."""
         ls = self._ls()
-        base, split = self._listen_base(), bool(ls["lang_dirs"])
+        base, split = self._listen_base(), bool(ls["lang_dirs"]) and not ls.get("tr")
         kinds = ls.get("kinds") or ['lang'] * len(base)
         out = {"ru": [0, 0, 0], "kz": [0, 0, 0], "uni": [0, 0, 0]}       # проверено, найдено, строк
         for k, (ru, kz) in enumerate(base):
-            views = ('uni',) if kinds[k] == 'uni' and split else ('ru', 'kz')
+            views = ('uni',) if kinds[k] == 'uni' and split else ('ru',) if ls.get("tr") else ('ru', 'kz')
             for v in views:
                 hits = self._listen_hits(kz if v == 'kz' else ru, v if split and v != 'uni' else None)
                 p = hits[0] if hits else None
@@ -385,21 +416,75 @@ class ListenMixin:
 
     def _listen_load_table(self, path):
         ls = self._ls()
-        texts, skipped = None, 0
+        texts, skipped, grid = None, 0, None
         try:
             if ls["mode"] == 'phrase':
                 by_lang, texts, col, skipped = self._listen_read_phrases(path)
             else:
-                by_lang, col = self._listen_read_table(path)
+                grid = self._listen_read_grid(path)
+                if grid:                                                  # несколько столбцов с именами — по строкам, слева направо
+                    by_lang = {"ru": grid["names"], "kz": grid["names"]}
+                    col = ' · '.join(grid["labels"])
+                else:
+                    by_lang, col = self._listen_read_table(path)
         except Exception as e:
             return {"error": f"Не удалось прочитать таблицу: {e}"}
         if not by_lang or not by_lang.get("ru"):
             return {"error": "В таблице не нашлось фраз с названиями файлов." if ls["mode"] == 'phrase'
                     else "В таблице не нашлось названий."}
         ls["table"], ls["table_names"], ls["texts"] = path, by_lang, texts
+        ls["grid"] = {"heads": grid["heads"], "labels": grid["labels"], "n": len(grid["heads"])} if grid else None
+        ls["grid_meta"] = grid["meta"] if grid else None
+        ls["tr"] = ls["mode"] != 'phrase' and listen_is_turkish(by_lang["ru"])
+        if ls["tr"] and not ls.get("voice"):                              # турецкие имена — турецкий голос сервиса по умолчанию
+            tv = next(((i, l) for i, l in SYNTH_PRESET_VOICES if 'турец' in l.lower()), None)
+            if tv:
+                ls["voice"] = {"index": tv[0], "label": tv[1]}
         ls["rows"], ls["pos"], ls["synth"] = [], 0, {}
         self._listen_match()
-        return {**self.listen_state(), "column": col, "skipped": skipped}
+        return {**self.listen_state(), "column": col, "skipped": skipped, "dups": grid["dups"] if grid else 0}
+
+    def _listen_read_grid(self, path):
+        """Таблица с несколькими столбцами имён («<firstname>», «<surname>», «<patronymic>» …): имена идут по строкам —
+        слева направо, потом следующая строка. Повтор имени (в любом столбце) остаётся один раз — первым. Это только для
+        турецких имён: у остальных таблиц берётся один столбец, как раньше. Нет такой шапки — None.
+        → {"names", "meta": [(строка листа, номер столбца)], "heads", "labels", "dups"}"""
+        import openpyxl
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            for ws in wb.worksheets:
+                grid = [list(r) for r in ws.iter_rows(values_only=True)]
+                for hi, row in enumerate(grid[:3]):
+                    heads = [(c, str(v).strip()) for c, v in enumerate(row) if v is not None and str(v).strip()]
+                    if len(heads) < 2 or not all(re.fullmatch(r'<[^<>]+>', h) for _c, h in heads) \
+                            or any(self._listen_col_lang(h, []) for _c, h in heads):
+                        continue
+                    items = []
+                    for r in range(hi + 1, len(grid)):
+                        for gc, (c, _h) in enumerate(heads):
+                            v = grid[r][c] if c < len(grid[r]) else None
+                            v = str(v).strip() if v is not None else ''
+                            if v and not v.isdigit():
+                                items.append((v, r + 1, gc))
+                    if not listen_is_turkish([v for v, _r, _c in items]):
+                        continue
+                    seen, names, meta, dups = set(), [], [], 0
+                    for v, r, gc in items:
+                        key = listen_norm(v)
+                        if not key or key in seen:
+                            dups += 1
+                            continue
+                        seen.add(key)
+                        names.append(v)
+                        meta.append((r, gc))
+                    names_ru = {'firstname': 'Имя', 'surname': 'Фамилия', 'patronymic': 'Отчество', 'lastname': 'Фамилия',
+                                'middlename': 'Отчество', 'name': 'Имя'}
+                    tags = [h.strip('<> ').lower() for _c, h in heads]
+                    return {"names": names, "meta": meta, "heads": [h for _c, h in heads], "dups": dups,
+                            "labels": [names_ru.get(t, t) for t in tags]}
+        finally:
+            wb.close()
+        return None
 
     # ---------------- разбивка имён между сотрудниками ----------------
     LISTEN_PART_TABLE, LISTEN_PART_META = 'имена.xlsx', 'часть.json'
@@ -448,9 +533,22 @@ class ListenMixin:
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = 'Имена'
-            ws.append(['ru', 'kz'] if bilingual else ['Имя'])
-            for ru, kz in chunk:
-                ws.append([ru, kz] if bilingual else [ru])
+            gmeta, grid = self._ls().get("grid_meta"), self._ls().get("grid")
+            if grid and gmeta:                                   # таблица в несколько столбцов: каждое имя — в своём столбце, строки сохраняются
+                ws.append(grid["heads"])
+                cur, line = None, None
+                for (ru, _kz), (gr, gc) in zip(chunk, gmeta[pos:pos + size]):
+                    if gr != cur:
+                        if line:
+                            ws.append(line)
+                        cur, line = gr, [None] * grid["n"]
+                    line[gc] = ru
+                if line:
+                    ws.append(line)
+            else:
+                ws.append(['ru', 'kz'] if bilingual else ['Имя'])
+                for ru, kz in chunk:
+                    ws.append([ru, kz] if bilingual else [ru])
             tmp = os.path.join(folder, self.LISTEN_PART_TABLE + '.part.xlsx')
             wb.save(tmp)
             os.replace(tmp, os.path.join(folder, self.LISTEN_PART_TABLE))
@@ -695,7 +793,18 @@ class ListenMixin:
                 "dups": r["dups"], "edited": bool(r["path"]) and os.path.exists(self._audit_backup(r["path"])),
                 "done": bool(r["path"]) and os.path.exists(self._listen_meta(r["path"])),     # прошла через «Сохранить»
                 "flag": listen_norm(r["name"]) in (ls.get("flags") or ()),                    # «исправить потом»
-                "synth": ls["synth"].get(k, {}).get("status")}
+                "synth": ls["synth"].get(k, {}).get("status"), "gr": r.get("gr"), "gc": r.get("gc"),
+                "say": self._listen_say(r["name"])}
+
+    def _listen_say(self, name):
+        """Что отдавать синтезу: турецкие имена — обычным регистром («Aytunç»), остальное — как в таблице."""
+        return listen_tr_title(name) if self._ls().get("tr") else name
+
+    def _listen_synth_lang(self, lang=None):
+        ls = self._ls()
+        if ls.get("tr"):
+            return 'tr'
+        return lang if lang in ('ru', 'kz') else ('ru' if ls["lang"] == 'uni' else ls["lang"])
 
     def listen_go(self, pos, play=True):
         """Переход на строку одним вызовом: сразу играет цепочку, отдаёт волну
@@ -734,7 +843,7 @@ class ListenMixin:
             "table": nm(ls["table"]), "pos": min(ls["pos"], max(0, len(rows) - 1)), "lang": ls["lang"],
             "short": ls["short"], "norm": ls.get("norm", True), "auto_on": ls.get("auto_on", True), "ctx_ms": ls.get("ctx_ms") or self.LISTEN_CTX_MS,
             "phr_folder_name": nm(ls["phr_folder"]), "phrases": ls["phrases"], "pick": ls["pick"],
-            "split": bool(ls["lang_dirs"]),
+            "split": bool(ls["lang_dirs"]) and not ls.get("tr"), "tr": bool(ls.get("tr")), "grid": ls.get("grid"),
             "tpl": {"from": ls["tpl"]["from"]} if ls.get("tpl") else None, "voice": ls.get("voice"),
             "sample": (lambda s: {"name": os.path.basename(s["path"]), "text": s["text"]} if s else None)(self._listen_sample()),
             "qmark": bool(ls.get("qmark")), "autosynth": bool(ls.get("autosynth")), "variants": self._listen_variants_state(), "synth_busy": sum(1 for s in ls["synth"].values() if s.get("status") == 'busy'),
@@ -1297,10 +1406,11 @@ class ListenMixin:
         etalon, etalon_text, err = self._listen_etalon(0)
         if err:
             return {"error": err}
-        lang = lang if lang in ('ru', 'kz') else ('ru' if ls["lang"] == 'uni' else ls["lang"])
+        lang = self._listen_synth_lang(lang)
         root = ls["folder"]
         v = ls["voice"]
         names = [r["name"] for r in ls["rows"]]
+        says = [self._listen_say(nm) for nm in names]
         stems = [listen_stem(nm) or f'строка_{i + 1}' for i, nm in enumerate(names)]
         ctx = os.path.join(root, self.LISTEN_CTX_DIR)
         os.makedirs(ctx, exist_ok=True)
@@ -1343,7 +1453,7 @@ class ListenMixin:
                     if st["stop"]:
                         return
                     page = worker.page_ready()
-                    text = names[i] if not ls.get("qmark") or names[i].endswith('?') else names[i].rstrip('.!,;: ') + '?'
+                    text = says[i] if not ls.get("qmark") or says[i].endswith('?') else says[i].rstrip('.!,;: ') + '?'
                     for vi in range(1, n + 1):
                         dst = path_of(i, vi)
                         failed = False
@@ -1412,7 +1522,7 @@ class ListenMixin:
         k, text = int(k), str(text or '').strip()
         if not text:
             return {"error": "Пустой текст."}
-        lang = lang if lang in ('ru', 'kz') else ('ru' if ls["lang"] == 'uni' else ls["lang"])
+        lang = self._listen_synth_lang(lang)
         row = ls["rows"][k]
         out_dir = os.path.join(ls["folder"] or tempfile.gettempdir(), LISTEN_SYNTH_DIR)
         os.makedirs(out_dir, exist_ok=True)
@@ -1480,7 +1590,7 @@ class ListenMixin:
             row = ls["rows"][j]
             if row["path"] or (ls["synth"].get(j) or {}).get("status") in ('busy', 'ready'):
                 continue
-            text = (row.get("text") if ls["mode"] == 'phrase' else None) or row["name"]
+            text = (row.get("text") if ls["mode"] == 'phrase' else None) or self._listen_say(row["name"])
             r = self.listen_synth(j, text, None, take=True, front=(j == k))
             if r.get("error"):
                 break
@@ -1505,7 +1615,7 @@ class ListenMixin:
         for k, row in enumerate(ls["rows"]):
             if row["path"] or (ls["synth"].get(k) or {}).get("status") in ('busy', 'ready'):
                 continue
-            text = (row.get("text") if ls["mode"] == 'phrase' else None) or row["name"]
+            text = (row.get("text") if ls["mode"] == 'phrase' else None) or self._listen_say(row["name"])
             r = self.listen_synth(k, text, lang, take=True)
             if r.get("error"):
                 return {"error": r["error"], "queued": n, "state": self.listen_state()}

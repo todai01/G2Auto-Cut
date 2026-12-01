@@ -57,7 +57,7 @@ SYNTH_PRESET_SEL = {
     "text": "body > main > section.panel.active > form > label:nth-child(3) > textarea",
     "submit": "body > main > section.panel.active > form > button",
 }
-SYNTH_LANG_INDEX = {'ru': 0, 'kz': 1}     # option:nth-child(1) — русский, (2) — казахский
+SYNTH_LANG_INDEX = {'ru': 0, 'kz': 1, 'tr': 2}     # option:nth-child(1) — русский, (2) — казахский, (3) — турецкий
 # Готовые голоса и языки сервиса (номер в списке с 0: option:nth-child(номер + 1)).
 SYNTH_PRESET_VOICES = [(3, 'Голос 4 — основной'), (7, 'Голос 8 — турецкий')]
 SYNTH_LANGS = [(0, 'Русский'), (1, 'Казахский'), (2, 'Турецкий')]

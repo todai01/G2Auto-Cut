@@ -78,7 +78,7 @@ async function listenStartTableOnly() {
     if (!r || r.error === 'cancel') return;
     if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
     LS = r;
-    let how = await showBeautifulChoice(`<b>В таблице имён: ${r.rows.length}</b><br><br>Работаете один — или делим имена поровну между несколькими сотрудниками `
+    let how = await showBeautifulChoice(`<b>В таблице имён: ${r.rows.length}</b>${r.grid ? ` <span class="tts-dim">(${r.grid.labels.join(' · ')}${r.dups ? `; одинаковых убрано ${r.dups}` : ''} — идут по строкам, слева направо)</span>` : ''}<br><br>Работаете один — или делим имена поровну между несколькими сотрудниками `
         + '(у каждого будет своя папка со своей частью таблицы)?', 'Работаю один', 'Разделить между сотрудниками', 'D', 'Отмена');
     if (!how) return;
     if (how === 'alt') return listenSplit(r.rows.length);
@@ -212,6 +212,7 @@ async function listenPick(what) {
     listenRender();
     listenLoadEditor();
     if (what === 'table' && r.skipped) showToast(`Без названия файла или текста пропущено строк: ${r.skipped}`, 4500);
+    else if (what === 'table' && r.dups) showToast(`Одинаковых имён убрано: ${r.dups} (каждое записывается один раз)`, 5000);
 }
 
 // ----- отрисовка -----
@@ -219,6 +220,8 @@ function listenRender(light) {
     if (!LS) return;
     let phr = LS.mode === 'phrase';
     lEl('stage5-listen').dataset.lmode = LS.mode || 'var';
+    lEl('stage5-listen').classList.toggle('is-grid', !!LS.grid);
+    lEl('stage5-listen').classList.toggle('is-tr', !!LS.tr);
     lEl('listenTitle').innerText = phr ? 'Прослушка фраз' : 'Прослушка переменных';
     lEl('listenModeSw').innerHTML = listenModeBtns();
     lEl('listenPickFolder').title = phr ? 'Папка с записями фраз (внутри можно ru и kz)' : 'Папка с записями переменных';
@@ -254,13 +257,28 @@ function listenRender(light) {
     if (!light) lAsm = {};                               // волны начала / конца / имени — заново с диска: всегда как звучит
     listenAsmEnsure();
 }
+function listenRowBtn(r, k) {
+    return `<button type="button" class="listen-row ${k === LS.pos ? 'is-on' : ''} ${listenRowCls(r)}" data-k="${k}" onclick="listenGo(${k})" title="${escapeHtml(r.name)}">
+            <span class="listen-row__dot"></span><span class="listen-row__name">${escapeHtml(r.name)}</span>
+            <span class="listen-row__tag">${r.synth === 'busy' ? 'синтез…' : r.synth === 'ready' ? 'синтез ✓' : r.edited ? 'правка' : r.path ? '' : 'нет'}</span></button>`;
+}
+// Таблица в несколько столбцов (имя · фамилия · отчество): слева как в Excel — строка таблицы = строка списка, идём слева направо и вниз
+function listenGridHTML(items) {
+    let n = LS.grid.n, out = [`<div class="listen-trow listen-thead" style="--n:${n}"><i></i>${LS.grid.labels.map(l => `<span>${escapeHtml(l)}</span>`).join('')}</div>`];
+    let cur = null, cells = [];
+    let flush = () => { if (cur !== null) out.push(`<div class="listen-trow" style="--n:${n}"><i>${cur}</i>${cells.map(c => c || '<span class="listen-cell-empty"></span>').join('')}</div>`); };
+    for (let { r, k } of items) {
+        if (r.gr !== cur) { flush(); cur = r.gr; cells = Array(n).fill(''); }
+        cells[r.gc] = listenRowBtn(r, k);
+    }
+    flush();
+    return out.join('');
+}
 function listenRenderList() {
     if (!LS) return;
     let q = (lEl('listenFilter').value || '').trim().toLowerCase();
-    lEl('listenList').innerHTML = LS.rows.map((r, k) => ({ r, k })).filter(({ r }) => (!q || r.name.toLowerCase().includes(q)) && (!lFlagOnly || r.flag) && (!lTodoOnly || listenIsTodo(r))).map(({ r, k }) =>
-        `<button type="button" class="listen-row ${k === LS.pos ? 'is-on' : ''} ${listenRowCls(r)}" data-k="${k}" onclick="listenGo(${k})">
-            <span class="listen-row__dot"></span><span class="listen-row__name">${escapeHtml(r.name)}</span>
-            <span class="listen-row__tag">${r.synth === 'busy' ? 'синтез…' : r.synth === 'ready' ? 'синтез ✓' : r.edited ? 'правка' : r.path ? '' : 'нет'}</span></button>`).join('');
+    let items = LS.rows.map((r, k) => ({ r, k })).filter(({ r }) => (!q || r.name.toLowerCase().includes(q)) && (!lFlagOnly || r.flag) && (!lTodoOnly || listenIsTodo(r)));
+    lEl('listenList').innerHTML = LS.grid ? listenGridHTML(items) : items.map(({ r, k }) => listenRowBtn(r, k)).join('');
     listenStatRender();
     let on = lEl('listenList').querySelector('.is-on');
     if (on) on.scrollIntoView({ block: 'nearest' });
@@ -942,7 +960,7 @@ function listenRenderSynth() {
     let box = lEl('listenSynth'), r = lRow();
     if (!r) { box.innerHTML = ''; return; }
     let st = r.synth;
-    let keep = lEl('listenSynthText'), sk = `${LS.lang}:${r.base}`, txt = keep && keep.dataset.k === sk ? keep.value : (LS.mode === 'phrase' && r.text) || r.name;
+    let keep = lEl('listenSynthText'), sk = `${LS.lang}:${r.base}`, txt = keep && keep.dataset.k === sk ? keep.value : (LS.mode === 'phrase' && r.text) || r.say || r.name;
     box.innerHTML = `<span class="listen-synth__label">Синтез ${listenLangName(LS.lang === 'uni' ? 'ru' : LS.lang)}</span>
         <input class="listen-synth__text" id="listenSynthText" data-k="${sk}" value="${escapeHtml(txt)}" title="Текст для синтеза — можно поправить (ударение, написание)">
         <button class="listen-synth__go" onclick="listenSynthQuick()" ${st === 'busy' ? 'disabled' : ''} title="Синтез сразу встанет на дорожку вместо записи (прежняя — в «_до_правок»)">${st === 'busy' ? 'Синтезирую…' : 'Синтезировать <kbd>R</kbd>'}</button>
@@ -958,9 +976,14 @@ function listenRenderSynth() {
           : `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthAll()" title="Синтез всех строк без записи по очереди — каждое встанет на место записи (громкость — по начальной фразе, тишина и вдохи срезаны)">Синтезировать все без записи (${LS.rows.filter(x => !x.path && x.synth !== 'ready').length})</button>`}`;
     listenStatusRender(); listenEdRender();
 }
-const listenLangName = l => l === 'uni' ? 'УНИВ' : l.toUpperCase();
-const listenLangBtns = (cur = LS.lang, fn = 'listenLang', langs = LS.split && LS.mode !== 'phrase' ? ['ru', 'kz', 'uni'] : ['ru', 'kz']) => langs.map(l =>
-    `<button type="button" class="${cur === l ? 'is-on' : ''}" onclick="${fn}('${l}')" ${l === 'uni' ? 'title="Универсалы — марки без цифр: одна запись на оба языка"' : ''}>${listenLangName(l)}</button>`).join('');
+const listenLangName = l => LS && LS.tr && l !== 'uni' ? 'TR' : l === 'uni' ? 'УНИВ' : l.toUpperCase();
+function listenLangBtns(cur, fn = 'listenLang', langs) {
+    if (LS.tr && !langs) return '<button type="button" class="is-on" disabled title="Турецкие имена: язык синтеза — турецкий">TR</button>';
+    cur = cur || LS.lang;
+    langs = langs || (LS.split && LS.mode !== 'phrase' ? ['ru', 'kz', 'uni'] : ['ru', 'kz']);
+    return langs.map(l =>
+        `<button type="button" class="${cur === l ? 'is-on' : ''}" onclick="${fn}('${l}')" ${l === 'uni' ? 'title="Универсалы — марки без цифр: одна запись на оба языка"' : ''}>${listenLangName(l)}</button>`).join('');
+}
 // Язык — для всего: пара начало / конец, записи из ru / kz (если папка разделена) и синтез
 async function listenLang(l) {
     if (!LS || l === LS.lang) return;
@@ -1147,7 +1170,7 @@ async function listenSynthQuick() {
     if (!row) return;
     if (row.synth === 'busy') { showToast('Синтез уже идёт'); return; }
     if (!(await listenVoiceReady())) return;
-    let inp = lEl('listenSynthText'), text = inp && inp.value.trim() ? inp.value.trim() : (LS.mode === 'phrase' && row.text) || row.name;
+    let inp = lEl('listenSynthText'), text = inp && inp.value.trim() ? inp.value.trim() : (LS.mode === 'phrase' && row.text) || row.say || row.name;
     let r = await pywebview.api.listen_synth(LS.pos, text, LS.lang, true, listenPart('var'));
     if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
     let pos = LS.pos; LS = r.state; LS.pos = pos;
@@ -1217,7 +1240,7 @@ function listenKey(e) {
     if (e.code === 'Numpad6') { e.preventDefault(); listenEdgeStep(1, e.shiftKey); return; }
     if (e.code === 'KeyP') { e.preventDefault(); listenPlayOnly(); return; }
     if (e.code === 'KeyM') { e.preventDefault(); listenSwap(); return; }
-    if (e.code === 'KeyL') { e.preventDefault(); listenLang(({ ru: 'kz', kz: LS.split && LS.mode !== 'phrase' ? 'uni' : 'ru', uni: 'ru' })[LS.lang]); return; }
+    if (e.code === 'KeyL') { e.preventDefault(); if (LS.tr) return; listenLang(({ ru: 'kz', kz: LS.split && LS.mode !== 'phrase' ? 'uni' : 'ru', uni: 'ru' })[LS.lang]); return; }
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); listenStep(1); return; }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); listenStep(-1); return; }
     if (e.code === 'KeyX' || e.code === 'Delete') { e.preventDefault(); listenEdCut(); return; }
@@ -1430,5 +1453,5 @@ async function listenTotals() {
     if (!t) return;
     let part = (k, label) => `<span class="${LS.lang === k ? 'is-on' : ''}" title="${label}: проверено / строк (записей найдено ${t[k][1]})">${label} <b>${t[k][0]}/${t[k][2]}</b></span>`;
     el.innerHTML = `<div class="lp-totals__all">Всего <b>${t.all[0]} / ${t.all[2]}</b> <small>записей найдено ${t.all[1]}</small></div>`
-        + `<div class="lp-totals__parts">${part('ru', 'RU')}${part('kz', 'KZ')}${LS.split && LS.mode !== 'phrase' ? part('uni', 'УНИВ') : ''}</div>`;
+        + `<div class="lp-totals__parts">${LS.tr ? part('ru', 'TR') : part('ru', 'RU') + part('kz', 'KZ')}${LS.split && LS.mode !== 'phrase' ? part('uni', 'УНИВ') : ''}</div>`;
 }

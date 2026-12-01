@@ -136,3 +136,17 @@ button:active{ transform: scale(0.98); }
     white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; padding: 4px 0;
 }
 .audit-file__name, .audit-line__name, .audit-line__text{ user-select: text; -webkit-user-select: text; cursor: text; }
+
+/* ===== Прослушка: таблица в несколько столбцов слева (имя · фамилия · отчество — как в Excel) ===== */
+.stage-listen.is-grid .listen-side{ width: 520px; }
+.listen-thead, .listen-trow{ display: grid; grid-template-columns: 34px repeat(var(--n, 3), minmax(0, 1fr)); gap: 4px; align-items: stretch; margin-bottom: 3px; }
+.listen-thead{ position: sticky; top: 0; z-index: 2; padding: 4px 0 6px; background: var(--panel, #171b22); font-size: 10.5px; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--text-faint, #6b7686); }
+.listen-trow > i{ font-style: normal; align-self: center; text-align: right; padding-right: 6px; font-size: 10.5px; color: var(--text-faint, #6b7686); font-family: var(--font-mono); }
+.listen-trow .listen-row{ padding: 6px 7px; gap: 6px; min-width: 0; border-color: var(--border-soft, rgba(255,255,255,.06)); background: var(--panel-raised, rgba(255,255,255,.03)); }
+.listen-trow .listen-row.is-on{ border-color: var(--accent-var, #fbbf24); background: rgba(251,191,36,.12); box-shadow: none; }
+.listen-trow .listen-row__tag{ display: none; }
+.listen-trow .listen-row__name{ font-size: 12.5px; }
+.listen-cell-empty{ border-radius: 6px; background: repeating-linear-gradient(45deg, transparent 0 5px, rgba(255,255,255,.025) 5px 10px); }
+/* турецкие имена: один язык — «Универсалы» и «Обзор RU / KZ» не нужны */
+.stage-listen.is-tr [onclick="listenUni()"], .stage-listen.is-tr [onclick="listenOvOpen()"]{ display: none; }
