@@ -11,45 +11,68 @@ from test_raw_sums import _sums_api, tone_track, write_wav16
 
 
 class AudFake:
-    """Audacity-заглушка: дорожки по именам, клипы задаёт тест (по имени дорожки), Export2 пишет звук."""
+    """Audacity-заглушка: дорожки по именам, клип называется по файлу, из которого импортирован (как в Audacity); Cut / Paste переносят имя клипа."""
     def __init__(self, src_wav):
-        self.cmds, self.t, self.clips, self.sel, self.src = [], [], {}, None, src_wav
-        self.pasted, self.cleared = [], []
-        self.save_ok = True
+        self.cmds, self.t, self.clips, self.sel, self.src = [], [], {}, None, src_wav     # clips: имя дорожки → [(начало, конец, имя клипа)]
+        self.cleared, self.time, self.cut_name, self.cut_dur = [], (0, 0), None, 0
+        self.imported = []
+
+    def _end(self, name):
+        return max((c[1] for c in self.clips.get(name, [])), default=0.0)
 
     def send_command(self, cmd, auto_start=False, timeout=20):
         import re
         import shutil
         self.cmds.append(cmd)
         if cmd.startswith('GetInfo: Type=Tracks'):
-            return json.dumps(self.t) + '\nBatchCommand finished: OK'
+            return json.dumps([{**x, "end": self._end(x["name"])} for x in self.t]) + '\nBatchCommand finished: OK'
         if cmd.startswith('GetInfo: Type=Clips'):
-            return json.dumps([{"track": i, "start": a, "end": b} for i, x in enumerate(self.t) for a, b in self.clips.get(x["name"], [])]) + '\n'
+            return json.dumps([{"track": i, "start": c[0], "end": c[1]} for i, x in enumerate(self.t) for c in self.clips.get(x["name"], [])]) + '\n'
         if cmd == 'New:':
             self.t = []
         elif cmd.startswith('Import2:'):
-            self.t.append({"name": '', "kind": 'wave', "end": 5.0})
+            f = cmd.split('Filename="', 1)[1].rstrip('"')
+            nm = os.path.splitext(os.path.basename(f))[0]
+            self.imported.append(os.path.basename(f))
+            self.t.append({"name": nm, "kind": 'wave'})
+            self.clips[nm] = [(0.0, 1.0, nm)] if nm not in self.clips else self.clips[nm] + [(0.0, 1.0, nm)]
         elif cmd == 'NewMonoTrack:':
-            self.t.append({"name": '', "kind": 'wave', "end": 0.0})
+            self.t.append({"name": '', "kind": 'wave'})
         elif cmd.startswith('SetTrack:'):
             m = re.match(r'SetTrack: Track=(\d+) Name="(.*)"', cmd)
+            old = self.t[int(m.group(1))]["name"]
             self.t[int(m.group(1))]["name"] = m.group(2)
+            if old in self.clips and old != m.group(2):
+                self.clips[m.group(2)] = self.clips.pop(old)
         elif cmd.startswith('SelectTracks:'):
             self.sel = int(re.search(r'Track=(\d+)', cmd).group(1))
+        elif cmd.startswith('SelectTime:'):
+            m = re.search(r'Start=([\d.]+) End=([\d.]+)', cmd)
+            self.time = (float(m.group(1)), float(m.group(2)))
+        elif cmd == 'Cut:':
+            name = self.t[self.sel]["name"]
+            self.cut_name = self.clips[name][0][2]
+            self.clips[name] = []
         elif cmd == 'RemoveTracks:':
+            self.clips.pop(self.t[self.sel]["name"], None)
             del self.t[self.sel]
         elif cmd == 'Paste:':
             name = self.t[self.sel]["name"]
-            self.pasted.append(name)
-            self.clips[name] = [(0.25, 1.0)]
+            self.clips.setdefault(name, []).append((self.time[0], self.time[0] + 1.0, self.cut_name))
         elif cmd == 'Delete:':
             self.cleared.append(self.t[self.sel]["name"])
             self.clips[self.t[self.sel]["name"]] = []
         elif cmd.startswith('Export2:'):
             shutil.copy(self.src, cmd.split('Filename="', 1)[1].split('"', 1)[0])
-        elif cmd.startswith('SaveProject2:') and self.save_ok:
+        elif cmd.startswith('SaveProject2:'):
             open(cmd.split('Filename="', 1)[1].rstrip('"'), 'wb').close()
         return 'BatchCommand finished: OK'
+
+    def names(self, track):
+        return [c[2] for c in sorted(self.clips.get(track, []))]
+
+    def set_clips(self, track, spans):
+        self.clips[track] = [(a, b, '?') for a, b in spans]
 
 
 @pytest.fixture
@@ -90,10 +113,13 @@ def test_to_audacity_three_tracks_only(setup):
     r = a.rsum_to_audacity()
     assert r.get("ok") and r["tracks"] == ['Сырая запись', 'Сборка', 'Обмен'], r
     assert [x["name"] for x in fake.t] == ['Сырая запись', 'Сборка', 'Обмен']              # три дорожки, больше ничего
-    assert sum(c.startswith('Import2:') for c in fake.cmds) == 3 and any('сырая.wav' in c for c in fake.cmds if c.startswith('Import2:'))   # исходник + start/end + сборка
-    assert not any(c in ('NewLabelTrack:', 'AddLabel:') for c in fake.cmds)                # меток и дорожек сумм нет
-    assert fake.pasted == ['Сборка', 'Обмен'] and r["first"]["ok"] and r["first"]["row"] == 0
-    assert r["first"]["order"] == ['million 1', 'hundred 100', 'thousand 1', 'hundred 100 (дубль)', 'tenge 1']
+    assert 'сырая.wav' in fake.imported and not any(c in ('NewLabelTrack:', 'AddLabel:') for c in fake.cmds)      # меток и дорожек сумм нет
+    assert fake.names('Сборка') == ['start', 'end']                                          # порядок: start, затем end — не «сборка», «сборка.1»
+    assert fake.names('Обмен') == ['1', '100', '1', '100', '1']                              # клипы названы по числам: млн, сотни, тысячи, сотни (дубль), тенге
+    spans = sorted(fake.clips['Обмен'])
+    assert all(b0 > a1 for (_a0, a1, _n0), (b0, _b1, _n1) in zip(spans, spans[1:]))          # клипы не налезают друг на друга
+    assert r["first"]["ok"] and r["first"]["row"] == 0 and 'warn' not in r["first"]
+    assert r["first"]["order"] == ['1', '100', '1', '100 (дубль)', '1']
     assert r["project"] and os.path.exists(r["project"]) and r["project"].endswith('.aup3')
     after = {os.path.join(d, f): hashlib.md5(open(os.path.join(d, f), 'rb').read()).hexdigest()
              for d, _s, fs in os.walk(out) for f in fs if f.endswith('.wav')}
@@ -106,16 +132,15 @@ def test_save_assembly_then_next_goes_to_exchange(setup):
     a.rsum_to_audacity()
     f_mil = os.path.join(out, '1 - 100 млн', '1.wav')
     before = hashlib.md5(open(f_mil, 'rb').read()).hexdigest()
-    fake.clips['Обмен'] = [(0.2, 1.0), (1.5, 1.9), (2.4, 2.8), (3.3, 3.7), (4.2, 4.5), (5.0, 5.4), (5.9, 6.5)]        # start + 4 куска + дубль + end
-    fake.clips['Сборка'] = []                                                                # всё спустили вниз
-    fake.pasted.clear()
+    fake.set_clips('Обмен', [(0.2, 1.0), (1.5, 1.9), (2.4, 2.8), (3.3, 3.7), (4.2, 4.5), (5.0, 5.4), (5.9, 6.5)])      # start + 4 куска + дубль + end
+    fake.set_clips('Сборка', [])                                                             # всё спустили вниз
     ex = a.rsum_loop_export()
     assert ex["ok"] and [x["cat"] for x in ex["saved"]] == ['million', 'hundred', 'thousand', 'tenge'], ex     # start, дубль, end пропущены
     assert hashlib.md5(open(f_mil, 'rb').read()).hexdigest() != before                       # файл заменён срезом
     bak = os.path.join(out, '_до_правок', '1 - 100 млн', '1.wav')
     assert hashlib.md5(open(bak, 'rb').read()).hexdigest() == before                         # оригинал сохранён
     assert ex["next"]["ok"] and ex["next"]["row"] == 1 and 'Обмен' in fake.cleared          # следующая сборка, прежняя убрана
-    assert fake.pasted == ['Обмен', 'Сборка']                                                # и start / end вернулись на пустую «Сборку»
+    assert fake.names('Обмен') == ['2', '200', '2', '200', '2'] and fake.names('Сборка') == ['start', 'end']      # следующая сборка; start / end вернулись на пустую «Сборку»
     assert json.load(open(os.path.join(out, 'Сборки', 'цикл.json'), encoding='utf-8'))["done"] == [0]
 
 
@@ -123,7 +148,7 @@ def test_save_assembly_then_next_goes_to_exchange(setup):
 def test_save_accepts_with_or_without_start_end_and_dup(setup, n):
     a, st, fake = setup
     a.rsum_to_audacity()
-    fake.clips['Обмен'] = [(i * 1.0, i * 1.0 + 0.5) for i in range(n)]
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(n)])
     ex = a.rsum_loop_export()
     assert ex["ok"] and [x["cat"] for x in ex["saved"]] == ['million', 'hundred', 'thousand', 'tenge'], ex
 
@@ -132,7 +157,7 @@ def test_save_wrong_clip_count_and_not_prepared(setup):
     a, st, fake = setup
     assert a.rsum_loop_export().get("error")                                                 # «В Audacity» ещё не нажимали
     a.rsum_to_audacity()
-    fake.clips['Обмен'] = [(0.2, 1.0), (1.5, 1.9)]
+    fake.set_clips('Обмен', [(0.2, 1.0), (1.5, 1.9)])
     r = a.rsum_loop_export()
     assert 'клипов: 2' in r["error"] and not os.path.exists(os.path.join(st["out"], '_до_правок'))      # ничего не записано
     assert json.load(open(os.path.join(st["out"], 'Сборки', 'цикл.json'), encoding='utf-8'))["done"] == [] if os.path.exists(os.path.join(st["out"], 'Сборки', 'цикл.json')) else True

@@ -17,7 +17,6 @@ ASM_ORDER = ('million', 'hundred_thousand', 'hundred', 'thousand', 'tenge')     
 CAT_MUL = {'million': 1_000_000, 'hundred_thousand': 1000, 'thousand': 1000, 'hundred': 1, 'tenge': 1}
 TRACK_RAW, TRACK_DESK, TRACK_XCHG = 'Сырая запись', 'Сборка', 'Обмен'
 LOOP_GAP = 0.5            # с, пауза между кусками на «Обмене» (чтобы каждый кусок был своим клипом)
-LOOP_EDGE = 0.25          # с, тишина в начале дорожки
 DESK_GAP = 3.0            # с, место между start и end на «Сборке»
 LOOP_FILE = 'цикл.json'
 
@@ -68,43 +67,6 @@ def loop_layouts(seq, has_start, has_end):
 def _pcm(path):
     from pydub import AudioSegment
     return AudioSegment.from_file(path).set_sample_width(2)
-
-
-def loop_render(seq):
-    """Сборка для Audacity одним звуком: куски через LOOP_GAP; → (AudioSegment, [(роль, начало, конец)] в секундах)."""
-    from utils.wav_io import segment_to
-    from pydub import AudioSegment
-    parts = [(it["role"], _pcm(it["path"])) for it in seq]
-    rate = parts[0][1].frame_rate
-    audio = AudioSegment.silent(int(LOOP_EDGE * 1000), frame_rate=rate)
-    gap = AudioSegment.silent(int(LOOP_GAP * 1000), frame_rate=rate)
-    spots = []
-    for k, (role, sg) in enumerate(parts):
-        if k:
-            audio += gap
-        a = len(audio)
-        audio += segment_to(sg, rate, 1)
-        spots.append((role, a / 1000.0, len(audio) / 1000.0))
-    return audio, spots
-
-
-def desk_render(start, end, rate=None):
-    """«Сборка»: start, DESK_GAP тишины, end (что выбрано) → (AudioSegment, [(роль, начало, конец)]) или None."""
-    from utils.wav_io import segment_to
-    from pydub import AudioSegment
-    parts = [(r, _pcm(p)) for r, p in (('start', start), ('end', end)) if p and os.path.exists(p)]
-    if not parts:
-        return None
-    rate = rate or parts[0][1].frame_rate
-    audio = AudioSegment.silent(int(LOOP_EDGE * 1000), frame_rate=rate)
-    spots = []
-    for k, (role, sg) in enumerate(parts):
-        if k:
-            audio += AudioSegment.silent(int(DESK_GAP * 1000), frame_rate=rate)
-        a = len(audio)
-        audio += segment_to(sg, rate, 1)
-        spots.append((role, a / 1000.0, len(audio) / 1000.0))
-    return audio, spots
 
 
 class RsumAsmMixin:
@@ -171,46 +133,65 @@ class RsumAsmMixin:
             waiting += 1
         return None, waiting
 
-    def _loop_lay(self, audio, spots, ti, name):
-        """Звук одним файлом → на дорожку ti: импорт, паузы вырезаются с сохранением места (каждый кусок — свой клип), перенос на ti."""
+    def _loop_lay(self, items, ti, name, gap):
+        """Куски — на дорожку: каждый — своим файлом «<метка>.wav» (так клип в Audacity называется по числу: «1», «100», «start»),
+        по порядку, через gap секунд. ti — дорожка, на которую кладём; None — первый кусок сам становится дорожкой name.
+        items: [(роль, исходный файл, метка)] → (индекс дорожки, [(роль, начало, конец)])."""
         a = self.audacity
-        tmp = os.path.join(tempfile.mkdtemp(prefix='gvox_rsum_loop_'), 'сборка.wav')
-        audio.export(tmp, format='wav')
-        idx = self._aud_import(tmp)
-        a.send_command(f'SetTrack: Track={idx} Name="tmp"')
-        for (_r0, _s0, e0), (_r1, s1, _e1) in zip(spots, spots[1:]):
-            a.send_command(f'SelectTracks: Track={idx} Mode=Set')
-            a.send_command(f'SelectTime: Start={e0 + 0.001:.3f} End={s1 - 0.001:.3f} RelativeTo=ProjectStart')
-            a.send_command('SplitDelete:')
-        a.send_command(f'SelectTracks: Track={idx} Mode=Set')
-        a.send_command(f'SelectTime: Start={spots[0][1]:.3f} End={spots[-1][2]:.3f} RelativeTo=ProjectStart')
-        a.send_command('Cut:')
-        a.send_command(f'SelectTracks: Track={idx} Mode=Set')
-        a.send_command('RemoveTracks:')
-        a.send_command(f'SelectTracks: Track={ti} Mode=Set')
-        a.send_command(f'SelectTime: Start={spots[0][1]:.3f} End={spots[0][1]:.3f} RelativeTo=ProjectStart')
-        a.send_command('Paste:')
+        root = tempfile.mkdtemp(prefix='gvox_rsum_loop_')
+        t, spots = 0.0, []
+        for k, (role, src, label) in enumerate(items):
+            seg = _pcm(src)
+            d = os.path.join(root, str(k))
+            os.makedirs(d)
+            f = os.path.join(d, f'{label}.wav')
+            seg.export(f, format='wav')
+            dur = len(seg) / 1000.0
+            idx = self._aud_import(f)
+            if ti is None:                                         # первый кусок — сама дорожка
+                ti = idx
+                a.send_command(f'SetTrack: Track={ti} Name="{name}"')
+            else:                                                  # остальные: вырезать с временной дорожки и вставить на свою в нужное время
+                a.send_command(f'SelectTracks: Track={idx} Mode=Set')
+                a.send_command(f'SelectTime: Start=0 End={dur + 1:.3f} RelativeTo=ProjectStart')
+                a.send_command('Cut:')
+                a.send_command(f'SelectTracks: Track={idx} Mode=Set')
+                a.send_command('RemoveTracks:')
+                a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+                a.send_command(f'SelectTime: Start={t:.3f} End={t:.3f} RelativeTo=ProjectStart')
+                a.send_command('Paste:')
+            spots.append((role, t, t + dur))
+            t += dur + gap
         a.send_command('SelectNone:')
-        return ti
+        return ti, spots
 
-    def _loop_desk(self):
-        """start / end на «Сборку» — если дорожка пуста (в начале проекта или когда пользователь спустил всё на «Обмен»)."""
+    def _loop_empty(self, name):
+        """Дорожка есть и на ней ничего нет: (индекс, True); нет дорожки — (None, False); есть клипы — (индекс, False)."""
+        ti, clips, end_t = self._loop_clips(name)
+        if ti is None:
+            return None, False
+        return ti, not clips and end_t < 0.01
+
+    def _loop_desk(self, create=False):
+        """start / end на «Сборку»: если дорожка пуста (начало проекта или пользователь спустил всё на «Обмен»); create — дорожки ещё нет, создать."""
         st = self._rsum()
-        start = st.get("ctx_start") if st.get("ctx_start") and os.path.exists(st["ctx_start"]) else None
-        end = st.get("ctx_end") if st.get("ctx_end") and os.path.exists(st["ctx_end"]) else None
-        if not (start or end):
+        items = [(r, st[k], r) for r, k in (('start', 'ctx_start'), ('end', 'ctx_end')) if st.get(k) and os.path.exists(st[k])]
+        ti, empty = self._loop_empty(TRACK_DESK)
+        if ti is None and not create:
             return False
-        ti, clips, _e = self._loop_clips(TRACK_DESK)
-        if ti is None or clips:
+        if ti is not None and not empty:
             return False
-        r = desk_render(start, end)
-        if r is None:
+        if not items:
+            if ti is None:                                          # start / end нет — пустая дорожка, чтобы «Обмен» остался третьей
+                self.audacity.send_command('NewMonoTrack:')
+                self.audacity.send_command(f'SetTrack: Track={self._aud_tracks_n() - 1} Name="{TRACK_DESK}"')
             return False
-        self._loop_lay(r[0], r[1], ti, TRACK_DESK)
+        self._loop_lay(items, ti, TRACK_DESK, DESK_GAP)
         return True
 
-    def rsum_loop_prepare(self):
-        """Кладёт на «Обмен» следующую сборку (прежнее содержимое дорожки убирается), на «Сборку» — start / end, если она пуста."""
+    def rsum_loop_prepare(self, create=False, desk=False):
+        """Кладёт на «Обмен» следующую сборку (прежнее содержимое дорожки убирается). create — дорожки «Обмен» ещё нет (новый проект),
+        desk — вернуть start / end на «Сборку», если она пуста (после сохранения сборки)."""
         st = self._rsum()
         d = self._asm_dir()
         if not d or not st.get("tdata"):
@@ -223,23 +204,27 @@ class RsumAsmMixin:
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает. Откройте проект («В Audacity»)."}
         seq = loop_seq(pieces)
-        audio, spots = loop_render(seq)
         ti, clips, end_t = self._loop_clips(TRACK_XCHG)
-        if ti is None:
+        if ti is None and not create:
             return {"error": end_t}
-        if clips:                                                   # прежняя сборка — убрать
-            a = self.audacity
+        a = self.audacity
+        if ti is not None and (clips or end_t >= 0.01):                 # прежняя сборка — убрать целиком
             a.send_command(f'SelectTracks: Track={ti} Mode=Set')
-            a.send_command(f'SelectTime: Start=0 End={end_t + 1:.3f} RelativeTo=ProjectStart')
+            a.send_command(f'SelectTime: Start=0 End={max(end_t, max((c1 for _c0, c1 in clips), default=0)) + 1:.3f} RelativeTo=ProjectStart')
             a.send_command('Delete:')
-        self._loop_lay(audio, spots, ti, TRACK_XCHG)
-        self._loop_desk()
+        ti, _spots = self._loop_lay([(x["role"], x["path"], str(x["n"])) for x in seq], ti, TRACK_XCHG, LOOP_GAP)
+        if desk:
+            self._loop_desk()
         total = asm_total(pieces)
         text = ' '.join(c["text"] for c in st["tdata"]["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
         state.update({"row": r, "total": total, "text": text, "seq": seq})
         self._loop_save(state)
-        return {"ok": True, "row": r, "total": total, "text": text, "pieces": len([x for x in seq if x["role"] == 'piece']),
-                "order": [f'{x["cat"]} {x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}
+        got = self._loop_clips(TRACK_XCHG)[1]
+        out = {"ok": True, "row": r, "total": total, "text": text, "pieces": len([x for x in seq if x["role"] == 'piece']),
+               "order": [f'{x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}
+        if got is not None and got and len(got) != len(seq):              # клипы слились / лишние: Audacity сообщил не столько, сколько положили
+            out["warn"] = f"На «Обмене» клипов {len(got)}, а положено {len(seq)}: возможно, часть клипов слилась."
+        return out
 
     def rsum_loop_export(self):
         """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в папки классов (прежний файл — в «_до_правок»);
@@ -293,5 +278,5 @@ class RsumAsmMixin:
         a.send_command('SelectNone:')
         state.setdefault("done", []).append(state["row"])
         self._loop_save(state)
-        nxt = self.rsum_loop_prepare()
+        nxt = self.rsum_loop_prepare(desk=True)
         return {"ok": True, "saved": saved, "row": state["row"], "total": state.get("total"), "text": state.get("text"), "next": nxt}

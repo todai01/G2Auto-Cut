@@ -79,19 +79,21 @@ class RsumAudacityMixin:
         else:
             a.send_command('NewMonoTrack:')
             a.send_command(f'SetTrack: Track={self._aud_tracks_n() - 1} Name="{TRACK_RAW}"')
-        for name in (TRACK_DESK, TRACK_XCHG):               # 2 — «Сборка», 3 — «Обмен»: пустые дорожки, дальше их наполняет программа
-            a.send_command('NewMonoTrack:')
-            a.send_command(f'SetTrack: Track={self._aud_tracks_n() - 1} Name="{name}"')
         warn, first = None, None
         try:
-            self._loop_desk()                               # start / end
-            first = self.rsum_loop_prepare()                # первая сборка на «Обмен»
+            self._loop_desk(create=True)                    # 2 — «Сборка»: start, затем end
+            first = self.rsum_loop_prepare(create=True)     # 3 — «Обмен»: первая сборка
             if first.get("error"):
                 warn, first = first["error"], None
             elif first.get("finished"):
                 warn, first = first["message"], None
+            elif first.get("warn"):
+                warn = first["warn"]
         except Exception as e:
             warn = str(e)
+        if TRACK_XCHG not in [str(x.get("name", '')) for x in (self._aud_info('Tracks') or []) if isinstance(x, dict)]:
+            a.send_command('NewMonoTrack:')                 # сборок пока нет — пустой «Обмен», чтобы дорожек было три
+            a.send_command(f'SetTrack: Track={self._aud_tracks_n() - 1} Name="{TRACK_XCHG}"')
         a.send_command('SelectNone:')
         a.send_command('SelectTime: Start=0 End=20 RelativeTo=ProjectStart')
         a.send_command('ZoomSel:')
