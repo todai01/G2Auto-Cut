@@ -35,8 +35,9 @@ def test_plan_order_and_desk(tmp_path):
     write_wav16(str(s), tone_track([(0.1, 0.5)]), sr=16000)
     write_wav16(str(e), tone_track([(0.1, 0.4)]))
     plan = aud_plan(out, str(s), str(e))
-    assert [t["name"] for t in plan] == ['Сборка', '1 - 100 млн', '100 - 900', '1 - 99 тыс', '1 - 100 тенге']
-    assert [l for l, _p in plan[-1]["pieces"]] == ['1', '2', '3', '0']        # ноль — в конце
+    assert [t["name"] for t in plan] == ['Сборка', 'Суммы']                    # только рабочий стол и общая дорожка сумм
+    labs = [l for l, _p in plan[-1]["pieces"]]
+    assert labs[:3] == ['1 млн', '2 млн', '3 млн'] and labs[-4:] == ['1 тенге', '2 тенге', '3 тенге', '0 тенге']      # классы по порядку, ноль — в конце
     path, spots, rate = aud_render(plan[0], str(tmp_path), 8000)
     assert rate == 8000 and [l for l, *_ in spots] == ['start', 'end']
     assert abs((spots[1][1] - spots[0][2]) - AUD_DESK) < 0.01                 # свободное место на «Сборке»
@@ -58,13 +59,13 @@ def test_to_audacity_builds_tracks_and_keeps_pieces(tmp_path, monkeypatch):
     r = a.rsum_to_audacity()
     assert r.get("ok"), r
     assert fake.opened == [4] and 'RemoveTracks:' not in fake.cmds and 'SelectAll:' not in fake.cmds
-    assert [t["name"] for t in r["tracks"]] == ['Сырая запись', 'Сборка', '1 - 100 млн', '100 - 900', '1 - 99 тыс', '1 - 100 тенге']
-    assert [t["n"] for t in r["tracks"]] == [1, 1, 3, 3, 3, 3]
+    assert [t["name"] for t in r["tracks"]] == ['Сырая запись', 'Суммы'] and [t["n"] for t in r["tracks"]] == [1, 12]
     names = [c for c in fake.cmds if c.startswith('SetTrack:')]
-    assert names[0] == 'SetTrack: Track=0 Name="Сырая запись"' and names[1] == 'SetTrack: Track=1 Name="Сборка"' and names[3] == 'SetTrack: Track=3 Name="1 - 100 млн"'
-    assert sum(c == 'SplitDelete:' for c in fake.cmds) == 0 + 2 * 4                # паузы между кусками классов
+    assert names[:3] == ['SetTrack: Track=0 Name="Сырая запись"', 'SetTrack: Track=1 Name="Сборка"', 'SetTrack: Track=2 Name="Суммы"'] \
+        and names[3] == 'SetTrack: Track=3 Name="Суммы — метки"' and len(names) == 4        # три дорожки + метки последней
+    assert sum(c == 'SplitDelete:' for c in fake.cmds) == 11                         # паузы между 12 кусками одной дорожки
     labels = [c for c in fake.cmds if c.startswith('SetLabel:')]
-    assert len(labels) == 13 and labels[-1] == 'SetLabel: Label=12 Text="3"'
+    assert len(labels) == 12 and labels[0] == 'SetLabel: Label=0 Text="1 млн"' and labels[-1] == 'SetLabel: Label=11 Text="3 тенге"'
     assert r["project"] and os.path.exists(r["project"]) and r["project"].endswith('.aup3')
     assert {p: md5(p) for p in before} == before                                 # куски не тронуты
 
@@ -133,7 +134,7 @@ def test_to_audacity_while_running_uses_ready_pieces(tmp_path, monkeypatch):
     monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
     r = a.rsum_to_audacity()
     assert r.get("ok") and r["running"] and 'идёт' in r["warn"], r
-    assert [t["n"] for t in r["tracks"] if t["name"] == '1 - 100 тенге'] == [3]
+    assert [t["n"] for t in r["tracks"] if t["name"] == 'Суммы'] == [12]
 
 
 class SmartFake:
@@ -187,19 +188,19 @@ def test_second_press_appends_only_new_pieces_to_same_project(tmp_path, monkeypa
     r1 = a.rsum_to_audacity()
     assert r1.get("ok") and not r1.get("appended")
     state = json.load(open(os.path.join(out, 'Суммы в Audacity.json'), encoding='utf-8'))
-    assert state["project"] == r1["project"] and state["added"]["1 - 100 тенге"] == ['1', '2', '3']
+    assert state["project"] == r1["project"] and len(state["added"]["Суммы"]) == 12 and {'1 тенге', '2 тенге', '3 тенге'} <= set(state["added"]["Суммы"])
     n_tracks = len(fake.t)
     names1 = [x["name"] for x in fake.t]
     fake.cmds.clear()
     shutil.copy(os.path.join(out, '1 - 100 тенге', '1.wav'), os.path.join(out, '1 - 100 тенге', '4.wav'))      # дошёл новый кусок
     r2 = a.rsum_to_audacity()
     assert r2.get("ok") and r2["appended"] and r2["added"] == 1, r2
-    assert 'New:' not in fake.cmds and fake.cmds.count('Paste:') == 1 and fake.pasted == ['1 - 100 тенге']
+    assert 'New:' not in fake.cmds and fake.cmds.count('Paste:') == 1 and fake.pasted == ['Суммы']
     assert [x["name"] for x in fake.t] == names1 and len(fake.t) == n_tracks          # дорожки те же, лишних не осталось
     assert sum(1 for c in fake.cmds if c.startswith('Import2:')) == 1
     assert sum(1 for c in fake.cmds if c.startswith('SaveProject2:')) == 1
     state = json.load(open(os.path.join(out, 'Суммы в Audacity.json'), encoding='utf-8'))
-    assert state["added"]["1 - 100 тенге"] == ['1', '2', '3', '4']
+    assert '4 тенге' in state["added"]["Суммы"] and len(state["added"]["Суммы"]) == 13
     fake.cmds.clear()
     assert a.rsum_to_audacity()["added"] == 0 and 'Paste:' not in fake.cmds                # больше нового нет — ничего не делаем
     fake.cmds.clear()
