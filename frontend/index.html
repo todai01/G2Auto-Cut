@@ -472,27 +472,6 @@
         </div>
     </div>
 
-    <!-- Авто-сборка сумм по шаблону первой сборки: слушать, принять, на правку -->
-    <div id="rsumAsmOverlay" class="custom-alert-overlay">
-        <div class="custom-alert-box modal--lg">
-            <div class="modal-head">
-                <h3 class="modal-title">Срезка сумм по сборкам</h3>
-                <button class="modal-close" onclick="closeRsumAsm()" title="Закрыть">&times;</button>
-            </div>
-            <div class="clone-step">
-                <div style="background:var(--card2,#1d222b);border-radius:12px;padding:12px;margin:0 0 12px">
-                    <div style="font-weight:700;margin-bottom:6px">Срезка по одной сборке</div>
-                    <div class="modal-hint" id="loopInfo" style="margin:0 0 8px">…</div>
-                    <div class="field-row" style="gap:8px;flex-wrap:wrap">
-                        <button class="custom-alert-btn" id="btnLoopExport" onclick="rsumLoopExport()" title="Читает дорожку «Сборка»: start пропускает, сохраняет миллион, сотни, тысячи, тенге; дубль сотен и end пропускает; потом кладёт следующую сборку">Экспортировать сборку</button>
-                        <button class="custom-alert-btn" onclick="rsumLoopPrepare()" title="Положить на дорожку «Сборка» следующую сборку (прежнее содержимое дорожки уберу)">Собрать следующую в Audacity</button>
-                    </div>
-                    <div class="modal-hint" style="margin:8px 0 0">На дорожке «Сборка»: start · миллион · сто · тысяча · сто (дубль) · тенге · end. Срежьте и расставьте клипы по времени, ничего не удаляя целиком.</div>
-                </div>
-                        </div>
-        </div>
-    </div>
-
     <!-- Разбор сырой записи сумм: один длинный дубль по таблице → куски по ярусам (распознавание + выравнивание) -->
     <div id="rsumOverlay" class="custom-alert-overlay">
         <div class="custom-alert-box modal--lg">
@@ -525,9 +504,8 @@
                 </div>
                 <div class="rsum-go">
                     <button class="splash-btn" id="btnRsumStart" onclick="rsumStart()" disabled>Разобрать</button>
-                    <button class="custom-alert-btn" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Проект Audacity из трёх дорожек: 1 — сырая запись, 2 — «Сборка» (сюда ложится сборка для срезки), 3 — «Суммы» (все нарезанные куски в ряд, метки с числами — дорожкой ниже)">В Audacity</button>
-                    <button class="custom-alert-btn" id="btnRsumAsm" onclick="openRsumAsm()" title="Срезка по одной сборке: сборка на дорожке «Сборка» → срезаете → экспорт → следующая">Срезка сумм</button>
-                    <a href="#" class="modal-hint" style="margin-left:10px" onclick="if (confirm('Собрать НОВЫЙ проект Audacity (прежний останется как есть, пополняться больше не будет)?')) rsumToAudacity(true); return false;" title="По умолчанию «В Audacity» пополняет прежний проект этой записи новыми кусками">новый проект</a>
+                    <button class="custom-alert-btn" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Новый проект Audacity из трёх дорожек: 1 — сырая запись, 2 — «Сборка» (start и end), 3 — «Обмен» (сюда ложится сборка строки таблицы)">В Audacity</button>
+                    <button class="custom-alert-btn" id="btnLoopExport" onclick="rsumSaveAsm()" title="Забирает сборку с дорожки «Обмен»: клипы по порядку — миллион, сотни, тысячи, тенге (start, дубль сотен и end пропускаются) — в папки кусков; потом кладёт следующую сборку">Сохранить сборку</button>
                 </div>
             </div>
             <div id="rsumRun" class="bsynth-run" style="display:none">

@@ -1,19 +1,29 @@
-"""Срезка сумм по одной сборке («Разбор записи сумм» → «Срезка сумм»).
+"""Срезка сумм по одной сборке («Разбор записи сумм» → «В Audacity» / «Сохранить сборку»).
 
-«В Audacity» кладёт на дорожку «Сборка» первую сборку: start, миллион, сотни, тысячи, сотни (дубль), тенге, end — пользователь срезает куски
-вручную; «Экспортировать сборку» читает клипы дорожки по времени, сохраняет куски в папки классов (start, дубль и end пропускает) и кладёт
-следующую сборку."""
+Проект Audacity — три дорожки: 1 «Сырая запись» (исходник), 2 «Сборка» (start и end — место, куда пользователь переносит куски и режет),
+3 «Обмен» (программа кладёт сюда сборку строки таблицы и забирает её обратно). Порядок работы:
+«В Audacity» → на «Обмене» первая сборка (миллион · сотни · тысячи · сотни (ДУБЛЬ — тот же кусок) · тенге, каждый кусок — свой клип) →
+пользователь переносит куски на «Сборку», режет, спускает готовую сборку обратно на «Обмен» → «Сохранить сборку»: клипы «Обмена» по времени —
+первый миллион, второй сотни и т.д. (start / дубль / end пропускаются) — куски сохраняются в папки классов (прежний — в «_до_правок») →
+следующая сборка сама ложится на «Обмен» (и start / end — на «Сборку», если дорожка опустела)."""
 import json
 import os
 import shutil
+import tempfile
+import time
 
 ASM_DIR = 'Сборки'
 ASM_ORDER = ('million', 'hundred_thousand', 'hundred', 'thousand', 'tenge')      # порядок кусков в сборке (логика 1: миллионы, сотни, тысячи, тенге)
 CAT_MUL = {'million': 1_000_000, 'hundred_thousand': 1000, 'thousand': 1000, 'hundred': 1, 'tenge': 1}
+TRACK_RAW, TRACK_DESK, TRACK_XCHG = 'Сырая запись', 'Сборка', 'Обмен'
+LOOP_GAP = 0.5            # с, пауза между кусками на «Обмене» (чтобы каждый кусок был своим клипом)
+LOOP_EDGE = 0.25          # с, тишина в начале дорожки
+DESK_GAP = 3.0            # с, место между start и end на «Сборке»
+LOOP_FILE = 'цикл.json'
 
 
 def asm_row_pieces(phrase, files):
-    """Куски строки таблицы по порядку ячеек: ([(класс, число, путь)], [чего нет])."""
+    """Куски строки таблицы по порядку сборки: ([(класс, число, путь)], [чего нет])."""
     got, miss = [], []
     for c in phrase["cells"]:
         cat = c.get("cat")
@@ -30,34 +40,41 @@ def asm_total(pieces):
     return sum(CAT_MUL.get(cl, 1) * n for cl, n, _p in pieces)
 
 
-LOOP_GAP = 0.5            # с, пауза между кусками в сборке для ручной срезки (чтобы каждый кусок был своим клипом)
-LOOP_EDGE = 0.25          # с, тишина в начале дорожки
-LOOP_FILE = 'цикл.json'
-
-
-def loop_seq(pieces, with_start, with_end):
-    """Порядок сборки для ручной срезки: [start] млн, сотни, тысячи, сотни (ДУБЛЬ — тот же кусок, при экспорте пропускается), тенге [end].
-    → [{"role": start|piece|dup|end, "cat", "n", "path"}]."""
-    seq = [{"role": 'start'}] if with_start else []
+def loop_seq(pieces):
+    """Порядок сборки на «Обмене»: млн, сотни, тысячи, сотни (ДУБЛЬ — тот же кусок, при сохранении пропускается), тенге.
+    → [{"role": piece|dup, "cat", "n", "path"}]."""
+    seq = []
     for cl, n, p in pieces:
         seq.append({"role": 'piece', "cat": cl, "n": n, "path": p})
         if cl == 'thousand':
             h = next(((c, k, q) for c, k, q in pieces if c == 'hundred'), None)
             if h:
                 seq.append({"role": 'dup', "cat": h[0], "n": h[1], "path": h[2]})
-    if with_end:
-        seq.append({"role": 'end'})
     return seq
 
 
-def loop_render(seq, start=None, end=None):
-    """Сборка для Audacity одним звуком: куски через LOOP_GAP; → (AudioSegment, [(роль, начало, конец)] в секундах)."""
+def loop_layouts(seq, has_start, has_end):
+    """Как могут лежать клипы «Обмена» после работы пользователя: со start / end (спустил всю сборку) или без, с дублем сотен или без.
+    → список раскладок (роли по порядку); подходит та, где число клипов совпало."""
+    out = []
+    for ws, we in ((True, True), (False, False), (True, False), (False, True)):
+        if (ws and not has_start) or (we and not has_end):
+            continue
+        for base in (seq, [x for x in seq if x["role"] != 'dup']):
+            out.append(([{"role": 'start'}] if ws else []) + list(base) + ([{"role": 'end'}] if we else []))
+    return out
+
+
+def _pcm(path):
     from pydub import AudioSegment
+    return AudioSegment.from_file(path).set_sample_width(2)
+
+
+def loop_render(seq):
+    """Сборка для Audacity одним звуком: куски через LOOP_GAP; → (AudioSegment, [(роль, начало, конец)] в секундах)."""
     from utils.wav_io import segment_to
-    parts = []
-    for it in seq:
-        p = start if it["role"] == 'start' else end if it["role"] == 'end' else it["path"]
-        parts.append((it["role"], AudioSegment.from_file(p)))
+    from pydub import AudioSegment
+    parts = [(it["role"], _pcm(it["path"])) for it in seq]
     rate = parts[0][1].frame_rate
     audio = AudioSegment.silent(int(LOOP_EDGE * 1000), frame_rate=rate)
     gap = AudioSegment.silent(int(LOOP_GAP * 1000), frame_rate=rate)
@@ -66,13 +83,32 @@ def loop_render(seq, start=None, end=None):
         if k:
             audio += gap
         a = len(audio)
-        audio += segment_to(sg.set_sample_width(2), rate, 1)
+        audio += segment_to(sg, rate, 1)
+        spots.append((role, a / 1000.0, len(audio) / 1000.0))
+    return audio, spots
+
+
+def desk_render(start, end, rate=None):
+    """«Сборка»: start, DESK_GAP тишины, end (что выбрано) → (AudioSegment, [(роль, начало, конец)]) или None."""
+    from utils.wav_io import segment_to
+    from pydub import AudioSegment
+    parts = [(r, _pcm(p)) for r, p in (('start', start), ('end', end)) if p and os.path.exists(p)]
+    if not parts:
+        return None
+    rate = rate or parts[0][1].frame_rate
+    audio = AudioSegment.silent(int(LOOP_EDGE * 1000), frame_rate=rate)
+    spots = []
+    for k, (role, sg) in enumerate(parts):
+        if k:
+            audio += AudioSegment.silent(int(DESK_GAP * 1000), frame_rate=rate)
+        a = len(audio)
+        audio += segment_to(sg, rate, 1)
         spots.append((role, a / 1000.0, len(audio) / 1000.0))
     return audio, spots
 
 
 class RsumAsmMixin:
-    """Срезка сумм по одной сборке."""
+    """Срезка сумм по одной сборке: сборка на «Обмен» → правка в Audacity → сохранение → следующая."""
 
     def _asm_dir(self):
         st = self._rsum()
@@ -82,7 +118,6 @@ class RsumAsmMixin:
         os.makedirs(d, exist_ok=True)
         return d
 
-    # ---------------- ручная срезка по одной сборке: подготовить → срезать в Audacity → экспорт → следующая ----------------
     def _loop_path(self):
         d = self._asm_dir()
         return os.path.join(d, LOOP_FILE) if d else None
@@ -100,13 +135,13 @@ class RsumAsmMixin:
             with open(p, 'w', encoding='utf-8') as f:
                 json.dump(d, f, ensure_ascii=False, indent=1)
 
-    def _loop_clips(self):
-        """(индекс дорожки «Сборка», клипы [(начало, конец)] по времени) из открытого проекта Audacity."""
+    def _loop_clips(self, name):
+        """(индекс дорожки, клипы [(начало, конец)] по времени, конец дорожки) из открытого проекта Audacity; нет дорожки — (None, None, ошибка)."""
         info = self._aud_info('Tracks') or []
         nm = [str(x.get("name", '')) for x in info if isinstance(x, dict)]
-        if 'Сборка' not in nm:
-            return None, None, "В открытом проекте Audacity нет дорожки «Сборка» (вторая дорожка проекта)."
-        ti = nm.index('Сборка')
+        if name not in nm:
+            return None, None, f"В открытом проекте Audacity нет дорожки «{name}». Нажмите «В Audacity»."
+        ti = nm.index(name)
         waves = sum(1 for x in info[:ti] if isinstance(x, dict) and str(x.get("kind", 'wave')).lower() == 'wave')
         raw = self._aud_info('Clips') or []
         clips = []
@@ -136,75 +171,11 @@ class RsumAsmMixin:
             waiting += 1
         return None, waiting
 
-    def _loop_manual(self, state, n_clips):
-        """Сборка не готовилась программой (собрана руками): берём следующую по порядку строку таблицы, не сделанную; куски — по ячейкам
-        (нет файла — создаётся в папке класса), start / end — по числу клипов на дорожке. → (строка, seq) или (None, сообщение)."""
-        from core.raw_sums import RS_CAT_DIRS
-        st = self._rsum()
-        tbl = st.get("tdata")
-        out = st.get("out")
-        if not tbl or not out:
-            return None, "Нужны куски разбора и таблица."
-        done = set(state.get("done", []))
-        row = next((r for r in range(len(tbl["phrases"])) if r not in done), None)
-        if row is None:
-            return None, "Все строки таблицы уже обработаны."
-        files = self._rsum_cat_files()
-        got = []
-        for c in tbl["phrases"][row]["cells"]:
-            cat = c.get("cat")
-            if not c.get("num", True) or not cat:
-                continue
-            cl, n = cat[0], int(cat[1])
-            p = (files.get(cl) or {}).get(n) or os.path.join(out, RS_CAT_DIRS[cl], f'{n}.wav')
-            got.append((cl, n, p))
-        got.sort(key=lambda x: ASM_ORDER.index(x[0]) if x[0] in ASM_ORDER else 99)
-        for ws, we in ((True, True), (True, False), (False, True), (False, False)):
-            seq = loop_seq(got, ws, we)
-            if len(seq) == n_clips:
-                text = ' '.join(c["text"] for c in tbl["phrases"][row]["cells"] if c.get("num", True) and c.get("cat"))
-                return row, (seq, asm_total(got), text)
-        want = len(loop_seq(got, True, True))
-        names = ', '.join(f'{cl} {n}' for cl, n, _p in got)
-        return None, (f"Сборка не подготовлена программой, а на дорожке «Сборка» клипов: {n_clips}. Для строки {row + 1} таблицы ({names}) "
-                      f"их должно быть {want - 2}–{want}: [start] · {names} · сто (дубль) · [end]. Подрежьте клипы так, чтобы каждый кусок был отдельным, "
-                      "или нажмите «Собрать следующую в Audacity» — программа сама положит сборку.")
-
-    def rsum_loop_state(self):
-        st = self._asm_dir() and self._loop_load() or {"done": []}
-        tbl = self._rsum().get("tdata")
-        return {"row": st.get("row"), "total": st.get("total"), "text": st.get("text"), "pending": bool(st.get("seq")) and st.get("row") is not None
-                and st.get("row") not in st.get("done", []), "done": len(st.get("done", [])), "rows": len(tbl["phrases"]) if tbl else 0}
-
-    def rsum_loop_prepare(self):
-        """Кладёт на дорожку «Сборка» следующую сборку: start, миллион, сотни, тысячи, сотни (дубль), тенге, end — с паузами, каждый кусок
-        отдельным клипом; прежнее содержимое дорожки убирается."""
-        st = self._rsum()
-        d = self._asm_dir()
-        if not d or not st.get("tdata"):
-            return {"error": "Нужны куски разбора и таблица."}
-        state = self._loop_load()
-        r, pieces = self._loop_pick(set(state.get("done", [])))
-        if r is None:
-            return {"finished": True, "done": len(state.get("done", [])), "waiting": pieces,
-                    "message": "Все собранные суммы уже обработаны." + (f" Ждут кусков: {pieces}." if pieces else '')}
-        if not self._ensure_audacity_ready():
-            return {"error": "Audacity не отвечает. Откройте проект («В Audacity»)."}
-        start = st.get("ctx_start") if st.get("ctx_start") and os.path.exists(st["ctx_start"]) else None
-        end = st.get("ctx_end") if st.get("ctx_end") and os.path.exists(st["ctx_end"]) else None
-        seq = loop_seq(pieces, bool(start), bool(end))
-        seg, spots = loop_render(seq, start, end)
-        import tempfile
-        tmp = os.path.join(tempfile.mkdtemp(prefix='gvox_rsum_loop_'), 'сборка.wav')
-        seg.export(tmp, format='wav')
+    def _loop_lay(self, audio, spots, ti, name):
+        """Звук одним файлом → на дорожку ti: импорт, паузы вырезаются с сохранением места (каждый кусок — свой клип), перенос на ti."""
         a = self.audacity
-        ti, clips, end_t = self._loop_clips()
-        if ti is None:
-            return {"error": end_t}
-        if clips:                                                   # прежняя сборка — убрать
-            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
-            a.send_command(f'SelectTime: Start=0 End={end_t + 1:.3f} RelativeTo=ProjectStart')
-            a.send_command('Delete:')
+        tmp = os.path.join(tempfile.mkdtemp(prefix='gvox_rsum_loop_'), 'сборка.wav')
+        audio.export(tmp, format='wav')
         idx = self._aud_import(tmp)
         a.send_command(f'SetTrack: Track={idx} Name="tmp"')
         for (_r0, _s0, e0), (_r1, s1, _e1) in zip(spots, spots[1:]):
@@ -220,41 +191,80 @@ class RsumAsmMixin:
         a.send_command(f'SelectTime: Start={spots[0][1]:.3f} End={spots[0][1]:.3f} RelativeTo=ProjectStart')
         a.send_command('Paste:')
         a.send_command('SelectNone:')
+        return ti
+
+    def _loop_desk(self):
+        """start / end на «Сборку» — если дорожка пуста (в начале проекта или когда пользователь спустил всё на «Обмен»)."""
+        st = self._rsum()
+        start = st.get("ctx_start") if st.get("ctx_start") and os.path.exists(st["ctx_start"]) else None
+        end = st.get("ctx_end") if st.get("ctx_end") and os.path.exists(st["ctx_end"]) else None
+        if not (start or end):
+            return False
+        ti, clips, _e = self._loop_clips(TRACK_DESK)
+        if ti is None or clips:
+            return False
+        r = desk_render(start, end)
+        if r is None:
+            return False
+        self._loop_lay(r[0], r[1], ti, TRACK_DESK)
+        return True
+
+    def rsum_loop_prepare(self):
+        """Кладёт на «Обмен» следующую сборку (прежнее содержимое дорожки убирается), на «Сборку» — start / end, если она пуста."""
+        st = self._rsum()
+        d = self._asm_dir()
+        if not d or not st.get("tdata"):
+            return {"error": "Нужны куски разбора и таблица."}
+        state = self._loop_load()
+        r, pieces = self._loop_pick(set(state.get("done", [])))
+        if r is None:
+            return {"finished": True, "done": len(state.get("done", [])), "waiting": pieces,
+                    "message": "Все собранные суммы уже обработаны." + (f" Ждут кусков: {pieces}." if pieces else '')}
+        if not self._ensure_audacity_ready():
+            return {"error": "Audacity не отвечает. Откройте проект («В Audacity»)."}
+        seq = loop_seq(pieces)
+        audio, spots = loop_render(seq)
+        ti, clips, end_t = self._loop_clips(TRACK_XCHG)
+        if ti is None:
+            return {"error": end_t}
+        if clips:                                                   # прежняя сборка — убрать
+            a = self.audacity
+            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+            a.send_command(f'SelectTime: Start=0 End={end_t + 1:.3f} RelativeTo=ProjectStart')
+            a.send_command('Delete:')
+        self._loop_lay(audio, spots, ti, TRACK_XCHG)
+        self._loop_desk()
         total = asm_total(pieces)
         text = ' '.join(c["text"] for c in st["tdata"]["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
-        state.update({"row": r, "total": total, "text": text, "seq": seq, "start": bool(start), "end": bool(end)})
+        state.update({"row": r, "total": total, "text": text, "seq": seq})
         self._loop_save(state)
         return {"ok": True, "row": r, "total": total, "text": text, "pieces": len([x for x in seq if x["role"] == 'piece']),
-                "order": [x["role"] if x["role"] in ('start', 'end') else f'{x["cat"]} {x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}
+                "order": [f'{x["cat"]} {x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}
 
     def rsum_loop_export(self):
-        """Читает дорожку «Сборка»: клипы по времени → start пропускает, куски (млн, сотни, тысячи, тенге) сохраняет в папки классов
-        (прежний файл — в «_до_правок»), дубль сотен и end пропускает; потом готовит следующую сборку."""
+        """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в папки классов (прежний файл — в «_до_правок»);
+        start, дубль сотен и end пропускает; потом кладёт следующую сборку."""
         st = self._rsum()
         state = self._loop_load()
         seq = state.get("seq")
-        manual = False
+        if not seq or state.get("row") is None or state["row"] in state.get("done", []):
+            return {"error": "Сборка не подготовлена: нажмите «В Audacity» — первая сборка ляжет на дорожку «Обмен»."}
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает."}
-        ti, clips, _e = self._loop_clips()
+        ti, clips, _e = self._loop_clips(TRACK_XCHG)
         if ti is None:
             return {"error": _e}
-        if not seq or state.get("row") is None or state["row"] in state.get("done", []):
-            row, res = self._loop_manual(state, len(clips))          # собрано руками, без «Собрать следующую»
-            if row is None:
-                return {"error": res}
-            seq, state["total"], state["text"] = res
-            state["row"] = row
-            manual = True
-        if len(clips) != len(seq):
-            return {"error": f"На дорожке «Сборка» клипов: {len(clips)}, а в сборке их должно быть {len(seq)} "
-                             f"({', '.join(x['role'] if x['role'] in ('start', 'end') else x['cat'] + (' (дубль)' if x['role'] == 'dup' else '') for x in seq)}). "
-                             "Не удаляйте и не склеивайте клипы: лишнее подрежьте, порядок — по времени."}
-        import tempfile
+        has = lambda k: bool(st.get(k) and os.path.exists(st[k]))
+        layout = next((lay for lay in loop_layouts(seq, has("ctx_start"), has("ctx_end")) if len(lay) == len(clips)), None)
+        if layout is None:
+            names = ', '.join(f'{x["cat"]} {x["n"]}' for x in seq if x["role"] == 'piece')
+            return {"error": f"На дорожке «Обмен» клипов: {len(clips)}, а нужно {len([x for x in seq if x['role'] == 'piece'])}"
+                             f"{' (+ дубль сотен)' if any(x['role'] == 'dup' for x in seq) else ''}: {names}. "
+                             "Не склеивайте и не удаляйте клипы: порядок — по времени, сверху вниз по порядку сборки."}
         a = self.audacity
         tmpd = tempfile.mkdtemp(prefix='gvox_rsum_exp_')
         saved, out_dir = [], st.get("out")
-        for (c0, c1), it in zip(clips, seq):
+        for (c0, c1), it in zip(clips, layout):
             if it["role"] != 'piece':
                 continue
             tmp = os.path.join(tmpd, f'{it["cat"]}_{it["n"]}.wav')
@@ -284,4 +294,4 @@ class RsumAsmMixin:
         state.setdefault("done", []).append(state["row"])
         self._loop_save(state)
         nxt = self.rsum_loop_prepare()
-        return {"ok": True, "saved": saved, "row": state["row"], "total": state.get("total"), "text": state.get("text"), "manual": manual, "next": nxt}
+        return {"ok": True, "saved": saved, "row": state["row"], "total": state.get("total"), "text": state.get("text"), "next": nxt}
