@@ -150,3 +150,5 @@ button:active{ transform: scale(0.98); }
 .listen-cell-empty{ border-radius: 6px; background: repeating-linear-gradient(45deg, transparent 0 5px, rgba(255,255,255,.025) 5px 10px); }
 /* турецкие имена: один язык — «Универсалы» и «Обзор RU / KZ» не нужны */
 .stage-listen.is-tr [onclick="listenUni()"], .stage-listen.is-tr [onclick="listenOvOpen()"]{ display: none; }
+.stage-listen.is-tr .listen-decide__btn--swap, .stage-listen.is-tr .listen-decide__btn--fix{ display: none; }
+.stage-listen.is-tr .listen-decide{ grid-template-columns: 1fr 1.25fr; max-width: 560px; }

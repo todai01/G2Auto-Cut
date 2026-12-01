@@ -1227,7 +1227,7 @@ function listenEvent(p) {
 function listenKey(e) {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
     if (e.code === 'KeyG') { e.preventDefault(); listenAutoRun(); return; }
-    if (e.code === 'Backspace') { e.preventDefault(); listenFlag(); return; }  // пометить — автопрогон не останавливается
+    if (e.code === 'Backspace') { e.preventDefault(); if (!LS.tr) listenFlag(); return; }  // пометить — автопрогон не останавливается
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') listenAutoPause();     // любая другая клавиша — пауза
     if (e.code === 'KeyR') { e.preventDefault(); listenSynthQuick(); return; }
     if (e.code === 'Space' || e.code === 'Numpad0') { e.preventDefault(); listenPlayChain(); return; }       // NumPad 0 — как Space
@@ -1239,7 +1239,7 @@ function listenKey(e) {
     if (e.code === 'Numpad4') { e.preventDefault(); listenEdgeStep(-1, e.shiftKey); return; }
     if (e.code === 'Numpad6') { e.preventDefault(); listenEdgeStep(1, e.shiftKey); return; }
     if (e.code === 'KeyP') { e.preventDefault(); listenPlayOnly(); return; }
-    if (e.code === 'KeyM') { e.preventDefault(); listenSwap(); return; }
+    if (e.code === 'KeyM') { e.preventDefault(); if (!LS.tr) listenSwap(); return; }
     if (e.code === 'KeyL') { e.preventDefault(); if (LS.tr) return; listenLang(({ ru: 'kz', kz: LS.split && LS.mode !== 'phrase' ? 'uni' : 'ru', uni: 'ru' })[LS.lang]); return; }
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); listenStep(1); return; }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); listenStep(-1); return; }
