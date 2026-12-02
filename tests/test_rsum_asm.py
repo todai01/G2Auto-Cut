@@ -362,3 +362,20 @@ def test_auto_trim_matches_loudness_of_reference(setup):
     target = TtsFlowMixin._loudness(AudioSegment.from_file(fin71))
     cur = TtsFlowMixin._loudness(d)
     assert abs(cur - target) <= 1.5, (cur, target)
+
+
+def test_skipped_rows_visible_put_row_and_undo_relays(setup):
+    """Строка без кусков пропускается — теперь это видно (waiting); сборку можно выбрать по номеру; отмена кладёт отменённую сборку обратно на «Обмен»."""
+    a, st, fake = setup
+    out = st["out"]
+    os.remove(os.path.join(out, '1 - 99 тыс', '1.wav'))                         # у сборки № 1 нет куска «1 тыс»
+    r0 = a.rsum_to_audacity()
+    assert r0["first"]["row"] == 1                                              # программа сама пропустила № 1 и положила № 2
+    s = a.rsum_loop_state()
+    assert [w["row"] for w in s["waiting"]] == [0] and s["waiting"][0]["missing"] == ['1 тыс']
+    assert 'не хватает кусков: 1 тыс' in a.rsum_loop_put(0)["error"]
+    assert 'нет сборки № 9' in a.rsum_loop_put(8)["error"]
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['2', '200', '2', '200.1', '2.1'])
+    assert a.rsum_loop_export()["ok"]
+    u = a.rsum_loop_undo()
+    assert u["ok"] and u["relaid"] and fake.names('Обмен') == ['2', '200', '2', '200', '2']             # отмена вернула сборку на «Обмен»

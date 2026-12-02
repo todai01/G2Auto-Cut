@@ -5521,6 +5521,9 @@ let isProcessing = false;
                 + (r.end ? '<span class="rsum-chip rsum-chip--ctx"><b>end</b></span>' : '');
             $('rsumLaneX').innerHTML = c ? rsumChips(c.chips) : '<span class="rsum-aud__empty">пусто</span>';
             $('rsumAud').classList.toggle('has-raw', !!r.raw);
+            let w = r.waiting || [];
+            $('rsumWait').innerHTML = (w.length ? `<span class="rsum-wait__bad" title="Программа пропускает эти сборки: у них нет нарезанных кусков. Следующая на «Обмене» — первая из тех, где всё есть.">⚠ пропущены, нет кусков: ${w.map(x => `№ ${x.row + 1} — ${escapeHtml(x.missing.join(', ') || '?')}`).join(' · ')}</span> ` : '')
+                + `<a href="#" onclick="rsumPickRow(); return false;" title="Положить на «Обмен» сборку с любым номером">выбрать сборку №…</a>`;
             let sty = r.style;
             $('rsumStyle').innerHTML = sty
                 ? `<span title="Куски проекта подрезаются по тому, как вы правили проект «${escapeHtml(sty.source)}»: до голоса ${sty.left} мс, после ${sty.right} мс (по ${sty.n} кускам)">✂ стиль правок: <b>${escapeHtml(sty.source)}</b></span> <a href="#" onclick="rsumStyleOff(); return false;">выкл</a> · <a href="#" onclick="rsumStylePick(); return false;">другой…</a>`
@@ -5598,6 +5601,15 @@ let isProcessing = false;
             await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             showToast(`На «Обмене»: ${rsumNum(r.total)}. Поправьте в Audacity, спустите обратно и нажмите «Сохранить сборку»`, 7000);
+        }
+        async function rsumPickRow() {
+            let row = await rsumAskRow('Номер сборки (строки таблицы), которую положить на «Обмен». Прежнее содержимое «Обмена» заменится.');
+            if (row == null) return;
+            rsumAnim = true; rsumAudSay('Кладу сборку на «Обмен»…', true);
+            let r; try { r = await pywebview.api.rsum_loop_put(row); } catch (e) { r = { error: String(e && e.message || e) }; }
+            rsumAnim = false; await rsumAsmRefresh();
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            showToast(`На «Обмене»: сборка № ${r.row + 1} — ${rsumNum(r.total)}`, 6000);
         }
         async function rsumStylePick() {
             let r = await pywebview.api.rsum_style_learn();
@@ -5701,7 +5713,8 @@ let isProcessing = false;
             let r = await pywebview.api.rsum_loop_undo();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             await rsumAsmRefresh(); rsumCtorInit();
-            showToast(`Отменено: возвращено файлов ${r.restored}` + (r.row != null ? ` · сборка № ${r.row + 1} снова не сделана` : ''), 6000);
+            showToast(`Отменено: возвращено файлов ${r.restored}` + (r.row != null ? ` · сборка № ${r.row + 1} снова не сделана${r.relaid ? ' и лежит на «Обмене»' : ''}` : ''), 7000);
+            if (r.warn) showBeautifulAlert('⚠️ ' + escapeHtml(r.warn));
         }
         async function rsumStop() {
             await pywebview.api.rsum_stop();

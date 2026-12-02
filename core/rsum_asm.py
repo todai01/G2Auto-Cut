@@ -288,7 +288,7 @@ class RsumAsmMixin:
         is_fin = lambda p_: bool(fin and p_ and os.path.normpath(p_).startswith(fin + os.sep))
         chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": is_fin(x.get("path")),
                               "auto": not is_fin(x.get("path")) and bool(self._asm_ref(x["cat"], x["n"]))} for x in seq]
-        ready, nxt = 0, None
+        ready, nxt, waiting = 0, None, []
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
             if r in done:
                 continue
@@ -297,6 +297,8 @@ class RsumAsmMixin:
                 ready += 1
                 if nxt is None and r != state.get("row"):
                     nxt = {"row": r, "total": asm_total(pieces), "chips": chips(loop_seq(pieces))}
+            elif len(waiting) < 12:                                   # строки, которые программа пропускает: не хватает кусков
+                waiting.append({"row": r, "missing": self._miss_names(miss)})
         cur = None
         if state.get("seq") and state.get("custom"):
             cur = {"row": None, "custom": True, "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
@@ -304,7 +306,7 @@ class RsumAsmMixin:
             cur = {"row": state["row"], "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
         from core.rsum_style import style_load
         sty = style_load()
-        return {"style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
+        return {"waiting": waiting, "style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
                           "left": sty["profile"].get("all", {}).get("left"), "right": sty["profile"].get("all", {}).get("right")} if sty else None,
                 "project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
                 "rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
@@ -366,7 +368,20 @@ class RsumAsmMixin:
         self._loop_lay(items, ti, TRACK_DESK, DESK_GAP)
         return True
 
-    def rsum_loop_prepare(self, create=False, desk=False):
+    def _miss_names(self, miss):
+        """['million 85', 'thousand 35'] → ['85 млн', '35 тыс'] — чего не хватает у сборки."""
+        lab = {'million': 'млн', 'hundred_thousand': 'сот. тыс', 'hundred': 'сотни', 'thousand': 'тыс', 'tenge': 'тенге'}
+        out = []
+        for m in miss:
+            cl, _sp, n = str(m).partition(' ')
+            out.append(f'{n} {lab.get(cl, cl)}')
+        return out
+
+    def rsum_loop_put(self, row):
+        """Положить на «Обмен» сборку № row (с 0) — выбрать самому, если программа дала не ту / пропустила строку."""
+        return self.rsum_loop_prepare(desk=True, row=int(row))
+
+    def rsum_loop_prepare(self, create=False, desk=False, row=None):
         """Кладёт на «Обмен» следующую сборку (прежнее содержимое дорожки убирается). create — дорожки «Обмен» ещё нет (новый проект),
         desk — вернуть start / end на «Сборку», если она пуста (после сохранения сборки)."""
         st = self._asm_st()
@@ -374,7 +389,17 @@ class RsumAsmMixin:
         if not d or not st.get("tdata"):
             return {"error": "Нужны куски разбора и таблица."}
         state = self._loop_load()
-        r, pieces = self._loop_pick(set(state.get("done", [])))
+        if row is not None:
+            tbl = st["tdata"]
+            if not (0 <= row < len(tbl["phrases"])):
+                return {"error": f"В таблице нет сборки № {row + 1} (всего {len(tbl['phrases'])})."}
+            pieces, miss = asm_row_pieces(tbl["phrases"][row], self._asm_files())
+            if miss or not pieces:
+                return {"error": f"У сборки № {row + 1} не хватает кусков: {', '.join(self._miss_names(miss)) or 'нет ни одного'}. "
+                                 "Такой кусок не нарезан разбором — его придётся взять из исходной записи («Сырая запись») вручную."}
+            r = row
+        else:
+            r, pieces = self._loop_pick(set(state.get("done", [])))
         if r is None:
             return {"finished": True, "done": len(state.get("done", [])), "waiting": pieces,
                     "message": "Все собранные суммы уже обработаны." + (f" Ждут кусков: {pieces}." if pieces else '')}
@@ -455,7 +480,16 @@ class RsumAsmMixin:
             state["done"].remove(u["row"])
         state.pop("undo", None)
         self._loop_save(state)
-        return {"ok": True, "restored": restored, "row": u.get("row")}
+        out = {"ok": True, "restored": restored, "row": u.get("row")}
+        if u.get("row") is not None:                                  # отменённая сборка снова на «Обмене» (иначе на дорожке оставалась следующая)
+            try:
+                r = self.rsum_loop_prepare(row=u["row"])
+                out["relaid"] = bool(r.get("ok"))
+                if r.get("error"):
+                    out["warn"] = r["error"]
+            except Exception as e:
+                out["warn"] = str(e)
+        return out
 
     def _loop_log(self, text):
         """Журнал «Сохранить сборку» (`<куски>/Сборки/журнал.txt`): что прочитано из Audacity и чем кончилось — для разбора, если «ничего не происходит»."""
