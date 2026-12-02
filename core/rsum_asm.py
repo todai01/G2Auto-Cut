@@ -128,6 +128,14 @@ class RsumAsmMixin:
         fin = os.path.normpath(rs_final_dir(st["out"])) + os.sep if st.get("out") else None
         tmpd = tempfile.mkdtemp(prefix='gvox_rsum_draft_')
         refs = {}
+        start_loud = None
+        if st.get("ctx_start") and os.path.exists(st["ctx_start"]):
+            try:
+                from pydub import AudioSegment
+                from core.tts_flow import TtsFlowMixin
+                start_loud = TtsFlowMixin._loudness(AudioSegment.from_file(st["ctx_start"]))
+            except Exception:
+                start_loud = None
         items = []
         for k, x in enumerate(seq):
             src = x["path"]
@@ -135,14 +143,28 @@ class RsumAsmMixin:
                 try:
                     d = None
                     ref = self._asm_ref(x["cat"], x["n"])                            # правило десятков: 52…59 по 51, 62…69 по 61 …
+                    target = None
                     if ref:
                         key = (x["cat"], ref[0])
                         if key not in refs:
-                            refs[key] = pair_pads(ref[1], ref[2])
-                        if refs[key]:
-                            d = trim_with(src, refs[key][0], refs[key][1], os.path.join(tmpd, f'{k}.wav'))
+                            pads = pair_pads(ref[1], ref[2])
+                            loud = None
+                            try:
+                                from pydub import AudioSegment
+                                from core.tts_flow import TtsFlowMixin
+                                loud = TtsFlowMixin._loudness(AudioSegment.from_file(ref[2]))      # громкость поправленного образца
+                            except Exception:
+                                pass
+                            refs[key] = (pads, loud)
+                        pads, target = refs[key]
+                        if pads:
+                            d = trim_with(src, pads[0], pads[1], os.path.join(tmpd, f'{k}.wav'))
                     if not d and sty:                                                # нет образца — общий стиль (если взят из другого проекта)
                         d = style_trim(src, x["cat"], sty["profile"], os.path.join(tmpd, f'{k}.wav'))
+                        target = start_loud
+                    if d and target is not None:                                     # громкость — как у образца (или у start): куски сочетаются
+                        from core.raw_sums import rs_normalize_file
+                        rs_normalize_file(d, target)
                     src = d or src
                 except Exception:
                     pass

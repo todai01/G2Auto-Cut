@@ -342,3 +342,23 @@ def test_decade_rule_reference_is_x1(setup, tmp_path):
     assert items[0][1] == fin51                                                                # поправленное — как есть
     assert items[1][1] != seq[1]["path"] and abs(d52 - (600 + 70 + 90)) <= 120                  # 52: подрезан по образцу 51 (было 1800 мс)
     assert items[2][1] == seq[2]["path"] and items[3][1] == seq[3]["path"]                      # 62 (образца 61 нет) и 50 (x0) — сырые
+
+
+def test_auto_trim_matches_loudness_of_reference(setup):
+    """Подрезанный по образцу кусок приводится к громкости поправленного образца (x1), чтобы в сборке они звучали ровно."""
+    from pydub import AudioSegment
+    from core.tts_flow import TtsFlowMixin
+    a, st, fake = setup
+    out = st["out"]
+    mil = os.path.join(out, '1 - 100 млн')
+    _voice(os.path.join(mil, '71.wav'), 500, 600, 700, 200)
+    _voice(os.path.join(mil, '72.wav'), 500, 600, 700, 200)
+    raw71 = AudioSegment.from_file(os.path.join(mil, '71.wav'))
+    fin71 = os.path.join(out, 'Финал', '1 - 100 млн', '71.wav')
+    os.makedirs(os.path.dirname(fin71), exist_ok=True)
+    (raw71[430:1190] + 6).export(fin71, format='wav')                                           # вы подрезали и подняли громкость на +6 дБ
+    seq = [{"role": 'piece', "cat": 'million', "n": 72, "path": os.path.join(mil, '72.wav')}]
+    d = AudioSegment.from_file(a._asm_items(seq)[0][1])
+    target = TtsFlowMixin._loudness(AudioSegment.from_file(fin71))
+    cur = TtsFlowMixin._loudness(d)
+    assert abs(cur - target) <= 1.5, (cur, target)
