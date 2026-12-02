@@ -88,11 +88,27 @@ def loop_names_nums(names):
 class RsumAsmMixin:
     """Срезка сумм по одной сборке: сборка на «Обмен» → правка в Audacity → сохранение → следующая."""
 
+    def _asm_st(self):
+        """Проект, с которым идёт работа в Audacity: запись, таблица, куски, start / end — как были выбраны при «В Audacity».
+        Окно разбора можно переключить на другую запись (другой голос) — «Сохранить сборку» всё равно пишет в «Финал» ПРЕЖНЕГО проекта."""
+        pin = getattr(self, '_asm_pin', None)
+        return pin if pin else self._rsum()
+
+    def _asm_pin_set(self):
+        st = self._rsum()
+        self._asm_pin = {k: st.get(k) for k in ("out", "tdata", "audio", "ctx_start", "ctx_end")}
+        self._asm_pin["run"] = False
+
+    def _asm_cat_files(self):
+        from core.raw_sums import rs_find_sum_dirs, rs_sum_files
+        out = self._asm_st().get("out")
+        return rs_sum_files(rs_find_sum_dirs(out)) if out and os.path.isdir(out) else {}
+
     def _asm_files(self):
         """Куски для сборок: поправленный (из «Финала») — вместо сырого, остальные — сырые из разбора. {класс: {число: путь}}."""
         from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_final_migrate, rs_sum_files
-        files = {c: dict(d) for c, d in self._rsum_cat_files().items()}
-        out = self._rsum().get("out")
+        files = {c: dict(d) for c, d in self._asm_cat_files().items()}
+        out = self._asm_st().get("out")
         if out and os.path.isdir(out):
             rs_final_migrate(out)
             fin = rs_final_dir(out)
@@ -101,7 +117,7 @@ class RsumAsmMixin:
         return files
 
     def _asm_dir(self):
-        st = self._rsum()
+        st = self._asm_st()
         if not st.get("out") or not os.path.isdir(st["out"]):
             return None
         d = os.path.join(st["out"], ASM_DIR)
@@ -150,7 +166,7 @@ class RsumAsmMixin:
 
     def _loop_pick(self, done):
         """Следующая строка таблицы, у которой нарезаны все куски и сборка ещё не сделана: (номер, куски) или (None, сколько ждёт кусков)."""
-        st = self._rsum()
+        st = self._asm_st()
         files = self._asm_files()
         tbl = st.get("tdata")
         waiting = 0
@@ -166,7 +182,7 @@ class RsumAsmMixin:
     def rsum_loop_state(self):
         """Для панели «Сборки»: сколько строк таблицы, сколько сохранено, сколько ещё можно собрать (куски готовы), что сейчас на «Обмене»
         и что будет следующим."""
-        st = self._rsum()
+        st = self._asm_st()
         tbl = st.get("tdata")
         rows = len(tbl["phrases"]) if tbl else 0
         state = self._loop_load() if self._asm_dir() else {"done": []}
@@ -191,7 +207,8 @@ class RsumAsmMixin:
             cur = {"row": None, "custom": True, "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
         elif state.get("seq") and state.get("row") is not None and state["row"] not in done:
             cur = {"row": state["row"], "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
-        return {"rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
+        return {"project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
+                "rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
                 "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio"))}
 
     def _loop_lay(self, items, ti, name, gap):
@@ -235,7 +252,7 @@ class RsumAsmMixin:
 
     def _loop_desk(self, create=False):
         """start / end на «Сборку»: если дорожка пуста (начало проекта или пользователь спустил всё на «Обмен»); create — дорожки ещё нет, создать."""
-        st = self._rsum()
+        st = self._asm_st()
         items = [(r, st[k], r) for r, k in (('start', 'ctx_start'), ('end', 'ctx_end')) if st.get(k) and os.path.exists(st[k])]
         ti, empty = self._loop_empty(TRACK_DESK)
         if ti is None and not create:
@@ -253,7 +270,7 @@ class RsumAsmMixin:
     def rsum_loop_prepare(self, create=False, desk=False):
         """Кладёт на «Обмен» следующую сборку (прежнее содержимое дорожки убирается). create — дорожки «Обмен» ещё нет (новый проект),
         desk — вернуть start / end на «Сборку», если она пуста (после сохранения сборки)."""
-        st = self._rsum()
+        st = self._asm_st()
         d = self._asm_dir()
         if not d or not st.get("tdata"):
             return {"error": "Нужны куски разбора и таблица."}
@@ -290,7 +307,7 @@ class RsumAsmMixin:
 
     def _loop_row_seq(self, r):
         """Сборка строки r таблицы: (seq, сумма, текст) или None, если не все куски нарезаны."""
-        st = self._rsum()
+        st = self._asm_st()
         tbl = st.get("tdata")
         if not tbl or not (0 <= r < len(tbl["phrases"])):
             return None
@@ -302,7 +319,7 @@ class RsumAsmMixin:
 
     def _loop_find_rows(self, nums):
         """Строки таблицы, чья сборка совпадает с числами клипов (с дублем сотен или без); сначала не сделанные."""
-        st = self._rsum()
+        st = self._asm_st()
         tbl = st.get("tdata")
         done = set(self._loop_load().get("done", []))
         hits = []
@@ -318,7 +335,7 @@ class RsumAsmMixin:
 
     def rsum_loop_undo(self):
         """Отменить последнее «Сохранить сборку»: файлы кусков — как были до него, строка снова не сделана, защита снята с тех, кого она добавила."""
-        st = self._rsum()
+        st = self._asm_st()
         out = st.get("out")
         state = self._loop_load()
         u = state.get("undo")
@@ -368,7 +385,7 @@ class RsumAsmMixin:
         """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в «Финал/<класс>/<число>.wav» (сырые не трогаются);
         start, дубль сотен и end пропускает; потом кладёт следующую сборку. КАКАЯ это сборка — по названиям клипов («10», «100», «1»…):
         пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — спрашиваем (confirm / row — номер строки с 0)."""
-        st = self._rsum()
+        st = self._asm_st()
         state = self._loop_load()
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает."}
@@ -480,7 +497,7 @@ class RsumCtorMixin:
     def _ctor_files(self):
         """Только поправленные куски — из «Финала» (то, что сохранено через «Сохранить сборку»): {класс: {число: путь}}."""
         from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_final_migrate, rs_sum_files
-        out = self._rsum().get("out")
+        out = self._asm_st().get("out")
         if not out or not os.path.isdir(out):
             return {}
         rs_final_migrate(out)
@@ -521,7 +538,7 @@ class RsumCtorMixin:
         got, miss = self._ctor_parts(parts)
         if miss:
             return {"error": "Нет кусков: " + ', '.join(miss)}
-        st = self._rsum()
+        st = self._asm_st()
         paths = [st.get("ctx_start")] + [x[2] for x in got if x] + [st.get("ctx_end")]
         paths = [p for p in paths if p and os.path.exists(p)]
         if not any(x for x in got):

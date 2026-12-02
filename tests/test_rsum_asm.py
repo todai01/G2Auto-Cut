@@ -256,3 +256,18 @@ def test_save_without_names_asks_and_undo(setup):
     from core.raw_sums import rs_saved_set
     assert '1 - 100 млн/2.wav' not in rs_saved_set(out) and 1 not in a._loop_load()["done"]
     assert a.rsum_loop_undo().get("error")
+
+
+def test_window_switched_to_other_recording_saves_to_old_project(setup, tmp_path):
+    """Окно разбора переключили на другую запись (другой голос) — «Сохранить сборку» всё равно пишет в «Финал» прежнего проекта."""
+    a, st, fake = setup
+    out = st["out"]
+    a.rsum_to_audacity()
+    other = tmp_path / 'другая_куски'
+    other.mkdir()
+    st["out"], st["tdata"], st["audio"], st["ctx_start"], st["ctx_end"] = str(other), None, str(tmp_path / 'x.wav'), None, None   # окно ушло на проект 2
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['1', '100', '1', '100.1', '1.1'])
+    ex = a.rsum_loop_export()
+    assert ex["ok"] and os.path.exists(os.path.join(out, 'Финал', '1 - 100 млн', '1.wav'))
+    assert not os.path.exists(os.path.join(str(other), 'Финал')) and not os.path.exists(os.path.join(str(other), 'Сборки'))
+    assert a.rsum_loop_state()["project"] == 'сырая.wav'

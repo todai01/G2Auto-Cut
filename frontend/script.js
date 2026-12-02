@@ -5521,7 +5521,7 @@ let isProcessing = false;
                 + (r.end ? '<span class="rsum-chip rsum-chip--ctx"><b>end</b></span>' : '');
             $('rsumLaneX').innerHTML = c ? rsumChips(c.chips) : '<span class="rsum-aud__empty">пусто</span>';
             $('rsumAud').classList.toggle('has-raw', !!r.raw);
-            $('rsumAudStatus').innerHTML = r.next ? `дальше: <b>${rsumNum(r.next.total)}</b>` : '';
+            $('rsumAudStatus').innerHTML = (r.project ? `<span class="tts-dim">${escapeHtml(r.project)}</span> · ` : '') + (r.next ? `дальше: <b>${rsumNum(r.next.total)}</b>` : '');
         }
         function rsumAudSay(text, busy) {
             let el = document.getElementById('rsumAudStatus');
