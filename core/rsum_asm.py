@@ -12,6 +12,8 @@ import shutil
 import tempfile
 import time
 
+import webview
+
 ASM_DIR = 'Сборки'
 ASM_ORDER = ('million', 'hundred_thousand', 'hundred', 'thousand', 'tenge')      # порядок кусков в сборке (логика 1: миллионы, сотни, тысячи, тенге)
 CAT_MUL = {'million': 1_000_000, 'hundred_thousand': 1000, 'thousand': 1000, 'hundred': 1, 'tenge': 1}
@@ -116,6 +118,54 @@ class RsumAsmMixin:
                 files.setdefault(c, {}).update(d)
         return files
 
+    def _asm_items(self, seq):
+        """Куски на «Обмен»: поправленные («Финал») — как есть; остальные — черновиком по «стилю правок» (если взят из проекта 1), иначе сырые.
+        → [(роль, файл, метка)]; в seq пути остаются прежними (сохранение берёт класс и число, а не путь)."""
+        from core.rsum_style import style_load, style_trim
+        from core.raw_sums import rs_final_dir
+        st = self._asm_st()
+        sty = style_load()
+        fin = os.path.normpath(rs_final_dir(st["out"])) + os.sep if st.get("out") else None
+        tmpd = tempfile.mkdtemp(prefix='gvox_rsum_draft_') if sty else None
+        items = []
+        for k, x in enumerate(seq):
+            src = x["path"]
+            if sty and not (fin and os.path.normpath(src).startswith(fin)):
+                try:
+                    d = style_trim(src, x["cat"], sty["profile"], os.path.join(tmpd, f'{k}.wav'))
+                    src = d or src
+                except Exception:
+                    pass
+            items.append((x["role"], src, str(x["n"])))
+        return items
+
+    def rsum_style_learn(self):
+        """Взять стиль правок из проекта 1: выбрать его папку кусков («…_куски»), посчитать отступы от голоса по парам «сырой ↔ Финал»."""
+        from core.rsum_style import style_learn, style_save
+        picked = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+        if not picked:
+            return {"error": "cancel"}
+        out = picked if isinstance(picked, str) else picked[0]
+        if not os.path.isdir(os.path.join(out, 'Финал')):
+            return {"error": "В этой папке нет «Финал» — выберите папку кусков проекта 1 («<запись>_куски»), где вы уже сохраняли сборки."}
+        prof = style_learn(out)
+        if not prof.get("all") or prof["all"]["n"] < 5:
+            return {"error": f"Пар «сырой ↔ Финал» нашлось мало ({prof.get('all', {}).get('n', 0)}). Нужно хотя бы 5 поправленных кусков."}
+        style_save(prof, os.path.basename(out))
+        return {"ok": True, "source": os.path.basename(out), "profile": prof}
+
+    def rsum_style_toggle(self, on):
+        from core.rsum_style import STYLE_FILE
+        try:
+            with open(STYLE_FILE, 'r', encoding='utf-8') as f:
+                d = json.load(f)
+            d["on"] = bool(on)
+            with open(STYLE_FILE, 'w', encoding='utf-8') as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+        except (OSError, ValueError):
+            return {"error": "Стиль ещё не взят."}
+        return {"ok": True}
+
     def _asm_dir(self):
         st = self._asm_st()
         if not st.get("out") or not os.path.isdir(st["out"]):
@@ -207,7 +257,11 @@ class RsumAsmMixin:
             cur = {"row": None, "custom": True, "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
         elif state.get("seq") and state.get("row") is not None and state["row"] not in done:
             cur = {"row": state["row"], "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
-        return {"project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
+        from core.rsum_style import style_load
+        sty = style_load()
+        return {"style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
+                          "left": sty["profile"].get("all", {}).get("left"), "right": sty["profile"].get("all", {}).get("right")} if sty else None,
+                "project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
                 "rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
                 "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio"))}
 
@@ -290,7 +344,7 @@ class RsumAsmMixin:
             a.send_command(f'SelectTracks: Track={ti} Mode=Set')
             a.send_command(f'SelectTime: Start=0 End={max(end_t, max((c1 for _c0, c1 in clips), default=0)) + 1:.3f} RelativeTo=ProjectStart')
             a.send_command('Delete:')
-        ti, _spots = self._loop_lay([(x["role"], x["path"], str(x["n"])) for x in seq], ti, TRACK_XCHG, LOOP_GAP)
+        ti, _spots = self._loop_lay(self._asm_items(seq), ti, TRACK_XCHG, LOOP_GAP)
         if desk:
             self._loop_desk()
         total = asm_total(pieces)
@@ -577,7 +631,7 @@ class RsumCtorMixin:
             a.send_command(f'SelectTracks: Track={ti} Mode=Set')
             a.send_command(f'SelectTime: Start=0 End={max(end_t, max((c1 for _c0, c1 in clips), default=0)) + 1:.3f} RelativeTo=ProjectStart')
             a.send_command('Delete:')
-        self._loop_lay([(x["role"], x["path"], str(x["n"])) for x in seq], ti, TRACK_XCHG, LOOP_GAP)
+        self._loop_lay(self._asm_items(seq), ti, TRACK_XCHG, LOOP_GAP)
         self._loop_desk()
         state = self._loop_load()
         total = ctor_total([(x[0], x[1]) if x else None for x in full])

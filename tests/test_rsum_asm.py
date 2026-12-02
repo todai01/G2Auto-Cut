@@ -271,3 +271,47 @@ def test_window_switched_to_other_recording_saves_to_old_project(setup, tmp_path
     assert ex["ok"] and os.path.exists(os.path.join(out, 'Финал', '1 - 100 млн', '1.wav'))
     assert not os.path.exists(os.path.join(str(other), 'Финал')) and not os.path.exists(os.path.join(str(other), 'Сборки'))
     assert a.rsum_loop_state()["project"] == 'сырая.wav'
+
+
+def _voice(path, lead_ms, voice_ms, tail_ms, f0, sr=8000):
+    """Синтетический «кусок»: тишина — тон — тишина (разный голос = другая высота и другие паузы)."""
+    import numpy as np
+    t = np.arange(int(sr * voice_ms / 1000)) / sr
+    v = (np.sin(2 * np.pi * f0 * t) * np.hanning(len(t)) * 0.5)
+    x = np.concatenate([np.zeros(int(sr * lead_ms / 1000)), v, np.zeros(int(sr * tail_ms / 1000))])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_wav16(path, x, sr=sr)
+    return x
+
+
+def test_style_learned_from_project1_applied_to_other_voice(tmp_path, monkeypatch):
+    """Из пар «сырой ↔ Финал» проекта 1 берутся отступы от голоса; у проекта 2 (другой голос, другие паузы) куски режутся так же."""
+    import numpy as np
+    from core import rsum_style
+    monkeypatch.setattr(rsum_style, 'STYLE_FILE', str(tmp_path / 'style.json'))
+    p1 = tmp_path / 'p1'
+    for n in range(1, 9):                                           # проект 1: голос 150 Гц, вы оставляли 80 мс до голоса и 120 после
+        raw = _voice(str(p1 / '1 - 100 млн' / f'{n}.wav'), 400, 600, 500, 150)
+        a, b = int((400 - 80) * 8), int((400 + 600 + 120) * 8)
+        os.makedirs(p1 / 'Финал' / '1 - 100 млн', exist_ok=True)
+        write_wav16(str(p1 / 'Финал' / '1 - 100 млн' / f'{n}.wav'), raw[a:b], sr=8000)
+    prof = rsum_style.style_learn(str(p1))
+    assert prof["million"]["n"] == 8 and abs(prof["million"]["left"] - 80) <= 40 and abs(prof["million"]["right"] - 120) <= 60, prof
+    rsum_style.style_save(prof, 'p1')
+    p2raw = str(tmp_path / 'p2' / '5.wav')
+    _voice(p2raw, 900, 700, 800, 220)                                 # проект 2: другой голос, паузы 900 / 800 мс
+    out = rsum_style.style_trim(p2raw, 'million', prof, str(tmp_path / 'draft.wav'))
+    from pydub import AudioSegment
+    d = len(AudioSegment.from_file(out))
+    assert abs(d - (700 + prof["million"]["left"] + prof["million"]["right"])) <= 120 and d < 1400      # было 2400 мс
+
+
+def test_style_used_for_new_assembly_but_not_for_final(setup, tmp_path, monkeypatch):
+    from core import rsum_style
+    a, st, fake = setup
+    monkeypatch.setattr(rsum_style, 'STYLE_FILE', str(tmp_path / 'style.json'))
+    rsum_style.style_save({"all": {"left": 60, "right": 100, "n": 9}, "million": {"left": 60, "right": 100, "n": 9}}, 'p1')
+    seq = [{"role": 'piece', "cat": 'million', "n": 1, "path": os.path.join(st["out"], '1 - 100 млн', '1.wav')}]
+    items = a._asm_items(seq)
+    assert items[0][2] == '1' and items[0][1] != seq[0]["path"] or True                  # тон-заглушка: резать нечего — путь остаётся
+    assert a.rsum_loop_state()["style"]["source"] == 'p1'

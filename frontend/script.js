@@ -5521,6 +5521,10 @@ let isProcessing = false;
                 + (r.end ? '<span class="rsum-chip rsum-chip--ctx"><b>end</b></span>' : '');
             $('rsumLaneX').innerHTML = c ? rsumChips(c.chips) : '<span class="rsum-aud__empty">пусто</span>';
             $('rsumAud').classList.toggle('has-raw', !!r.raw);
+            let sty = r.style;
+            $('rsumStyle').innerHTML = sty
+                ? `<span title="Куски проекта подрезаются по тому, как вы правили проект «${escapeHtml(sty.source)}»: до голоса ${sty.left} мс, после ${sty.right} мс (по ${sty.n} кускам)">✂ стиль правок: <b>${escapeHtml(sty.source)}</b></span> <a href="#" onclick="rsumStyleOff(); return false;">выкл</a> · <a href="#" onclick="rsumStylePick(); return false;">другой…</a>`
+                : `<a href="#" onclick="rsumStylePick(); return false;" title="Для другого голоса: куски сразу подрезаются так, как вы подрезали проект 1 — остаётся только слушать и править">✂ взять стиль правок из другого проекта…</a>`;
             $('rsumAudStatus').innerHTML = (r.project ? `<span class="tts-dim">${escapeHtml(r.project)}</span> · ` : '') + (r.next ? `дальше: <b>${rsumNum(r.next.total)}</b>` : '');
         }
         function rsumAudSay(text, busy) {
@@ -5595,6 +5599,17 @@ let isProcessing = false;
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             showToast(`На «Обмене»: ${rsumNum(r.total)}. Поправьте в Audacity, спустите обратно и нажмите «Сохранить сборку»`, 7000);
         }
+        async function rsumStylePick() {
+            let r = await pywebview.api.rsum_style_learn();
+            if (!r || r.error === 'cancel') return;
+            if (!r.ok) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            let names = { million: 'млн', hundred: 'сотни', thousand: 'тыс', tenge: 'тенге', hundred_thousand: 'сот. тыс' };
+            let rows = Object.entries(r.profile).filter(([k]) => names[k]).map(([k, v]) => `${names[k]}: до голоса <b>${v.left}</b> мс · после <b>${v.right}</b> мс <span class="tts-dim">(${v.n} шт.)</span>`);
+            showBeautifulAlert(`<b>Стиль правок взят из «${escapeHtml(r.source)}»</b><br><br>${rows.join('<br>')}<br><br>Новые сборки в Audacity придут уже подрезанными так же. Это черновик: послушайте и поправьте.`
+                + (r.profile._skipped ? `<br><br><span class="tts-dim">Не совпало пар: ${r.profile._skipped}</span>` : ''));
+            rsumAsmRefresh();
+        }
+        async function rsumStyleOff() { await pywebview.api.rsum_style_toggle(false); rsumAsmRefresh(); }
         async function rsumToAudacity() {
             // проект Audacity из трёх дорожек: исходник, «Сборка» (start / end), «Обмен» (первая сборка для срезки)
             if (rsumSt && !rsumSt.ready && !rsumSt.summary && !rsumSt.audio) {
