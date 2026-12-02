@@ -37,6 +37,48 @@ def locate(raw, fin):
     return k, float(c[k] / den)
 
 
+def pair_pads(raw_path, fin_path):
+    """Отступы одной пары «сырой ↔ Финал»: (слева, справа) в мс от голоса или None (не совпали / выброс)."""
+    from core.voice_trim import voice_span
+    rate = 8000
+    r, f = _mono(raw_path, rate), _mono(fin_path, rate)
+    hit = locate(r, f)
+    if not hit or hit[1] < MIN_CORR:
+        return None
+    v0, v1, _i = voice_span(r, rate)
+    left = v0 - hit[0] * 1000.0 / rate
+    right = (hit[0] + len(f)) * 1000.0 / rate - v1
+    if abs(left) > MAX_PAD_MS or abs(right) > MAX_PAD_MS:
+        return None
+    return left, right
+
+
+def trim_with(path, left, right, out_path):
+    """Куски → [голос − left, голос + right] (мс), не выходя за файл. → путь или None (резать нечего)."""
+    from pydub import AudioSegment
+    from core.voice_trim import voice_span
+    sg = AudioSegment.from_file(path)
+    rate = 8000
+    v0, v1, _i = voice_span(_mono(path, rate), rate)
+    a = int(max(0, v0 - left))
+    b = int(min(len(sg), v1 + right))
+    if b - a < 120 or (a == 0 and b >= len(sg)):
+        return None
+    sg[a:b].export(out_path, format='wav')
+    return out_path
+
+
+DECADE_CATS = ('million', 'thousand', 'tenge')
+
+
+def decade_ref(cat, n):
+    """Образец для числа n по правилу десятков: x0 и x1 режутся вручную, x2…x9 берут тайминг у x1 своего десятка (51 → 52…59, 61 → 62…69).
+    → число-образец или None (x0 / x1 / не тот класс)."""
+    if cat not in DECADE_CATS or n % 10 < 2:
+        return None
+    return n // 10 * 10 + 1
+
+
 def style_learn(out):
     """Пары «сырой кусок ↔ Финал» проекта: {класс: {"left": мс, "right": мс, "n": число пар}} — медианные отступы от голоса, плюс "all"."""
     from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_sum_files
@@ -51,18 +93,11 @@ def style_learn(out):
             if not rp:
                 continue
             try:
-                r, f = _mono(rp, rate), _mono(fp, rate)
-                hit = locate(r, f)
-                if not hit or hit[1] < MIN_CORR:
+                pp = pair_pads(rp, fp)                                  # сколько оставили до начала голоса и после конца
+                if not pp:
                     skipped += 1
                     continue
-                v0, v1, _i = voice_span(r, rate)
-                left = v0 - hit[0] * 1000.0 / rate                      # сколько оставили до начала голоса
-                right = (hit[0] + len(f)) * 1000.0 / rate - v1          # и после конца
-                if abs(left) > MAX_PAD_MS or abs(right) > MAX_PAD_MS:
-                    skipped += 1
-                    continue
-                per.setdefault(cat, []).append((left, right))
+                per.setdefault(cat, []).append(pp)
             except Exception:
                 skipped += 1
     prof = {c: {"left": int(round(float(np.median([x[0] for x in v])))), "right": int(round(float(np.median([x[1] for x in v])))), "n": len(v)}
@@ -91,17 +126,7 @@ def style_save(profile, source, on=True):
 
 def style_trim(path, cat, profile, out_path):
     """Сырой кусок → черновик по стилю: [голос − отступ слева, голос + отступ справа] (не выходя за файл). → путь черновика или None (не вышло / нечего резать)."""
-    from pydub import AudioSegment
-    from core.voice_trim import voice_span
     p = profile.get(cat) or profile.get("all")
     if not p:
         return None
-    sg = AudioSegment.from_file(path)
-    rate = 8000
-    v0, v1, _i = voice_span(_mono(path, rate), rate)
-    a = int(max(0, v0 - p["left"]))
-    b = int(min(len(sg), v1 + p["right"]))
-    if b - a < 120 or (a == 0 and b >= len(sg)):
-        return None
-    sg[a:b].export(out_path, format='wav')
-    return out_path
+    return trim_with(path, p["left"], p["right"], out_path)

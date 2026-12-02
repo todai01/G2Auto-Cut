@@ -315,3 +315,30 @@ def test_style_used_for_new_assembly_but_not_for_final(setup, tmp_path, monkeypa
     items = a._asm_items(seq)
     assert items[0][2] == '1' and items[0][1] != seq[0]["path"] or True                  # тон-заглушка: резать нечего — путь остаётся
     assert a.rsum_loop_state()["style"]["source"] == 'p1'
+
+
+def test_decade_rule_reference_is_x1(setup, tmp_path):
+    """Правило десятков: x0 и x1 — вручную, x2…x9 подрезаются по отступам от голоса у x1 своего десятка (51 → 52…59, 61 → 62…69)."""
+    from core.rsum_style import decade_ref
+    from pydub import AudioSegment
+    assert [decade_ref('million', n) for n in (50, 51, 52, 59, 60, 61, 69, 100)] == [None, None, 51, 51, None, None, 61, None]
+    assert decade_ref('hundred', 55) is None and decade_ref('tenge', 77) == 71 and decade_ref('thousand', 5) == 1
+    a, st, fake = setup
+    out = st["out"]
+    mil = os.path.join(out, '1 - 100 млн')
+    for n in (51, 52, 62):
+        _voice(os.path.join(mil, f'{n}.wav'), 500, 600, 700, 150 + n)                       # сырые: 500 мс до голоса, 700 после
+    a0, b0 = int((500 - 70) * 8), int((500 + 600 + 90) * 8)                                    # вы оставили 70 мс до голоса и 90 после
+    import numpy as np
+    from conftest import wav as _w  # noqa: F401
+    raw51 = AudioSegment.from_file(os.path.join(mil, '51.wav'))
+    fin51 = os.path.join(out, 'Финал', '1 - 100 млн', '51.wav')
+    os.makedirs(os.path.dirname(fin51), exist_ok=True)
+    raw51[a0 // 8:b0 // 8].export(fin51, format='wav')
+    seq = [{"role": 'piece', "cat": 'million', "n": n, "path": os.path.join(mil, f'{n}.wav')} for n in (51, 52, 62, 50)]
+    seq[0]["path"] = fin51                                                                      # 51 уже в «Финале»
+    items = a._asm_items(seq)
+    d52 = len(AudioSegment.from_file(items[1][1]))
+    assert items[0][1] == fin51                                                                # поправленное — как есть
+    assert items[1][1] != seq[1]["path"] and abs(d52 - (600 + 70 + 90)) <= 120                  # 52: подрезан по образцу 51 (было 1800 мс)
+    assert items[2][1] == seq[2]["path"] and items[3][1] == seq[3]["path"]                      # 62 (образца 61 нет) и 50 (x0) — сырые

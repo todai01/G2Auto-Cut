@@ -121,23 +121,45 @@ class RsumAsmMixin:
     def _asm_items(self, seq):
         """Куски на «Обмен»: поправленные («Финал») — как есть; остальные — черновиком по «стилю правок» (если взят из проекта 1), иначе сырые.
         → [(роль, файл, метка)]; в seq пути остаются прежними (сохранение берёт класс и число, а не путь)."""
-        from core.rsum_style import style_load, style_trim
-        from core.raw_sums import rs_final_dir
+        from core.rsum_style import pair_pads, style_load, style_trim, trim_with
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
         st = self._asm_st()
         sty = style_load()
         fin = os.path.normpath(rs_final_dir(st["out"])) + os.sep if st.get("out") else None
-        tmpd = tempfile.mkdtemp(prefix='gvox_rsum_draft_') if sty else None
+        tmpd = tempfile.mkdtemp(prefix='gvox_rsum_draft_')
+        refs = {}
         items = []
         for k, x in enumerate(seq):
             src = x["path"]
-            if sty and not (fin and os.path.normpath(src).startswith(fin)):
+            if not (fin and os.path.normpath(src).startswith(fin)):                 # уже поправленные («Финал») не трогаем
                 try:
-                    d = style_trim(src, x["cat"], sty["profile"], os.path.join(tmpd, f'{k}.wav'))
+                    d = None
+                    ref = self._asm_ref(x["cat"], x["n"])                            # правило десятков: 52…59 по 51, 62…69 по 61 …
+                    if ref:
+                        key = (x["cat"], ref[0])
+                        if key not in refs:
+                            refs[key] = pair_pads(ref[1], ref[2])
+                        if refs[key]:
+                            d = trim_with(src, refs[key][0], refs[key][1], os.path.join(tmpd, f'{k}.wav'))
+                    if not d and sty:                                                # нет образца — общий стиль (если взят из другого проекта)
+                        d = style_trim(src, x["cat"], sty["profile"], os.path.join(tmpd, f'{k}.wav'))
                     src = d or src
                 except Exception:
                     pass
             items.append((x["role"], src, str(x["n"])))
         return items
+
+    def _asm_ref(self, cat, n):
+        """Образец по правилу десятков: (число, сырой файл, файл в «Финале») или None — образца ещё нет (x1 не поправлен) или это x0 / x1."""
+        from core.rsum_style import decade_ref
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        ref = decade_ref(cat, n)
+        out = self._asm_st().get("out")
+        if not ref or not out:
+            return None
+        fin = os.path.join(rs_final_dir(out), RS_CAT_DIRS[cat], f'{ref}.wav')
+        raw = os.path.join(out, RS_CAT_DIRS[cat], f'{ref}.wav')
+        return (ref, raw, fin) if os.path.exists(fin) and os.path.exists(raw) else None
 
     def rsum_style_learn(self):
         """Взять стиль правок из проекта 1: выбрать его папку кусков («…_куски»), посчитать отступы от голоса по парам «сырой ↔ Финал»."""
@@ -242,7 +264,8 @@ class RsumAsmMixin:
         saved = rs_saved_set(st["out"]) if st.get("out") else set()
         fin = os.path.normpath(rs_final_dir(st["out"])) if st.get("out") else None
         is_fin = lambda p_: bool(fin and p_ and os.path.normpath(p_).startswith(fin + os.sep))
-        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": is_fin(x.get("path"))} for x in seq]
+        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": is_fin(x.get("path")),
+                              "auto": not is_fin(x.get("path")) and bool(self._asm_ref(x["cat"], x["n"]))} for x in seq]
         ready, nxt = 0, None
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
             if r in done:

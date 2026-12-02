@@ -5500,7 +5500,7 @@ let isProcessing = false;
             rsumCtorInit();
         }
         function rsumChips(list, cls = '') {
-            return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : ''}">`
+            return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''}${c.auto ? ' is-auto' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : c.auto ? 'подрезан автоматически по образцу вашего десятка (x1) — послушайте и поправьте' : ''}">`
                 + `<b>${escapeHtml(String(c.n))}</b><i>${RSUM_CHIP[c.cat] || ''}${c.dup ? ' · дубль' : ''}</i></span>`).join('');
         }
         function rsumAsmRender(r) {

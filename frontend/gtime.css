@@ -271,3 +271,5 @@ button:active{ transform: scale(0.98); }
 .rsum-style a{ color: #8fb0ff; text-decoration: none; }
 .rsum-style a:hover{ text-decoration: underline; }
 .rsum-style b{ color: #dfe5ee; font-weight: 600; }
+.rsum-chip.is-auto{ box-shadow: 0 0 0 2px rgba(91,140,255,.55); }
+.rsum-chip.is-auto b::after{ content: ' ✂'; font-size: 10px; color: #bcd0ff; }
