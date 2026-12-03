@@ -5716,11 +5716,19 @@ let isProcessing = false;
             document.getElementById('rsumCtorSlots').innerHTML = r.slots.map((o, k) =>
                 `<label class="rsum-ctor__slot rsum-chip--${o.cat}"><i>${escapeHtml(o.label)}</i><select data-k="${k}" onchange="rsumCtorSum()">`
                 + `<option value="">—</option>${o.nums.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>`).join('');
-            rsumCtorSet(keep);
+            rsumCtorSet(keep, keep.some(v => v != null));                  // числа играемой сборки (и сырые) не теряются при обновлении
         }
         function rsumCtorVals() { return [...document.querySelectorAll('#rsumCtorSlots select')].map(x => x.value === '' ? null : Number(x.value)); }
-        function rsumCtorSet(vals) {
-            document.querySelectorAll('#rsumCtorSlots select').forEach((x, k) => { if (vals && vals[k] != null && [...x.options].some(o => o.value === String(vals[k]))) x.value = String(vals[k]); });
+        function rsumCtorSet(vals, force) {             // force — вписать и число, которого нет в списке (сырой кусок играемой сборки), и очистить пустые слоты
+            document.querySelectorAll('#rsumCtorSlots select').forEach((x, k) => {
+                let v = vals ? vals[k] : null;
+                if (v == null) { if (force) x.value = ''; return; }
+                if (![...x.options].some(o => o.value === String(v))) {
+                    if (!force) return;
+                    let o = document.createElement('option'); o.value = String(v); o.textContent = `${v}*`; o.title = 'сырой — ещё не поправлен'; x.appendChild(o);
+                }
+                x.value = String(v);
+            });
             rsumCtorSum();
         }
         function rsumCtorSum() {
@@ -5729,7 +5737,7 @@ let isProcessing = false;
             let el = document.getElementById('rsumCtorSum'); if (el) el.innerText = rsumCtorVals().some(x => x != null) ? rsumNum(total) : '—';
         }
         // «Все сборки по порядку»: сборки таблицы одна за другой (start · куски · end), ← → — соседняя, Пробел / кнопка — стоп
-        let rsumRows = { k: 0, on: false, tok: 0, t: null };
+        let rsumRows = { k: 0, on: false, tok: 0, t: null, row: null, parts: null };
         function rsumCtxLen() {                         // [start_ms, end_ms]: −1 — целиком, 0 — без
             let v = id => { let el = document.getElementById(id); return el ? Number(el.value) : -1; };
             return [v('rsumStartLen'), v('rsumEndLen')];
@@ -5755,6 +5763,8 @@ let isProcessing = false;
                 return;
             }
             now.innerHTML = `№ ${r.row + 1} из ${r.of}<b>${rsumNum(r.total)}</b><span class="tts-dim">${escapeHtml(r.text || '')}${r.raw ? ` · сырых кусков: ${r.raw}` : ''}</span>`;
+            rsumRows.row = r.row; rsumRows.parts = r.parts;
+            rsumCtorSet(r.parts, true);                     // числа сборки — в слоты конструктора: «На «Обмен»» отправит эту сборку
             rsumRows.t = setTimeout(() => { if (tok === rsumRows.tok) rsumRowsPlay(rsumRows.k + 1); }, Math.round((r.dur + 0.5) * 1000));
         }
         function rsumRowsStop() {
@@ -5798,6 +5808,17 @@ let isProcessing = false;
             rsumCtorPlay();
         }
         async function rsumCtorToAud() {
+            let vals0 = rsumCtorVals();
+            if (rsumRows.row != null && rsumRows.parts && rsumRows.parts.every((v, k) => (v ?? null) === (vals0[k] ?? null))) {
+                // в слотах — сборка, которую только что слушали: на «Обмен» как сборку таблицы (сохранение отметит её сделанной)
+                rsumRowsStop();
+                rsumAnim = true; rsumAudSay('Кладу сборку на «Обмен»…', true);
+                let r; try { r = await pywebview.api.rsum_loop_put(rsumRows.row); } catch (e) { r = { error: String(e && e.message || e) }; }
+                rsumAnim = false; await rsumAsmRefresh();
+                if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+                showToast(`На «Обмене»: сборка № ${r.row + 1} — ${rsumNum(r.total)}. Поправьте в Audacity и нажмите «Сохранить сборку»`, 7000);
+                return;
+            }
             rsumAnim = true;
             let vals = rsumCtorVals(), cats = (rsumCtorOpts || []).map(o => o.cat), seen = new Set();
             rsumAnimLoad(vals.map((n, k) => n == null ? null : { n, cat: cats[k], dup: seen.has(cats[k] + n) || !seen.add(cats[k] + n) }).filter(Boolean), false);

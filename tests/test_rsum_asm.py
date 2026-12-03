@@ -718,7 +718,7 @@ def test_ctor_play_rows_in_order(setup):
     played = []
     a.player = types.SimpleNamespace(stop=lambda: None, play=lambda p: played.append(p))
     r = a.rsum_ctor_play_row(0)
-    assert r["ok"] and r["row"] == 0 and r["total"] == 1_001_101 and r["of"] == 2 and r["dur"] > 1 and played and r["raw"] == 4
+    assert r["ok"] and r["row"] == 0 and r["total"] == 1_101_101 and r["of"] == 2 and r["dur"] > 1 and played and r["raw"] == 4
     os.remove(os.path.join(st["out"], '1 - 99 тыс', '2.wav'))
     s = a.rsum_ctor_play_row(1)
     assert s["skip"] and s["missing"] == ['2 тыс']

@@ -66,7 +66,12 @@ def l2_pieces(n, files):
 
 
 def asm_total(pieces):
-    return sum(CAT_MUL.get(cl, 1) * n for cl, n, _p in pieces)
+    """Сумма сборки как звучит: сотни читаются дважды, если есть тысячи («сто одна тысяча сто») — сотни тысяч и сотни."""
+    cats = {cl for cl, _n, _p in pieces}
+    total = sum(CAT_MUL.get(cl, 1) * n for cl, n, _p in pieces)
+    if 'thousand' in cats and 'hundred' in cats:
+        total += 1000 * next(n for cl, n, _p in pieces if cl == 'hundred')
+    return total
 
 
 def loop_seq(pieces):
@@ -1299,7 +1304,9 @@ class RsumCtorMixin:
         self.player.stop()
         self.player.play(tmp)
         text = ' '.join(c["text"] for c in tbl["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
-        out.update({"ok": True, "total": asm_total(pieces), "text": text, "dur": len(audio) / 1000.0, "raw": raw_n})
+        by = {cl: n for cl, n, _p in pieces}
+        parts = [by.get('million'), by.get('hundred'), by.get('thousand'), by.get('hundred') if 'thousand' in by else None, by.get('tenge')]
+        out.update({"ok": True, "total": asm_total(pieces), "text": text, "dur": len(audio) / 1000.0, "raw": raw_n, "parts": parts})
         return out
 
     def rsum_ctor_stop(self):
