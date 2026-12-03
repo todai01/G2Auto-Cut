@@ -678,3 +678,34 @@ def test_piece_with_lost_last_word_detected_by_length(setup):
     items = a._asm_items([{"role": 'piece', "cat": 'thousand', "n": 2, "path": f}])
     assert items[0][1] != f and ('thousand', 2) in a._asm_ext_last
     assert a._asm_suspect('thousand', 3, os.path.join(tys, '3.wav')) is None     # целый — не подозрительный
+
+
+def test_accept_all_trimmed_then_reject_and_undo(setup):
+    """«Принять всё подрезанное»: сборки, у которых все ещё не поправленные куски подрезаны по предыдущему, — в «Финал» без Audacity
+    и сделаны; без образца — остаются; «Аудит» помечает «авто», X возвращает кусок и его сборку; отмена пачки убирает всё «авто»."""
+    import shutil
+    from pydub import AudioSegment
+    a, st, fake = setup
+    out = st["out"]
+    a.rsum_to_audacity()
+    r = a.rsum_loop_accept_all()
+    assert r["ok"] and r["accepted"] == 0 and len(r["left"]) == 2              # образцов нет ни у кого — всё остаётся для Audacity
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['1', '100', '1', '100.1', '1.1'])
+    assert a.rsum_loop_export()["ok"]                                          # сборка 1 поправлена вручную → образцы для сборки 2
+    for d in ('1 - 100 млн', '100 - 900', '1 - 99 тыс', '1 - 100 тенге'):       # «Финал» в фикстуре — копия «срез.wav»; сделаем его частью сырого
+        src = os.path.join(out, d, os.listdir(os.path.join(out, 'Финал', d))[0])
+        AudioSegment.from_file(src).export(os.path.join(out, 'Финал', d, os.path.basename(src)), format='wav')
+    r = a.rsum_loop_accept_all()
+    assert r["ok"] and r["accepted"] == 1 and r["left"] == [], r
+    fin2 = os.path.join(out, 'Финал', '1 - 100 млн', '2.wav')
+    assert os.path.exists(fin2) and 1 in a._loop_load()["done"]
+    au = {c["cat"]: c for c in a.rsum_audit()["classes"]}
+    it = {i["n"]: i for i in au["million"]["items"]}
+    assert it[2]["auto"] and not it[1]["auto"]
+    assert "вручную" in a.rsum_audit_reject('million', 1)["error"]              # ручной не трогаем
+    j = a.rsum_audit_reject('million', 2)
+    assert j["ok"] and j["rows"] == [1] and not os.path.exists(fin2) and 1 not in a._loop_load()["done"]
+    assert os.path.exists(os.path.join(out, '1 - 100 млн', '2.wav'))           # сырой на месте
+    u = a.rsum_loop_accept_undo()
+    assert u["ok"] and u["removed"] == 3 and not os.path.exists(os.path.join(out, 'Финал', '1 - 99 тыс', '2.wav'))
+    assert os.path.exists(os.path.join(out, 'Финал', '1 - 100 млн', '1.wav'))  # ручные остались

@@ -93,6 +93,10 @@ class RsumAuditMixin:
         if not st.get("out") or not os.path.isdir(st["out"]):
             return {"error": "Куски ещё не нарезаны: выберите запись и таблицу на вкладке «Разбор» (или укажите готовую папку кусков)."}
         need, have = aud_expected(st.get("tdata")), self._aud_files()
+        try:
+            auto = self._auto_pieces()                                     # автопринятые («Принять всё подрезанное») — метка «авто», X возвращает
+        except Exception:
+            auto = set()
         classes, miss_total, have_total = [], 0, 0
         for cat in AUD_CATS:
             want, got = need.get(cat, set()), have.get(cat, {})
@@ -106,7 +110,7 @@ class RsumAuditMixin:
                     it["label"] = '0' if n == 0 else 'тенге'     # в списке вместо числа
                 if n in got:
                     p, src = got[n]
-                    it.update({"name": os.path.basename(p), "src": src, "dur": aud_dur(p)})
+                    it.update({"name": os.path.basename(p), "src": src, "dur": aud_dur(p), "auto": src == 'final' and (cat, n) in auto})
                 items.append(it)
             missing = [n for n in sorted(want) if n not in got]
             have_total += len([n for n in want if n in got])

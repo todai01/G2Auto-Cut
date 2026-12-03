@@ -5543,8 +5543,9 @@ let isProcessing = false;
                 : `<div class="rsum-arow${it.extra ? ' is-extra' : ''}${k === rsumAud.cur ? ' is-cur' : ''}" data-k="${k}" onclick="rsumAuditPlay(${k})">`
                     + `<span class="rsum-arow__play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="rsum-arow__n">${escapeHtml(String(it.label ?? it.n))}</span>`
                     + `<span class="rsum-arow__name">${escapeHtml(it.name)}</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span>`
-                    + `<span class="rsum-arow__tag${it.src === 'final' ? ' is-final' : ''}">${it.src === 'final' ? 'Финал' : 'сырой'}</span>`
-                    + `<span class="rsum-arow__d">${it.dur != null ? String(it.dur).replace('.', ',') + ' с' : ''}</span></div>`).join('') : '';
+                    + `<span class="rsum-arow__tag${it.auto ? ' is-auto' : it.src === 'final' ? ' is-final' : ''}">${it.auto ? 'авто' : it.src === 'final' ? 'Финал' : 'сырой'}</span>`
+                    + `<span class="rsum-arow__d">${it.dur != null ? String(it.dur).replace('.', ',') + ' с' : ''}</span>`
+                    + (it.auto ? `<button type="button" class="rsum-arow__x" title="Плохо — вернуть в работу (X): кусок уходит из «Финала», сборка снова придёт на «Обмен»" onclick="event.stopPropagation(); rsumAuditReject(${k})">✕</button>` : '<span></span>') + `</div>`).join('') : '';
         }
         function rsumAuditCat(cat) { rsumAuditStop(); rsumAud.cat = cat; rsumAud.cur = -1; rsumAuditNow(null); rsumAuditRender(); }
         function rsumAuditItems() { let c = rsumAud.data && rsumAud.data.classes.find(x => x.cat === rsumAud.cat); return c ? c.items : []; }
@@ -5584,6 +5585,38 @@ let isProcessing = false;
             let k = rsumAud.cur >= 0 ? rsumAud.cur : rsumAuditNext(-1, 1);
             if (k != null) rsumAuditPlay(k);
         }
+        async function rsumAuditReject(k) {             // X: автопринятый кусок плохой — вернуть в работу и играть следующий
+            let it = rsumAuditItems()[k];
+            if (!it || !it.auto) { showToast('Вернуть можно только автопринятый кусок («авто»)', 3500); return; }
+            let r; try { r = await pywebview.api.rsum_audit_reject(rsumAud.cat, it.n); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            it.auto = false; it.src = 'raw'; it.name = it.name;
+            rsumAuditRender();
+            showToast(`${it.label ?? it.n} — вернул в работу` + (r.rows && r.rows.length ? `: сборка № ${r.rows.map(x => x + 1).join(', ')}` : ''), 3000);
+            if (document.getElementById('rsumPlayAuto').checked) rsumAuditStep(1);
+        }
+        // «Принять всё подрезанное»: оставшиеся сборки — в «Финал» без Audacity; потом слушать в «Аудите»
+        async function rsumAcceptAll() {
+            if (!(await showBeautifulConfirm('<b>Принять всё подрезанное?</b><br><br><span class="tts-dim">Все оставшиеся сборки, где куски подрезаны по предыдущему поправленному, сразу лягут в «Финал» и станут сделанными. '
+                + 'Сборки с ⚠ (обрезаны разбором) и без образца останутся для Audacity. Потом прослушайте во вкладке «Аудит»: X — вернуть плохой кусок. Всё можно отменить.</span>', 'Принять', 'Отмена'))) return;
+            let btn = document.getElementById('btnRsumAcceptAll');
+            btn.disabled = true; rsumBtnText(btn, 'Принимаю…', true);
+            let r; try { r = await pywebview.api.rsum_loop_accept_all(); } catch (e) { r = { error: String(e && e.message || e) }; }
+            rsumBtnText(btn, 'Принять всё подрезанное', false); btn.disabled = false;
+            await rsumAsmRefresh(); rsumCtorInit();
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            let left = r.left || [];
+            showBeautifulAlert(`<b>Принято сборок: ${r.accepted}</b>`
+                + (left.length ? `<br><br>Остались для Audacity (${left.length}):<br><span class="tts-dim">${left.slice(0, 40).map(x => `${x.n != null ? x.n + ' тыс' : '№ ' + (x.row + 1)} — ${escapeHtml(x.why)}`).join('<br>')}${left.length > 40 ? '<br>…' : ''}</span>` : '')
+                + '<br><br>Дальше — вкладка «Аудит»: «подряд», X на плохом куске.');
+        }
+        async function rsumAcceptUndo() {
+            if (!(await showBeautifulConfirm('Убрать из «Финала» все автопринятые куски? Сборки снова станут несделанными. Поправленные вручную не трогаются.', 'Убрать', 'Нет'))) return;
+            let r; try { r = await pywebview.api.rsum_loop_accept_undo(); } catch (e) { r = { error: String(e && e.message || e) }; }
+            await rsumAsmRefresh(); rsumCtorInit();
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            showToast(`Убрано кусков: ${r.removed}, сборок: ${r.rows}`, 5000);
+        }
         function rsumAuditStop() {
             rsumAud.tok++; clearTimeout(rsumAud.timer);
             if (rsumAud.playing) { rsumAud.playing = false; try { pywebview.api.rsum_audit_stop(); } catch (e) {} }
@@ -5598,6 +5631,7 @@ let isProcessing = false;
             if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); rsumAuditStep(1); }
             else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); rsumAuditStep(-1); }
             else if (e.key === ' ') { e.preventDefault(); rsumAuditToggle(); }
+            else if (e.key === 'x' || e.key === 'X' || e.key === 'ч' || e.key === 'Ч') { if (rsumAud.cur >= 0) { e.preventDefault(); rsumAuditReject(rsumAud.cur); } }
         });
         let rsumAsmSt = null, rsumAsmT = null, rsumAsmAt = 0, rsumAnim = false;
         function rsumAsmSoon() {                       // во время разбора состояние приходит часто — панель не чаще раза в 3 с

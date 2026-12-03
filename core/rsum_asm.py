@@ -172,6 +172,7 @@ class RsumAsmMixin:
         start_loud = loud(st["ctx_start"]) if st.get("ctx_start") and os.path.exists(st["ctx_start"]) else None
         items = []
         self._asm_ext_last = set()
+        self._asm_trim_last = set()
         for k, x in enumerate(seq):
             src = x["path"]
             if not (fin and os.path.normpath(src).startswith(fin)):                 # уже поправленные («Финал») не трогаем
@@ -189,12 +190,17 @@ class RsumAsmMixin:
                 try:
                     d = None
                     target = None
+                    pads_ok = False
                     for rn, rraw, rfin in self._asm_refs(x["cat"], x["n"]):           # предыдущие поправленные того же класса: ближайший, у кого пара совпала
                         if (x["cat"], rn) not in pairs:
                             pairs[(x["cat"], rn)] = (pair_pads(rraw, rfin), loud(rfin))
                         pads, target = pairs[(x["cat"], rn)]
                         if pads:
                             d = trim_with(src, pads[0], pads[1], os.path.join(tmpd, f'{k}.wav'))
+                            if not d:                                           # по образцу резать нечего — кусок как есть (копия: громкость правим в ней)
+                                d = os.path.join(tmpd, f'{k}.wav')
+                                shutil.copy2(src, d)
+                            pads_ok = True
                             break
                         target = None
                     if not d and sty:                                                # нет пары — общий стиль (если взят из другого проекта)
@@ -208,6 +214,8 @@ class RsumAsmMixin:
                             shutil.copy2(src, d)
                     if d and target is not None:
                         rs_normalize_file(d, target)
+                    if d and pads_ok:
+                        self._asm_trim_last.add((x["cat"], x["n"]))
                     src = d or src
                 except Exception:
                     pass
@@ -723,6 +731,138 @@ class RsumAsmMixin:
             cl, _sp, n = str(m).partition(' ')
             out.append(f'{n} {lab.get(cl, cl)}')
         return out
+
+    # ---- «Принять всё подрезанное»: оставшиеся сборки — сразу в «Финал» без Audacity; проверка — во вкладке «Аудит» ----
+    AUTO_FILE = 'авто.json'
+
+    def _auto_load(self):
+        try:
+            with open(os.path.join(self._asm_dir(), self.AUTO_FILE), 'r', encoding='utf-8') as f:
+                d = json.load(f)
+            return {"pieces": [tuple(x) for x in d.get("pieces", [])], "rows": d.get("rows", []), "rows2": d.get("rows2", [])}
+        except (OSError, ValueError, TypeError):
+            return {"pieces": [], "rows": [], "rows2": []}
+
+    def _auto_save(self, d):
+        with open(os.path.join(self._asm_dir(), self.AUTO_FILE), 'w', encoding='utf-8') as f:
+            json.dump({"pieces": [list(x) for x in d["pieces"]], "rows": d["rows"], "rows2": d["rows2"]}, f, ensure_ascii=False, indent=1)
+
+    def rsum_loop_accept_all(self):
+        """Все оставшиеся сборки текущей логики (по порядку) — без Audacity: куски, подрезанные по предыдущему поправленному, сохраняются
+        в «Финал» и сборка отмечается сделанной. Каждый сохранённый кусок сразу становится образцом для следующего. Не принимаются (остаются
+        для Audacity) сборки, где хоть один ещё не поправленный кусок не подрезан по образцу (первый в классе / пара не совпала) или обрезан
+        разбором (⚠). Принятые помечаются «авто» (`Сборки/авто.json`): их слушают в «Аудите», плохой возвращают X (`rsum_audit_reject`)."""
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        st = self._asm_st()
+        if not self._asm_dir() or not st.get("out"):
+            return {"error": "Нужны куски разбора."}
+        out = st["out"]
+        state = self._loop_load()
+        l2 = state.get("logic") == 2
+        files = self._asm_files()
+        jobs = []                                                            # (ключ, куски)
+        if l2:
+            saved, skip = self._l2_saved(), set(state.get("skipped2", []))
+            for n in L2_NUMS:
+                if n not in saved and n not in skip:
+                    pieces, miss = l2_pieces(n, files)
+                    if not miss:
+                        jobs.append((n, pieces))
+        else:
+            tbl = st.get("tdata") or {"phrases": []}
+            done, skip = set(state.get("done", [])), set(state.get("skipped", []))
+            for r, ph in enumerate(tbl["phrases"]):
+                if r in done or r in skip or l2_is_row(ph):
+                    continue
+                pieces, miss = asm_row_pieces(ph, files)
+                if pieces and not miss:
+                    jobs.append((r, pieces))
+        auto = self._auto_load()
+        fin_root = os.path.normpath(rs_final_dir(out)) + os.sep
+        accepted, left = [], []
+        for key, _p0 in jobs:
+            files = self._asm_files()                                        # «Финал» мог пополниться прошлым шагом — образцы свежие
+            pieces = (l2_pieces(key, files) if l2 else asm_row_pieces(st["tdata"]["phrases"][key], files))[0]
+            seq = [x for x in loop_seq(pieces) if x["role"] == 'piece']
+            if l2:
+                seq = [x for x in seq if x["cat"] == L2_CAT]                 # в логике 2 сохраняется только средний
+            todo = [x for x in seq if not os.path.normpath(x["path"]).startswith(fin_root)]
+            items = self._asm_items(todo) if todo else []
+            bad = [x for x in todo if (x["cat"], x["n"]) in self._asm_ext_last or (x["cat"], x["n"]) not in self._asm_trim_last]
+            if bad:
+                left.append({"row": None if l2 else key, "n": key if l2 else None,
+                             "why": ', '.join(self._miss_names([f'{x["cat"]} {x["n"]}'])[0]
+                                              + (' ⚠' if (x["cat"], x["n"]) in self._asm_ext_last else '') for x in bad)})
+                continue
+            for x, (_role, src, _lab) in zip(todo, items):
+                dst = os.path.join(rs_final_dir(out), RS_CAT_DIRS[x["cat"]], f'{x["n"]}.wav')
+                if os.path.exists(dst):
+                    continue
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst + '.part')
+                os.replace(dst + '.part', dst)
+                if (x["cat"], x["n"]) not in auto["pieces"]:
+                    auto["pieces"].append((x["cat"], x["n"]))
+            if l2:
+                auto["rows2"].append(key)
+            else:
+                state.setdefault("done", []).append(key)
+                auto["rows"].append(key)
+            accepted.append(key)
+        self._loop_save(state)
+        self._auto_save(auto)
+        self._loop_log(f"принять всё: принято {len(accepted)}, осталось для Audacity {len(left)}")
+        return {"ok": True, "accepted": len(accepted), "pieces": len(auto["pieces"]), "left": left, "logic": 2 if l2 else 1}
+
+    def rsum_loop_accept_undo(self):
+        """Отменить «Принять всё подрезанное»: файлы «авто» убираются из «Финала», их сборки снова не сделаны."""
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        st = self._asm_st()
+        if not self._asm_dir():
+            return {"error": "Нужны куски разбора."}
+        auto = self._auto_load()
+        n = 0
+        for cat, num in auto["pieces"]:
+            f = os.path.join(rs_final_dir(st["out"]), RS_CAT_DIRS[cat], f'{num}.wav')
+            if os.path.exists(f):
+                os.remove(f)
+                n += 1
+        state = self._loop_load()
+        state["done"] = [r for r in state.get("done", []) if r not in set(auto["rows"])]
+        self._loop_save(state)
+        self._auto_save({"pieces": [], "rows": [], "rows2": []})
+        return {"ok": True, "removed": n, "rows": len(auto["rows"]) + len(auto["rows2"])}
+
+    def rsum_audit_reject(self, cat, n):
+        """«Аудит», X: автопринятый кусок звучит плохо — убрать из «Финала» (вернётся сырой), его сборки снова не сделаны → придут на «Обмен»."""
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        st = self._asm_st()
+        if not self._asm_dir():
+            return {"error": "Нужны куски разбора."}
+        auto = self._auto_load()
+        key = (str(cat), int(n))
+        if key not in auto["pieces"]:
+            return {"error": "Этот кусок поправлен вручную (не «авто») — его не трогаю. Поправьте через «выбрать сборку №…»."}
+        f = os.path.join(rs_final_dir(st["out"]), RS_CAT_DIRS[key[0]], f'{key[1]}.wav')
+        if os.path.exists(f):
+            os.remove(f)
+        auto["pieces"].remove(key)
+        state = self._loop_load()
+        rows = []
+        tbl = st.get("tdata") or {"phrases": []}
+        for r, ph in enumerate(tbl["phrases"]):                              # сборки с этим куском — снова не сделаны
+            if any(c.get("cat") and (c["cat"][0], int(c["cat"][1])) == key for c in ph["cells"]) and r in state.get("done", []):
+                state["done"].remove(r)
+                rows.append(r)
+        if key[0] == L2_CAT and key[1] in auto["rows2"]:
+            auto["rows2"].remove(key[1])
+        auto["rows"] = [r for r in auto["rows"] if r not in rows]
+        self._loop_save(state)
+        self._auto_save(auto)
+        return {"ok": True, "rows": rows}
+
+    def _auto_pieces(self):
+        return set(self._auto_load()["pieces"]) if self._asm_dir() else set()
 
     def rsum_loop_skip(self, row=None):
         """«Пропустить»: сборки нет в записи (диктор не прочитал, не нашлась) — отметить пропущенной и работать со следующей.
