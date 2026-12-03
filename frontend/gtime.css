@@ -342,3 +342,8 @@ button:active{ transform: scale(0.98); }
 .rsum-arow__x{ border: 0; background: transparent; color: #7d8898; font: inherit; font-size: 13px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
 .rsum-arow__x:hover{ color: #ff8a8f; background: rgba(229,72,77,.12); }
 .rsum-arow{ grid-template-columns: 24px 52px minmax(80px, 150px) 1fr auto 62px 28px; }
+.rsum-rows{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 12px; }
+.rsum-rows__now{ font-size: 13px; color: #c9d1dd; }
+.rsum-rows__now b{ font-size: 16px; color: #fff; margin: 0 6px; }
+.rsum-ctxlen{ display: flex; gap: 14px; margin: -4px 0 12px; font-size: 12.5px; color: #9aa5b5; }
+.rsum-ctxlen select{ height: 28px; border-radius: 8px; margin-left: 4px; }

@@ -709,3 +709,28 @@ def test_accept_all_trimmed_then_reject_and_undo(setup):
     u = a.rsum_loop_accept_undo()
     assert u["ok"] and u["removed"] == 3 and not os.path.exists(os.path.join(out, 'Финал', '1 - 99 тыс', '2.wav'))
     assert os.path.exists(os.path.join(out, 'Финал', '1 - 100 млн', '1.wav'))  # ручные остались
+
+
+def test_ctor_play_rows_in_order(setup):
+    """«Все сборки по порядку»: k-я сборка звучит start · куски · end; без кусков — skip; дальше конца — end."""
+    import types
+    a, st, fake = setup
+    played = []
+    a.player = types.SimpleNamespace(stop=lambda: None, play=lambda p: played.append(p))
+    r = a.rsum_ctor_play_row(0)
+    assert r["ok"] and r["row"] == 0 and r["total"] == 1_001_101 and r["of"] == 2 and r["dur"] > 1 and played and r["raw"] == 4
+    os.remove(os.path.join(st["out"], '1 - 99 тыс', '2.wav'))
+    s = a.rsum_ctor_play_row(1)
+    assert s["skip"] and s["missing"] == ['2 тыс']
+    assert a.rsum_ctor_play_row(2)["end"]
+
+
+def test_ctor_play_row_context_length(setup):
+    """Длина start / end при прослушивании: целиком, последние / первые N мс, без — длина звучания меняется, файлы — нет."""
+    import types
+    a, st, fake = setup
+    a.player = types.SimpleNamespace(stop=lambda: None, play=lambda p: None)
+    full = a.rsum_ctor_play_row(0)["dur"]
+    none = a.rsum_ctor_play_row(0, 0, 0)["dur"]
+    part = a.rsum_ctor_play_row(0, 200, 0)["dur"]
+    assert none < part < full

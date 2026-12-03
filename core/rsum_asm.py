@@ -1222,7 +1222,7 @@ class RsumCtorMixin:
             return {"error": "Поправленных кусков ещё нет — конструктор работает с тем, что сохранено через «Сохранить сборку»."}
         return {"parts": parts, "total": ctor_total([(o["cat"], p) if p is not None else None for o, p in zip(opts, parts)])}
 
-    def rsum_ctor_play(self, parts):
+    def rsum_ctor_play(self, parts, start_ms=-1, end_ms=-1):
         """Послушать сумму: start · куски · end (короткие паузы), частота — как у первого куска."""
         from pydub import AudioSegment
         from utils.wav_io import segment_to
@@ -1230,12 +1230,16 @@ class RsumCtorMixin:
         if miss:
             return {"error": "Нет кусков: " + ', '.join(miss)}
         st = self._asm_st()
-        paths = [st.get("ctx_start")] + [x[2] for x in got if x] + [st.get("ctx_end")]
-        paths = [p for p in paths if p and os.path.exists(p)]
         if not any(x for x in got):
             return {"error": "Выберите хотя бы одно число."}
-        segs = [_pcm(p) for p in paths]
-        rate = next(sg.frame_rate for p, sg in zip(paths, segs) if p in [x[2] for x in got if x])
+        segs = [_pcm(x[2]) for x in got if x]
+        rate = segs[0].frame_rate
+        for key, ms, tail, at in (("ctx_start", start_ms, True, 0), ("ctx_end", end_ms, False, None)):
+            p = st.get(key)
+            if p and os.path.exists(p):
+                c = self._ctx_cut(_pcm(p), ms, tail)
+                if c is not None and len(c):
+                    segs.insert(0, c) if at == 0 else segs.append(c)
         gap = AudioSegment.silent(60, frame_rate=rate)
         audio = AudioSegment.silent(0, frame_rate=rate)
         for k, sg in enumerate(segs):
@@ -1245,6 +1249,65 @@ class RsumCtorMixin:
         self.player.stop()
         self.player.play(tmp)
         return {"ok": True, "total": ctor_total([(x[0], x[1]) if x else None for x in got]), "dur": len(audio) / 1000.0}
+
+    @staticmethod
+    def _ctx_cut(seg, ms, tail):
+        """start / end для прослушивания: ms < 0 — целиком, 0 — без него, иначе последние (start) / первые (end) ms."""
+        if ms is None or ms < 0:
+            return seg
+        if ms == 0:
+            return None
+        return seg[-int(ms):] if tail else seg[:int(ms)]
+
+    def rsum_ctor_play_row(self, k, start_ms=-1, end_ms=-1):
+        """«Все сборки по порядку»: k-я сборка логики 1 (с 0; строки «сотни тысяч» не входят) — start · куски (из «Финала», нет — сырые;
+        сотни — дублем после тысяч) · end. → номер строки, сумма, длина; кусков нет — {"skip"} (плеер идёт дальше)."""
+        from pydub import AudioSegment
+        from utils.wav_io import segment_to
+        from core.raw_sums import rs_final_dir
+        st = self._asm_st()
+        tbl = st.get("tdata")
+        if not tbl:
+            return {"error": "Нет таблицы."}
+        rows = [r for r, ph in enumerate(tbl["phrases"]) if not l2_is_row(ph)]
+        k = int(k)
+        if not (0 <= k < len(rows)):
+            return {"end": True, "of": len(rows)}
+        r = rows[k]
+        pieces, miss = asm_row_pieces(tbl["phrases"][r], self._asm_files())
+        out = {"k": k, "of": len(rows), "row": r}
+        if miss or not pieces:
+            out.update({"skip": True, "missing": self._miss_names(miss)})
+            return out
+        seq = loop_seq(pieces)
+        fin = os.path.normpath(rs_final_dir(st["out"])) + os.sep if st.get("out") else ''
+        raw_n = len({(x["cat"], x["n"]) for x in seq if not os.path.normpath(x["path"]).startswith(fin)})
+        segs = [_pcm(x["path"]) for x in seq]
+        for key, ms, tail, at in (("ctx_start", start_ms, True, 0), ("ctx_end", end_ms, False, None)):
+            p = st.get(key)
+            if p and os.path.exists(p):
+                c = self._ctx_cut(_pcm(p), ms, tail)
+                if c is not None and len(c):
+                    segs.insert(0, c) if at == 0 else segs.append(c)
+        rate = _pcm(seq[0]["path"]).frame_rate
+        gap = AudioSegment.silent(60, frame_rate=rate)
+        audio = AudioSegment.silent(0, frame_rate=rate)
+        for i, sg in enumerate(segs):
+            audio += (gap if i else AudioSegment.empty()) + segment_to(sg, rate, 1)
+        tmp = os.path.join(tempfile.gettempdir(), f'gvox_rsum_row_{os.getpid()}_{k % 2}.wav')
+        audio.export(tmp, format='wav')
+        self.player.stop()
+        self.player.play(tmp)
+        text = ' '.join(c["text"] for c in tbl["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
+        out.update({"ok": True, "total": asm_total(pieces), "text": text, "dur": len(audio) / 1000.0, "raw": raw_n})
+        return out
+
+    def rsum_ctor_stop(self):
+        try:
+            self.player.stop()
+        except Exception:
+            pass
+        return {"ok": True}
 
     def rsum_ctor_to_audacity(self, parts):
         """Сумму конструктора — на «Обмен» (прежнее содержимое уберётся); дальше — правка и «Сохранить сборку»."""

@@ -5392,6 +5392,7 @@ let isProcessing = false;
         async function openRsum() {
             document.getElementById('rsumOverlay').style.display = 'flex';
             let tab = 'parse'; try { tab = localStorage.getItem('gvox_rsum_tab') || 'parse'; } catch (e) {}
+            rsumCtxLenLoad();
             rsumTab(tab);
             rsumEvent(await pywebview.api.rsum_state());
             rsumAsmRefresh();
@@ -5399,6 +5400,7 @@ let isProcessing = false;
         function closeRsum() {
             document.getElementById('rsumOverlay').style.display = 'none';
             rsumAuditStop();
+            if (typeof rsumRowsStop === 'function') rsumRowsStop();
         }
         // вкладки окна: Разбор (запись, таблица, нарезка) · Сборка (Audacity) · Аудит (чего не хватает, плеер по классам)
         function rsumTab(p) {
@@ -5407,6 +5409,7 @@ let isProcessing = false;
             document.querySelectorAll('#rsumOverlay .rsum-pane').forEach(el => { el.style.display = el.dataset.p === p ? '' : 'none'; });
             try { localStorage.setItem('gvox_rsum_tab', p); } catch (e) {}
             if (p !== 'audit') rsumAuditStop();
+            if (p !== 'asm' && typeof rsumRowsStop === 'function') rsumRowsStop();
             if (p === 'audit') rsumAuditLoad();
             else if (p === 'asm') rsumAsmRefresh();
         }
@@ -5725,8 +5728,58 @@ let isProcessing = false;
             let total = (v[0] || 0) * 1e6 + ((v[1] || 0) + (v[2] || 0)) * 1000 + (v[3] || 0) + (v[4] || 0);
             let el = document.getElementById('rsumCtorSum'); if (el) el.innerText = rsumCtorVals().some(x => x != null) ? rsumNum(total) : '—';
         }
+        // «Все сборки по порядку»: сборки таблицы одна за другой (start · куски · end), ← → — соседняя, Пробел / кнопка — стоп
+        let rsumRows = { k: 0, on: false, tok: 0, t: null };
+        function rsumCtxLen() {                         // [start_ms, end_ms]: −1 — целиком, 0 — без
+            let v = id => { let el = document.getElementById(id); return el ? Number(el.value) : -1; };
+            return [v('rsumStartLen'), v('rsumEndLen')];
+        }
+        function rsumCtxLenSave() { try { localStorage.setItem('gvox_rsum_ctxlen', JSON.stringify(rsumCtxLen())); } catch (e) {} }
+        function rsumCtxLenLoad() {
+            let v = null; try { v = JSON.parse(localStorage.getItem('gvox_rsum_ctxlen') || 'null'); } catch (e) {}
+            if (!Array.isArray(v)) return;
+            let a = document.getElementById('rsumStartLen'), b = document.getElementById('rsumEndLen');
+            if (a) a.value = String(v[0]); if (b) b.value = String(v[1]);
+        }
+        async function rsumRowsPlay(k) {
+            let tok = ++rsumRows.tok; clearTimeout(rsumRows.t);
+            rsumRows.k = Math.max(0, k); rsumRows.on = true; rsumRowsBtn();
+            let r; try { r = await pywebview.api.rsum_ctor_play_row(rsumRows.k, ...rsumCtxLen()); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (tok !== rsumRows.tok) return;
+            let now = document.getElementById('rsumRowsNow');
+            if (!r || r.error) { rsumRowsStop(); showToast(r && r.error || 'Не получилось', 4000); return; }
+            if (r.end) { rsumRowsStop(); now.innerHTML = `Все ${r.of} сборок прослушаны`; rsumRows.k = 0; return; }
+            if (r.skip) {
+                now.innerHTML = `№ ${r.row + 1} из ${r.of} — <span class="clone-bad">нет кусков: ${escapeHtml((r.missing || []).join(', '))}</span>`;
+                rsumRows.t = setTimeout(() => { if (tok === rsumRows.tok) rsumRowsPlay(rsumRows.k + 1); }, 900);
+                return;
+            }
+            now.innerHTML = `№ ${r.row + 1} из ${r.of}<b>${rsumNum(r.total)}</b><span class="tts-dim">${escapeHtml(r.text || '')}${r.raw ? ` · сырых кусков: ${r.raw}` : ''}</span>`;
+            rsumRows.t = setTimeout(() => { if (tok === rsumRows.tok) rsumRowsPlay(rsumRows.k + 1); }, Math.round((r.dur + 0.5) * 1000));
+        }
+        function rsumRowsStop() {
+            rsumRows.tok++; clearTimeout(rsumRows.t);
+            if (rsumRows.on) { rsumRows.on = false; try { pywebview.api.rsum_ctor_stop(); } catch (e) {} }
+            rsumRowsBtn();
+        }
+        function rsumRowsToggle() { rsumRows.on ? rsumRowsStop() : rsumRowsPlay(rsumRows.k); }
+        function rsumRowsStep(d) { rsumRowsPlay(Math.max(0, rsumRows.k + d)); }
+        function rsumRowsBtn() {
+            let b = document.getElementById('btnRsumRows'); if (!b) return;
+            b.querySelector('span').innerText = rsumRows.on ? 'Стоп' : (rsumRows.k ? `Дальше с № ${rsumRows.k + 1}` : 'Все сборки по порядку');
+            b.querySelector('svg').innerHTML = rsumRows.on ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M7 5v14l11-7z"/>';
+        }
+        document.addEventListener('keydown', e => {
+            let ov = document.getElementById('rsumOverlay');
+            if (!ov || ov.style.display !== 'flex' || !rsumRows.on) return;
+            let pane = ov.querySelector('.rsum-pane[data-p="asm"]');
+            if (!pane || pane.style.display === 'none' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) return;
+            if (e.key === 'ArrowRight') { e.preventDefault(); rsumRowsStep(1); }
+            else if (e.key === 'ArrowLeft') { e.preventDefault(); rsumRowsStep(-1); }
+            else if (e.key === ' ') { e.preventDefault(); rsumRowsStop(); }
+        });
         async function rsumCtorPlay() {
-            let r = await pywebview.api.rsum_ctor_play(rsumCtorVals());
+            let r = await pywebview.api.rsum_ctor_play(rsumCtorVals(), ...rsumCtxLen());
             if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
             let b = document.getElementById('rsumCtorSum'); b.classList.remove('is-play'); void b.offsetWidth; b.classList.add('is-play');
         }
