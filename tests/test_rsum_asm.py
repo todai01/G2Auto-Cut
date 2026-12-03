@@ -532,3 +532,20 @@ def test_audit_zero_tenge_class(setup):
     a.player = types.SimpleNamespace(stop=lambda: None, play=lambda p: played.append(p))
     assert a.rsum_audit_play('tenge0', 1)["ok"] and played[-1].lower().endswith('тенге.wav')
     assert a.rsum_audit_play('tenge0', 0)["ok"] and played[-1] == os.path.join(fin, '0.wav')
+
+
+def test_audit_zero_tenge_files_in_root_of_pieces_folder(setup):
+    """«ноль тенге.wav» и «тенге.wav» лежат прямо в папке кусков (не в «1 - 100 тенге») — аудит их находит; в «Финале» — приоритет."""
+    import shutil
+    a, st, fake = setup
+    out = st["out"]
+    src = os.path.join(out, '1 - 100 тенге', '1.wav')
+    shutil.copy(src, os.path.join(out, 'ноль тенге.wav'))
+    shutil.copy(src, os.path.join(out, 'тенге.wav'))
+    z = {c["cat"]: c for c in a.rsum_audit()["classes"]}["tenge0"]
+    assert not z["missing"] and [i["name"] for i in z["items"]] == ['ноль тенге.wav', 'тенге.wav'] and z["items"][0]["src"] == 'raw'
+    fin = os.path.join(out, 'Финал')
+    os.makedirs(fin)
+    shutil.copy(src, os.path.join(fin, 'тенге.wav'))
+    z = {c["cat"]: c for c in a.rsum_audit()["classes"]}["tenge0"]
+    assert z["items"][1]["src"] == 'final' and z["items"][0]["src"] == 'raw'

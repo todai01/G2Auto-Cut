@@ -13,7 +13,7 @@ AUD_CATS = ('million', 'hundred', 'thousand', 'hundred_thousand', 'tenge', AUD_Z
 AUD_LABEL = {'million': 'млн', 'hundred': 'сотни', 'thousand': 'тыс', 'hundred_thousand': 'сот. тыс', 'tenge': 'тенге', AUD_ZERO: '0 тенге'}
 AUD_STD = {'million': range(1, 101), 'hundred': range(100, 1000, 100), 'thousand': range(1, 100),
            'hundred_thousand': range(100, 1000, 100), 'tenge': range(1, 101)}
-AUD_ZERO_FILES = {0: '0.wav', 1: 'тенге.wav'}     # имена файлов в папке тенге («Финал» поверх сырого); поиск без учёта регистра
+AUD_ZERO_FILES = {0: ('0.wav', 'ноль тенге.wav'), 1: ('тенге.wav',)}     # имена файлов; поиск без учёта регистра: «Финал» (тенге), папка тенге, корень папки кусков
 
 
 def aud_expected(tdata):
@@ -70,15 +70,18 @@ class RsumAuditMixin:
             res.setdefault(c, {}).update({n: (p, 'final') for n, p in d.items()})
         if 0 in res.get('tenge', {}):                                # «ноль тенге» (0.wav) — в класс «0 тенге»
             res.setdefault(AUD_ZERO, {})[0] = res['tenge'].pop(0)
-        dirs = [(os.path.join(rs_final_dir(out), RS_CAT_DIRS['tenge']), 'final'), (rs_find_sum_dirs(out).get('tenge'), 'raw')]
-        for k, fname in AUD_ZERO_FILES.items():                      # слово «тенге» отдельным файлом (тенге.wav); «Финал» важнее сырого
-            if k in res.get(AUD_ZERO, {}):
+        tg = rs_find_sum_dirs(out).get('tenge')
+        dirs = [(os.path.join(rs_final_dir(out), RS_CAT_DIRS['tenge']), 'final'), (rs_final_dir(out), 'final'), (tg, 'raw'), (out, 'raw')]
+        for k, names in AUD_ZERO_FILES.items():                      # «ноль тенге» и слово «тенге» — отдельными файлами; «Финал» важнее, потом папка тенге, потом корень
+            have = res.get(AUD_ZERO, {}).get(k)
+            if have and have[1] == 'final':
                 continue
             for d, src in dirs:
                 try:
-                    hit = next((f for f in os.listdir(d) if f.lower() == fname.lower()), None) if d else None
+                    low = {f.lower(): f for f in os.listdir(d)} if d else {}
                 except OSError:
-                    hit = None
+                    continue
+                hit = next((low[n.lower()] for n in names if n.lower() in low), None)
                 if hit:
                     res.setdefault(AUD_ZERO, {})[k] = (os.path.join(d, hit), src)
                     break
