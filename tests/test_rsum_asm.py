@@ -246,10 +246,8 @@ def test_save_without_names_asks_and_undo(setup):
     out = st["out"]
     a.rsum_to_audacity()
     fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)])
-    c = a.rsum_loop_export()
-    assert c["confirm"]["row"] == 0 and c["confirm"]["order"][0] == '1'      # названий нет — сперва подтверждение
     f = os.path.join(out, 'Финал', '1 - 100 млн', '2.wav')
-    ex = a.rsum_loop_export(row=1)                                            # «это сборка № 2»
+    ex = a.rsum_loop_export(row=1)                                            # «это сборка № 2» (номер задан явно)
     assert ex["ok"] and ex["row"] == 1 and os.path.exists(f)
     u = a.rsum_loop_undo()
     assert u["ok"] and u["row"] == 1 and not os.path.exists(f)              # в «Финале» его не было — убрали
@@ -618,3 +616,14 @@ def test_skip_logic2_number(setup):
     assert s["skipped"] == [200] and s["left"] == 7 and s["current"]["n"] == 300
     assert a.rsum_loop_unskip()["returned"] == 1 and a.rsum_loop_state()["left"] == 8
     assert a.rsum_loop_put(200)["ok"] and a.rsum_loop_state()["current"]["n"] == 200
+
+
+def test_save_without_clip_names_trusts_assembly_on_exchange_without_asking(setup):
+    """Названий клипов нет (старый Audacity) — «Сохранить сборку» сохраняет ту сборку, что программа положила на «Обмен», без подтверждения."""
+    a, st, fake = setup
+    out = st["out"]
+    a.rsum_to_audacity()
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)])             # без имён
+    r = a.rsum_loop_export()
+    assert r.get("ok") and r["row"] == 0 and "confirm" not in r and os.path.exists(os.path.join(out, 'Финал', '1 - 100 млн', '1.wav'))
+    assert r["next"]["ok"] and r["next"]["row"] == 1

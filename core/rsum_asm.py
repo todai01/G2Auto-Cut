@@ -837,7 +837,7 @@ class RsumAsmMixin:
     def _rsum_loop_export(self, row=None, confirm=False):
         """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в «Финал/<класс>/<число>.wav» (сырые не трогаются);
         start, дубль сотен и end пропускает; потом кладёт следующую сборку. КАКАЯ это сборка — по названиям клипов («10», «100», «1»…):
-        пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — спрашиваем (confirm / row — номер строки с 0)."""
+        пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — сохраняем ту, что положила программа (без подтверждения); row — явный номер строки с 0."""
         st = self._asm_st()
         state = self._loop_load()
         if state.get("logic") == 2 and not (state.get("custom") and row is None):      # логика 2 (сумма из конструктора идёт по-старому)
@@ -870,12 +870,9 @@ class RsumAsmMixin:
                                      "Проверьте порядок клипов или названия.", "ask": True}
                 got = self._loop_row_seq(rows[0])
                 state.update({"row": rows[0], "seq": got[0], "total": got[1], "text": got[2]})
-        else:                                                             # названий нет — подтверждение строки
+        else:                                                             # названий нет (старый Audacity) — берём ту сборку, что положила программа, без вопросов
             if state.get("row") is None or not state.get("seq"):
                 return {"error": "Не знаю, какая сборка на «Обмене». Укажите номер строки.", "ask": True}
-            if not confirm:
-                return {"confirm": {"row": state["row"], "total": state.get("total"), "text": state.get("text"),
-                                    "order": [f'{x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in state["seq"]]}}
         seq = state.get("seq")
         if not seq:
             return {"error": "Сборка не подготовлена: нажмите «В Audacity» — первая сборка ляжет на дорожку «Обмен»."}

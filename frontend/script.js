@@ -5828,16 +5828,6 @@ let isProcessing = false;
             let call = async () => { try { return await pywebview.api.rsum_loop_export(opts.row ?? null, !!opts.confirm); } catch (e) { return { error: 'Ошибка при сохранении сборки: ' + (e && e.message || e) }; } };
             let r = await call();
             let done = () => { rsumBtnText(btn, 'Сохранить сборку', false); btn.disabled = false; rsumAnim = false; };
-            if (r && r.confirm) {                                       // Audacity не отдал названия клипов — уточняем, что сохраняем
-                done();
-                let c = r.confirm;
-                let ok = await showBeautifulConfirm(`<b>Сохранить как сборку № ${c.row + 1}?</b><br><br><b>${rsumNum(c.total)}</b> <span class="tts-dim">${escapeHtml(c.text || '')}</span><br>${c.order.map(escapeHtml).join(' · ')}`
-                    + '<br><br><span class="tts-dim">Если на «Обмене» другая сборка — нажмите «Другая» и укажите номер.</span>', 'Да, сохранить', 'Другая…');
-                if (ok) return rsumSaveAsm({ confirm: true });
-                let row = await rsumAskRow('Номер строки таблицы, которую вы собрали на «Обмене».');
-                if (row != null) return rsumSaveAsm({ row });
-                return;
-            }
             if (r && r.ask) {
                 done();
                 showBeautifulAlert('⚠️ ' + escapeHtml(r.error || ''));
