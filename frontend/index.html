@@ -6,7 +6,7 @@
 <title>GVox | Студийный монтаж</title>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
-    <link rel="stylesheet" href="gtime.css?v=5">
+    <link rel="stylesheet" href="gtime.css?v=7">
 
 </head>
 <body>
@@ -479,7 +479,13 @@
                 <h3 class="modal-title">Разбор записи сумм</h3>
                 <button class="modal-close" onclick="closeRsum()" title="Закрыть (разбор продолжится)">&times;</button>
             </div>
+            <div class="rsum-tabs listen-tabs" id="rsumTabs">
+                <button type="button" data-p="parse" onclick="rsumTab('parse')">Разбор</button>
+                <button type="button" data-p="asm" onclick="rsumTab('asm')">Сборка</button>
+                <button type="button" data-p="audit" onclick="rsumTab('audit')">Аудит</button>
+            </div>
             <div class="clone-step">
+                <div class="rsum-pane" data-p="parse">
                 <div class="rsum-files">
                     <div class="rsum-file" id="rsumAudioTile" role="button" tabindex="0" onclick="rsumPickAudio()" title="Один длинный дубль, прочитанный по таблице">
                         <span class="rsum-file__ic"><svg viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-12 3 9 2-2h3"/></svg></span>
@@ -504,12 +510,31 @@
                     <div class="listen-lang listen-lang--sm" id="rsumMode"><button data-m="bg" onclick="rsumSetMode('bg')" title="Ядер на 2 меньше и приоритет ниже: Студия и прослушка работают без заиканий, разбор медленнее примерно на треть">Фон</button><button data-m="max" onclick="rsumSetMode('max')" title="Все ядра и обычный приоритет: быстрее, но остальная программа может подтормаживать">Максимум</button></div><label class="modal-hint" style="margin:0 0 0 10px;display:inline-flex;gap:6px;align-items:center" title="После N новых фраз разбор встаёт на паузу: процессор свободен для Audacity. Кнопка «Продолжить» — следующая порция">Порциями: <select id="rsumPortion" onchange="rsumSetPortion(this.value)" style="height:30px;border-radius:9px"><option value="0">нет</option><option value="5">по 5 фраз</option><option value="10">по 10 фраз</option><option value="20">по 20 фраз</option></select></label>
                     
                 </div>
-                <div class="rsum-go">
+                <div class="rsum-go rsum-go--2">
                     <button class="rsum-btn rsum-btn--run" id="btnRsumStart" onclick="rsumStart()" disabled><svg viewBox="0 0 24 24"><path d="M4 12h3l2-6 4 12 2-6h5"/></svg><span>Разобрать</span></button>
+                    <button class="rsum-btn rsum-btn--aud" id="btnRsumFolder" onclick="pywebview.api.rsum_open_folder()" title="Открыть папку кусков"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Открыть папку</span></button>
+                </div>
+                <div id="rsumRun" class="bsynth-run" style="display:none">
+                <div class="bsynth-run__head"><b id="rsumStage"></b><span id="rsumPct" class="tts-dim"></span></div>
+                <div class="bsynth-bar"><i id="rsumBar"></i></div>
+                <div id="rsumSteps" class="rsum-steps"></div>
+                <div id="rsumMsg" class="clone-bad"></div>
+                <div id="rsumSummary"></div>
+                <div class="field-row">
+                    <button class="custom-alert-btn" id="btnRsumStop" onclick="rsumStop()">Остановить</button>
+                </div>
+            </div>
+</div>
+                <div class="rsum-pane" data-p="asm" style="display:none">
+                <div class="rsum-go rsum-go--2">
                     <button class="rsum-btn rsum-btn--aud" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Новый проект Audacity из трёх дорожек: 1 — сырая запись, 2 — «Сборка» (start и end), 3 — «Обмен» (сюда ложится сборка строки таблицы)"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/><path d="M17 15l3 2-3 2"/></svg><span>В Audacity</span></button>
                     <button class="rsum-btn rsum-btn--save" id="btnLoopExport" onclick="typeof rsumSaveAsm === 'function' ? rsumSaveAsm({}) : alert('Замените frontend/script.js из js.zip — старый файл не знает кнопки «Сохранить сборку».')" title="Забирает сборку с дорожки «Обмен»: клипы по порядку — миллион, сотни, тысячи, тенге (start, дубль сотен и end пропускаются) — в папки кусков; потом кладёт следующую сборку"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Сохранить сборку</span></button>
                 </div>
                 <div id="rsumAsm" class="rsum-asm" style="display:none">
+                    <div class="rsum-logic">
+                        <div class="listen-lang listen-lang--sm" id="rsumLogic"><button data-l="1" onclick="rsumSetLogic(1)" title="Обычные сборки по таблице: миллионы · сотни · тысячи · сотни · тенге">Логика 1</button><button data-l="2" onclick="rsumSetLogic(2)" title="Сотни тысяч: на «Обмене» «1 млн · N тыс · 1 тенге», меняется только средний клип (100, 200 … 900)">Логика 2 · сотни тысяч</button></div>
+                        <span class="tts-dim" id="rsumLogicHint"></span>
+                    </div>
                     <div class="rsum-asm__head">
                         <div class="rsum-asm__stat"><b id="rsumAsmDone">0</b><span>сохранено</span></div>
                         <div class="rsum-asm__stat"><b id="rsumAsmLeft">0</b><span>осталось</span></div>
@@ -536,16 +561,26 @@
                         </div>
                     </div>
                 </div>
-            </div>
-            <div id="rsumRun" class="bsynth-run" style="display:none">
-                <div class="bsynth-run__head"><b id="rsumStage"></b><span id="rsumPct" class="tts-dim"></span></div>
-                <div class="bsynth-bar"><i id="rsumBar"></i></div>
-                <div id="rsumSteps" class="rsum-steps"></div>
-                <div id="rsumMsg" class="clone-bad"></div>
-                <div id="rsumSummary"></div>
-                <div class="field-row">
-                    <button class="custom-alert-btn" id="btnRsumStop" onclick="rsumStop()">Остановить</button>
-                    <button class="custom-alert-btn" onclick="pywebview.api.rsum_open_folder()">Открыть папку</button>
+</div>
+                <div class="rsum-pane" data-p="audit" style="display:none">
+                    <div class="rsum-audit__top">
+                        <div class="rsum-audit__chips" id="rsumAuditChips"></div>
+                        <button type="button" class="rsum-btn rsum-btn--aud rsum-btn--sm" onclick="rsumAuditLoad()" title="Перечитать папку кусков"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg><span>Обновить</span></button>
+                    </div>
+                    <div id="rsumAuditMiss" class="rsum-audit__miss"></div>
+                    <div class="rsum-player" id="rsumPlayer">
+                        <div class="rsum-player__now">
+                            <b id="rsumPlayName">—</b>
+                            <span id="rsumPlayWords" class="tts-dim">Выберите кусок в списке или нажмите Пробел</span>
+                        </div>
+                        <div class="rsum-player__ctl">
+                            <button type="button" class="rsum-pbtn" onclick="rsumAuditStep(-1)" title="Предыдущий (↑)"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5L9 12l10 7z"/></svg></button>
+                            <button type="button" class="rsum-pbtn rsum-pbtn--main" id="rsumPlayBtn" onclick="rsumAuditToggle()" title="Играть / стоп (Пробел)"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg></button>
+                            <button type="button" class="rsum-pbtn" onclick="rsumAuditStep(1)" title="Следующий (↓)"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
+                            <label class="rsum-player__auto" title="После куска сразу играет следующий"><input type="checkbox" id="rsumPlayAuto" checked> подряд</label>
+                        </div>
+                    </div>
+                    <div class="rsum-audit__list" id="rsumAuditList"></div>
                 </div>
             </div>
         </div>
@@ -1828,7 +1863,7 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=35"></script>
+    <script src="script.js?v=37"></script>
     <script src="tutorial.js?v=17"></script>
     <script src="listen.js?v=33"></script>
 </body>

@@ -1,0 +1,107 @@
+"""Аудит кусков сумм («Разбор записи сумм» → вкладка «Аудит»): каких сумм не хватает и быстрый плеер по классам.
+
+Что нужно — по таблице (все числа каждого класса, которые в ней встречаются), нет таблицы — стандартный набор (1–100 млн, 1–99 тыс,
+100…900, 100…900 тыс, 1–100 тенге). Что есть — куски разбора («1 - 100 млн/52.wav» …); поправленный («Финал») стоит вместо сырого, как в сборках.
+Плеер: каждый класс списком — число, название файла, число словами, откуда файл (сырой / «Финал»): на слух видно, то ли аудио стоит под названием."""
+import os
+import wave
+
+from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_find_sum_dirs, rs_sum_files
+
+AUD_CATS = ('million', 'hundred', 'thousand', 'hundred_thousand', 'tenge')
+AUD_LABEL = {'million': 'млн', 'hundred': 'сотни', 'thousand': 'тыс', 'hundred_thousand': 'сот. тыс', 'tenge': 'тенге'}
+AUD_STD = {'million': range(1, 101), 'hundred': range(100, 1000, 100), 'thousand': range(1, 100),
+           'hundred_thousand': range(100, 1000, 100), 'tenge': range(1, 101)}
+
+
+def aud_expected(tdata):
+    """{класс: {числа}} — что нужно по таблице; таблицы нет (или в ней нет сумм) — стандартный набор."""
+    out = {}
+    for ph in (tdata or {}).get("phrases", []):
+        for c in ph.get("cells", []):
+            cat = c.get("cat")
+            if c.get("num", True) and cat and cat[0] in AUD_LABEL:
+                out.setdefault(cat[0], set()).add(int(cat[1]))
+    return out or {c: set(r) for c, r in AUD_STD.items()}
+
+
+def aud_words(cat, n):
+    """Число словами с классом: 52 млн → «пятьдесят два миллиона», 21 тыс → «двадцать одна тысяча»."""
+    from core.num_words import ru_plural, ru_words
+    if cat == 'million':
+        return f'{ru_words(n)} {ru_plural(n, "миллион", "миллиона", "миллионов")}'
+    if cat == 'thousand':
+        return f'{ru_words(n, fem=True)} {ru_plural(n, "тысяча", "тысячи", "тысяч")}'
+    if cat == 'hundred_thousand':
+        return f'{ru_words(n)} тысяч'
+    if cat == 'tenge':
+        return f'{ru_words(n, fem=True)} тенге'
+    return ru_words(n)
+
+
+def aud_dur(path):
+    """Длина wav в секундах (по заголовку) или None."""
+    try:
+        with wave.open(path, 'rb') as w:
+            return round(w.getnframes() / float(w.getframerate()), 2)
+    except Exception:
+        return None
+
+
+class RsumAuditMixin:
+    """Вкладка «Аудит» окна разбора сумм: недостающие суммы и плеер по классам."""
+
+    def _aud_files(self):
+        """{класс: {число: (путь, 'final' | 'raw')}} — как в сборках: «Финал» поверх сырых. Папка — та, что выбрана в окне разбора."""
+        out = self._rsum().get("out")
+        if not out or not os.path.isdir(out):
+            return {}
+        res = {c: {n: (p, 'raw') for n, p in d.items()} for c, d in rs_sum_files(rs_find_sum_dirs(out)).items()}
+        fin = rs_sum_files({c: os.path.join(rs_final_dir(out), sub) for c, sub in RS_CAT_DIRS.items()})
+        for c, d in fin.items():
+            res.setdefault(c, {}).update({n: (p, 'final') for n, p in d.items()})
+        return res
+
+    def rsum_audit(self):
+        """Что нужно, что есть, чего нет — по классам, со списком для плеера."""
+        st = self._rsum()
+        if not st.get("out") or not os.path.isdir(st["out"]):
+            return {"error": "Куски ещё не нарезаны: выберите запись и таблицу на вкладке «Разбор» (или укажите готовую папку кусков)."}
+        need, have = aud_expected(st.get("tdata")), self._aud_files()
+        classes, miss_total, have_total = [], 0, 0
+        for cat in AUD_CATS:
+            want, got = need.get(cat, set()), have.get(cat, {})
+            if not want and not got:
+                continue
+            nums = sorted(want | set(got), key=lambda n: (n == 0, n))
+            items = []
+            for n in nums:
+                it = {"n": n, "words": aud_words(cat, n), "miss": n not in got, "extra": n not in want}
+                if n in got:
+                    p, src = got[n]
+                    it.update({"name": os.path.basename(p), "src": src, "dur": aud_dur(p)})
+                items.append(it)
+            missing = [n for n in sorted(want) if n not in got]
+            have_total += len([n for n in want if n in got])
+            miss_total += len(missing)
+            classes.append({"cat": cat, "label": AUD_LABEL[cat], "need": len(want), "have": len([n for n in want if n in got]),
+                            "missing": missing, "extra": [n for n in sorted(got) if n not in want],
+                            "final": len([1 for n in got if got[n][1] == 'final']), "items": items})
+        return {"ok": True, "out": st["out"], "from_table": bool(st.get("tdata")), "classes": classes,
+                "missing_total": miss_total, "have_total": have_total}
+
+    def rsum_audit_play(self, cat, n):
+        """Сыграть кусок класса cat с числом n (тот, что стоит в сборках: «Финал» или сырой)."""
+        got = (self._aud_files().get(str(cat)) or {}).get(int(n))
+        if not got or not os.path.exists(got[0]):
+            return {"error": "Файла нет."}
+        self.player.stop()
+        self.player.play(got[0])
+        return {"ok": True, "name": os.path.basename(got[0]), "src": got[1], "dur": aud_dur(got[0])}
+
+    def rsum_audit_stop(self):
+        try:
+            self.player.stop()
+        except Exception:
+            pass
+        return {"ok": True}

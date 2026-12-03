@@ -379,3 +379,130 @@ def test_skipped_rows_visible_put_row_and_undo_relays(setup):
     assert a.rsum_loop_export()["ok"]
     u = a.rsum_loop_undo()
     assert u["ok"] and u["relaid"] and fake.names('Обмен') == ['2', '200', '2', '200', '2']             # отмена вернула сборку на «Обмен»
+
+
+def _l2_prepare_files(out):
+    """Сотни тысяч: сырые 100/200/300 тыс; 100 тыс уже поправлена (в «Финале», подрезана и громче на 6 дБ)."""
+    from pydub import AudioSegment
+    d = os.path.join(out, '100 - 900 тыс')
+    os.makedirs(d, exist_ok=True)
+    for n in (100, 200, 300):
+        _voice(os.path.join(d, f'{n}.wav'), 500, 600, 700, 150 + n // 10)
+    fin = os.path.join(out, 'Финал', '100 - 900 тыс', '100.wav')
+    os.makedirs(os.path.dirname(fin), exist_ok=True)
+    (AudioSegment.from_file(os.path.join(d, '100.wav'))[430:1190] + 6).export(fin, format='wav')
+    return d, fin
+
+
+def test_logic2_toggle_and_state(setup):
+    """Переключатель логик: во второй — 9 чисел (100…900 тыс), готовая 100 в «Финале» уже сохранена, следующее — 200; логика запоминается в цикл.json."""
+    a, st, fake = setup
+    out = st["out"]
+    _l2_prepare_files(out)
+    a.rsum_to_audacity()
+    s1 = a.rsum_loop_state()
+    assert s1["logic"] == 1 and s1["rows"] == 2
+    assert a.rsum_loop_logic(2) == {"ok": True, "logic": 2}
+    s = a.rsum_loop_state()
+    assert s["logic"] == 2 and s["rows"] == 9 and s["done"] == 1 and s["left"] == 8 and s["ready"] == 2 and s["l2_ref"]
+    assert [w["n"] for w in s["waiting"]] == [400, 500, 600, 700, 800, 900] and s["waiting"][0]["missing"] == ['400 сот. тыс']
+    assert s["next"]["n"] == 200 and s["next"]["total"] == 1_200_001
+    assert json.load(open(os.path.join(out, 'Сборки', 'цикл.json'), encoding='utf-8'))["logic"] == 2
+    assert a.rsum_loop_logic(1)["logic"] == 1 and a.rsum_loop_state()["rows"] == 2
+
+
+def test_logic2_exchange_only_middle_changes_and_saves(setup):
+    a, st, fake = setup
+    out = st["out"]
+    _l2_prepare_files(out)
+    a.rsum_to_audacity()
+    a.rsum_loop_logic(2)
+    r = a.rsum_loop_prepare(desk=True)
+    assert r["ok"] and r["n"] == 200 and r["total"] == 1_200_001 and r["order"] == ['1', '200', '1'], r
+    assert fake.names('Обмен') == ['1', '200', '1']                                          # 1 млн · 200 тыс · 1 тенге
+    assert a.rsum_loop_state()["current"]["n"] == 200
+    fin_mil = os.path.join(out, 'Финал', '1 - 100 млн', '1.wav')
+    fake.set_clips('Обмен', [(0.0, 0.5), (1.0, 1.5), (2.0, 2.5)], ['1', '200', '1.1'])
+    r = a.rsum_loop_export()
+    assert r["ok"] and r["logic"] == 2 and r["n"] == 200 and r["saved"] == [{"cat": "hundred_thousand", "n": 200}], r
+    assert os.path.exists(os.path.join(out, 'Финал', '100 - 900 тыс', '200.wav'))            # сохранён только средний
+    assert not os.path.exists(fin_mil) and not os.path.exists(os.path.join(out, 'Финал', '1 - 100 тенге', '1.wav'))
+    assert r["next"]["ok"] and r["next"]["n"] == 300 and fake.names('Обмен') == ['1', '300', '1']   # дальше — 300, крайние те же
+    assert a.rsum_loop_state()["done"] == 2
+    # число — по названию среднего клипа; и только средний клип (если остальные убрали)
+    fake.set_clips('Обмен', [(0.0, 0.5)], ['300'])
+    r = a.rsum_loop_export()
+    assert r["ok"] and r["n"] == 300 and os.path.exists(os.path.join(out, 'Финал', '100 - 900 тыс', '300.wav'))
+    assert r["next"].get("finished") and a.rsum_loop_state()["left"] == 6                    # 400…900 ждут кусков
+    # клипов не столько
+    fake.set_clips('Обмен', [(0.0, 0.5), (1.0, 1.5)], ['1', '300'])
+    r = a.rsum_loop_export()
+    assert "нужно три" in r["error"]
+
+
+def test_logic2_undo_relays_number_and_auto_trim_by_100(setup):
+    from pydub import AudioSegment
+    from core.tts_flow import TtsFlowMixin
+    a, st, fake = setup
+    out = st["out"]
+    d, fin = _l2_prepare_files(out)
+    a.rsum_to_audacity()
+    a.rsum_loop_logic(2)
+    seq = [{"role": 'piece', "cat": 'hundred_thousand', "n": 200, "path": os.path.join(d, '200.wav')}]
+    item = a._asm_items(seq)[0][1]
+    assert item != seq[0]["path"] and abs(len(AudioSegment.from_file(item)) - 760) <= 120       # подрезан по образцу 100 тыс (было 1800 мс)
+    assert abs(TtsFlowMixin._loudness(AudioSegment.from_file(item)) - TtsFlowMixin._loudness(AudioSegment.from_file(fin))) <= 1.5    # громкость — как у 100
+    a.rsum_loop_prepare(desk=True)
+    fake.set_clips('Обмен', [(0.0, 0.5), (1.0, 1.5), (2.0, 2.5)], ['1', '200', '1.1'])
+    assert a.rsum_loop_export()["ok"]
+    u = a.rsum_loop_undo()
+    assert u["ok"] and u["n"] == 200 and u["relaid"]
+    assert not os.path.exists(os.path.join(out, 'Финал', '100 - 900 тыс', '200.wav'))
+    assert fake.names('Обмен') == ['1', '200', '1']
+    assert "100…900" in a.rsum_loop_put(250)["error"] or "числа" in a.rsum_loop_put(250)["error"]
+    assert "не хватает кусков" in a.rsum_loop_put(400)["error"]
+
+
+def test_logic1_skips_hundred_thousand_rows(tmp_path):
+    """Строки «сотни тысяч» стандартной таблицы ведёт логика 2: в логике 1 их нет (100 строк из 109)."""
+    from core.raw_sums import rs_make_table, rs_read_table
+    from core.rsum_asm import l2_is_row
+    t = rs_read_table(rs_make_table(str(tmp_path / 't.xlsx')))
+    assert len(t["phrases"]) == 109 and sum(l2_is_row(p) for p in t["phrases"]) == 9
+
+
+def test_audit_missing_extra_final_and_play(setup):
+    """Аудит: чего не хватает по таблице, лишние файлы, «Финал» вместо сырого; плеер играет тот файл, что стоит в сборках."""
+    import types
+    a, st, fake = setup
+    out = st["out"]
+    os.remove(os.path.join(out, '1 - 100 млн', '2.wav'))                                      # нет «2 млн»
+    shutil_copy = __import__('shutil').copy
+    shutil_copy(os.path.join(out, '1 - 100 млн', '1.wav'), os.path.join(out, '1 - 100 млн', '7.wav'))     # лишний (в таблице нет 7 млн)
+    fin = os.path.join(out, 'Финал', '1 - 99 тыс')
+    os.makedirs(fin)
+    shutil_copy(os.path.join(out, '1 - 99 тыс', '1.wav'), os.path.join(fin, '1.wav'))
+    r = a.rsum_audit()
+    assert r["ok"] and r["from_table"] and r["missing_total"] == 1
+    cls = {c["cat"]: c for c in r["classes"]}
+    assert cls["million"]["missing"] == [2] and cls["million"]["extra"] == [3, 7] and cls["million"]["need"] == 2 and cls["million"]["have"] == 1    # в таблице 1 и 2 млн; 3 и 7 — лишние
+    assert cls["thousand"]["final"] == 1 and not cls["thousand"]["missing"] and not cls["tenge"]["missing"]
+    it = {i["n"]: i for i in cls["million"]["items"]}
+    assert it[2]["miss"] and it[2].get("name") is None and it[7]["extra"] and it[1]["name"] == '1.wav' and it[1]["src"] == 'raw'
+    assert it[1]["words"] == 'один миллион' and {i["n"]: i["words"] for i in cls["thousand"]["items"]}[2] == 'две тысячи'
+    assert {i["n"]: i["src"] for i in cls["thousand"]["items"]}[1] == 'final'
+    played = []
+    a.player = types.SimpleNamespace(stop=lambda: played.append('stop'), play=lambda p: played.append(p))
+    p = a.rsum_audit_play('thousand', 1)
+    assert p["ok"] and p["src"] == 'final' and played[-1] == os.path.join(fin, '1.wav') and 'dur' in p
+    assert a.rsum_audit_play('million', 2)["error"] and a.rsum_audit_play('million', 7)["ok"]
+    assert a.rsum_audit_stop()["ok"]
+
+
+def test_audit_without_table_uses_standard_set(setup):
+    a, st, fake = setup
+    st["tdata"] = None
+    r = a.rsum_audit()
+    cls = {c["cat"]: c for c in r["classes"]}
+    assert not r["from_table"] and cls["million"]["need"] == 100 and cls["thousand"]["need"] == 99 and cls["tenge"]["need"] == 100
+    assert cls["hundred"]["need"] == 9 and cls["hundred_thousand"]["need"] == 9 and r["missing_total"] > 0

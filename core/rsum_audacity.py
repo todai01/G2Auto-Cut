@@ -66,7 +66,10 @@ class RsumAudacityMixin:
         else:
             return {"error": "Audacity не открыл новый проект (команда «New»). Открытые проекты не тронуты — "
                              "откройте в Audacity «Файл → Создать» и нажмите ещё раз."}
-        r, pieces = self._loop_pick(set(self._loop_load().get("done", [])))
+        if self._loop_logic() == 2:
+            r, pieces = self._l2_pick()
+        else:
+            r, pieces = self._loop_pick(set(self._loop_load().get("done", [])))
         if r is not None:                                   # частота проекта — как у кусков сборки
             try:
                 from pydub import AudioSegment

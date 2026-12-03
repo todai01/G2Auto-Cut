@@ -21,6 +21,9 @@ TRACK_RAW, TRACK_DESK, TRACK_XCHG = 'Сырая запись', 'Сборка', '
 LOOP_GAP = 0.5            # с, пауза между кусками на «Обмене» (чтобы каждый кусок был своим клипом)
 DESK_GAP = 3.0            # с, место между start и end на «Сборке»
 LOOP_FILE = 'цикл.json'
+L2_CAT = 'hundred_thousand'                       # логика 2: «сотни тысяч» — 100…900 тыс; слева и справа фиксированные «1 млн» и «1 тенге»
+L2_NUMS = tuple(range(100, 1000, 100))
+L2_LEFT, L2_RIGHT = ('million', 1), ('tenge', 1)
 
 
 def asm_row_pieces(phrase, files):
@@ -34,6 +37,31 @@ def asm_row_pieces(phrase, files):
         p = (files.get(cl) or {}).get(n)
         (got if p else miss).append((cl, n, p) if p else f'{cl} {n}')
     got.sort(key=lambda x: ASM_ORDER.index(x[0]) if x[0] in ASM_ORDER else 99)          # порядок сборки, а не порядок ячеек таблицы
+    return got, miss
+
+
+def l2_is_row(phrase):
+    """Строка таблицы только про «сотни тысяч» (одно число 100…900 тыс, без млн / тысяч / тенге) — её ведёт логика 2, а не логика 1.
+    Обычная строка, где «сто тысяч» — часть суммы (50 млн … сто тысяч …), остаётся в логике 1."""
+    cats = [c.get("cat") for c in phrase.get("cells", []) if c.get("num", True) and c.get("cat")]
+    return bool(cats) and all(c[0] == L2_CAT for c in cats)
+
+
+def l2_total(n):
+    return L2_LEFT[1] * 1_000_000 + n * 1000 + L2_RIGHT[1]
+
+
+def l2_text(n):
+    from core.num_words import ru_words
+    return f'один миллион {ru_words(n)} тысяч одна тенге'
+
+
+def l2_pieces(n, files):
+    """Сборка логики 2: [(класс, число, путь)] — 1 млн · n тыс · 1 тенге — и чего нет."""
+    got, miss = [], []
+    for cl, k in (L2_LEFT, (L2_CAT, n), L2_RIGHT):
+        p = (files.get(cl) or {}).get(k)
+        (got if p else miss).append((cl, k, p) if p else f'{cl} {k}')
     return got, miss
 
 
@@ -136,6 +164,16 @@ class RsumAsmMixin:
                 start_loud = TtsFlowMixin._loudness(AudioSegment.from_file(st["ctx_start"]))
             except Exception:
                 start_loud = None
+        loud100 = None                                                          # громкость готовой 100 тыс — образец для всех сотен тысяч
+        if any(x["cat"] == L2_CAT and x["n"] != 100 for x in seq) and st.get("out"):
+            try:
+                from pydub import AudioSegment
+                from core.tts_flow import TtsFlowMixin
+                f100 = os.path.join(rs_final_dir(st["out"]), RS_CAT_DIRS[L2_CAT], '100.wav')
+                if os.path.exists(f100):
+                    loud100 = TtsFlowMixin._loudness(AudioSegment.from_file(f100))
+            except Exception:
+                loud100 = None
         items = []
         for k, x in enumerate(seq):
             src = x["path"]
@@ -162,6 +200,11 @@ class RsumAsmMixin:
                     if not d and sty:                                                # нет образца — общий стиль (если взят из другого проекта)
                         d = style_trim(src, x["cat"], sty["profile"], os.path.join(tmpd, f'{k}.wav'))
                         target = start_loud
+                    if x["cat"] == L2_CAT and x["n"] != 100 and loud100 is not None and (not ref or target is None):
+                        target = loud100                                             # сотни тысяч: громкость — по готовой 100 тыс
+                        if not d:                                                    # резать нечем — копия, чтобы поправить громкость, не трогая сырой
+                            d = os.path.join(tmpd, f'{k}.wav')
+                            shutil.copy2(src, d)
                     if d and target is not None:                                     # громкость — как у образца (или у start): куски сочетаются
                         from core.raw_sums import rs_normalize_file
                         rs_normalize_file(d, target)
@@ -175,7 +218,7 @@ class RsumAsmMixin:
         """Образец по правилу десятков: (число, сырой файл, файл в «Финале») или None — образца ещё нет (x1 не поправлен) или это x0 / x1."""
         from core.rsum_style import decade_ref
         from core.raw_sums import RS_CAT_DIRS, rs_final_dir
-        ref = decade_ref(cat, n)
+        ref = (100 if n != 100 and n % 100 == 0 else None) if cat == L2_CAT else decade_ref(cat, n)     # сотни тысяч — все по 100 тыс
         out = self._asm_st().get("out")
         if not ref or not out:
             return None
@@ -265,7 +308,7 @@ class RsumAsmMixin:
         tbl = st.get("tdata")
         waiting = 0
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
-            if r in done:
+            if r in done or l2_is_row(ph):
                 continue
             pieces, miss = asm_row_pieces(ph, files)
             if pieces and not miss:
@@ -278,19 +321,19 @@ class RsumAsmMixin:
         и что будет следующим."""
         st = self._asm_st()
         tbl = st.get("tdata")
-        rows = len(tbl["phrases"]) if tbl else 0
         state = self._loop_load() if self._asm_dir() else {"done": []}
+        if state.get("logic") == 2:
+            return self._l2_state(state)
+        l1 = [r for r, ph in enumerate(tbl["phrases"]) if not l2_is_row(ph)] if tbl else []        # строки «сотни тысяч» ведёт логика 2
+        rows = len(l1)
         done = set(state.get("done", []))
         files = self._asm_files() if st.get("out") else {}
-        from core.raw_sums import rs_final_dir, rs_saved_set
+        from core.raw_sums import rs_saved_set
         saved = rs_saved_set(st["out"]) if st.get("out") else set()
-        fin = os.path.normpath(rs_final_dir(st["out"])) if st.get("out") else None
-        is_fin = lambda p_: bool(fin and p_ and os.path.normpath(p_).startswith(fin + os.sep))
-        chips = lambda seq: [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": is_fin(x.get("path")),
-                              "auto": not is_fin(x.get("path")) and bool(self._asm_ref(x["cat"], x["n"]))} for x in seq]
+        chips = self._asm_chips
         ready, nxt, waiting = 0, None, []
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
-            if r in done:
+            if r in done or l2_is_row(ph):
                 continue
             pieces, miss = asm_row_pieces(ph, files)
             if pieces and not miss:
@@ -306,11 +349,197 @@ class RsumAsmMixin:
             cur = {"row": state["row"], "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
         from core.rsum_style import style_load
         sty = style_load()
-        return {"waiting": waiting, "style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
+        return {"logic": 1, "waiting": waiting, "style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
                           "left": sty["profile"].get("all", {}).get("left"), "right": sty["profile"].get("all", {}).get("right")} if sty else None,
                 "project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
-                "rows": rows, "done": len(done), "left": max(0, rows - len(done)), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
+                "rows": rows, "done": len(done & set(l1)), "left": max(0, rows - len(done & set(l1))), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
                 "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio"))}
+
+    def _asm_chips(self, seq):
+        """Куски сборки для панели: число, класс, дубль, «поправлен» (лежит в «Финале»), «подрезан автоматически» (есть образец)."""
+        from core.raw_sums import rs_final_dir
+        out = self._asm_st().get("out")
+        fin = os.path.normpath(rs_final_dir(out)) if out else None
+        is_fin = lambda p_: bool(fin and p_ and os.path.normpath(p_).startswith(fin + os.sep))
+        return [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": is_fin(x.get("path")),
+                 "auto": not is_fin(x.get("path")) and bool(self._asm_ref(x["cat"], x["n"]))} for x in seq]
+
+    # ---------------------------------------------------------------- логика 2: сотни тысяч (1 млн · N тыс · 1 тенге)
+    def _loop_logic(self):
+        return 2 if (self._loop_load().get("logic") == 2 if self._asm_dir() else False) else 1
+
+    def rsum_loop_logic(self, logic):
+        """Переключатель логик: 1 — обычные сборки по таблице; 2 — «сотни тысяч»: на «Обмене» 1 млн · N тыс · 1 тенге, меняется только средний клип (N = 100…900)."""
+        if not self._asm_dir():
+            return {"error": "Нужны куски разбора."}
+        state = self._loop_load()
+        state["logic"] = 2 if int(logic) == 2 else 1
+        self._loop_save(state)
+        return {"ok": True, "logic": state["logic"]}
+
+    def _l2_saved(self):
+        """Какие из 100…900 тыс уже поправлены и лежат в «Финале»."""
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_sum_files
+        out = self._asm_st().get("out")
+        if not out:
+            return set()
+        got = rs_sum_files({L2_CAT: os.path.join(rs_final_dir(out), RS_CAT_DIRS[L2_CAT])}).get(L2_CAT) or {}
+        return {n for n in got if n in L2_NUMS}
+
+    def _l2_pick(self, skip=()):
+        """Следующее число из 100…900 тыс, которое ещё не поправлено и у которого есть все куски: (n, куски) или (None, сколько ждёт кусков)."""
+        saved, files, waiting = self._l2_saved(), self._asm_files(), 0
+        for n in L2_NUMS:
+            if n in saved or n in skip:
+                continue
+            pieces, miss = l2_pieces(n, files)
+            if not miss:
+                return n, pieces
+            waiting += 1
+        return None, waiting
+
+    def _l2_state(self, state):
+        st = self._asm_st()
+        saved, files = self._l2_saved(), (self._asm_files() if st.get("out") else {})
+        cur_l2 = state.get("l2") or {}
+        cur_n = cur_l2.get("n") if cur_l2.get("seq") and cur_l2.get("n") not in saved else None
+        ready, nxt, waiting = 0, None, []
+        for n in L2_NUMS:
+            if n in saved:
+                continue
+            pieces, miss = l2_pieces(n, files)
+            if not miss:
+                ready += 1
+                if nxt is None and n != cur_n:
+                    nxt = {"row": None, "n": n, "total": l2_total(n), "chips": self._asm_chips(loop_seq(pieces))}
+            else:
+                waiting.append({"row": None, "n": n, "missing": self._miss_names(miss)})
+        cur = {"row": None, "n": cur_n, "total": cur_l2.get("total"), "text": cur_l2.get("text"), "chips": self._asm_chips(cur_l2["seq"])} if cur_n else None
+        if state.get("seq") and state.get("custom"):
+            cur = {"row": None, "custom": True, "total": state.get("total"), "text": state.get("text"), "chips": self._asm_chips(state["seq"])}
+        from core.rsum_style import style_load
+        sty = style_load()
+        return {"logic": 2, "waiting": waiting, "style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
+                          "left": sty["profile"].get("all", {}).get("left"), "right": sty["profile"].get("all", {}).get("right")} if sty else None,
+                "project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
+                "rows": len(L2_NUMS), "done": len(saved), "left": len(L2_NUMS) - len(saved), "ready": ready, "current": cur, "next": nxt,
+                "saved_n": len(saved), "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio")),
+                "l2_ref": 100 in saved}
+
+    def _l2_prepare(self, create=False, desk=False, n=None):
+        """Логика 2: на «Обмен» — 1 млн · N тыс · 1 тенге (N — следующее неподправленное из 100…900 или заданное). Крайние клипы — те же готовые
+        файлы, меняется только средний; он подрезан по образцу 100 тыс (если она в «Финале») и по громкости равен ей."""
+        st = self._asm_st()
+        if not self._asm_dir():
+            return {"error": "Нужны куски разбора."}
+        state = self._loop_load()
+        files = self._asm_files()
+        if n is not None:
+            n = int(n)
+            if n not in L2_NUMS:
+                return {"error": f"В логике 2 числа — {L2_NUMS[0]}…{L2_NUMS[-1]} тысяч по сотне (100, 200 … 900), а не {n}."}
+            pieces, miss = l2_pieces(n, files)
+            if miss:
+                return {"error": f"Для {n} тыс не хватает кусков: {', '.join(self._miss_names(miss))}. "
+                                 "«1 млн» и «1 тенге» — из «Финала» или из разбора, «N тыс» — из разбора («100 - 900 тыс»)."}
+        else:
+            n, pieces = self._l2_pick()
+            if n is None:
+                return {"finished": True, "done": len(self._l2_saved()), "waiting": pieces,
+                        "message": "Все сотни тысяч (100…900) уже поправлены." if not pieces else
+                                   f"Ждут кусков: {pieces} (нужны «1 млн», «1 тенге» и «N тыс» в «100 - 900 тыс»)."}
+        r = self._xchg_put(loop_seq(pieces), create, desk)
+        if r.get("error"):
+            return r
+        seq = loop_seq(pieces)
+        state.pop("custom", None)
+        state["l2"] = {"n": n, "total": l2_total(n), "text": l2_text(n), "seq": seq}
+        self._loop_save(state)
+        out = {"ok": True, "row": None, "n": n, "total": l2_total(n), "text": l2_text(n), "pieces": 3,
+               "order": [str(x["n"]) for x in seq], "logic": 2}
+        out.update({k: v for k, v in r.items() if k == "warn"})
+        return out
+
+    def _l2_export(self, n=None):
+        """Логика 2: из клипов «Обмена» сохраняется ТОЛЬКО средний (N тыс) → «Финал/100 - 900 тыс/N.wav»; крайние — «1 млн» и «1 тенге» — не трогаются.
+        N — по названию среднего клипа («300», «300.1»), иначе та сборка, что положила программа (или n, если его указали)."""
+        import re
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        st = self._asm_st()
+        state = self._loop_load()
+        if not self._ensure_audacity_ready():
+            return {"error": "Audacity не отвечает."}
+        ti, clips, _e = self._loop_clips(TRACK_XCHG)
+        if ti is None:
+            return {"error": _e}
+        if not clips:
+            return {"error": "На дорожке «Обмен» нет клипов — спустите туда готовую сборку."}
+        names = list(getattr(self, '_loop_clip_names', []) or [])
+        known = len(names) == len(clips) and all(x for x in names)
+        body = [k for k in range(len(clips)) if not (known and names[k].lower().split('.')[0] in ('start', 'end'))] if known else list(range(len(clips)))
+        if known and len(body) in (1, 3):
+            mid = body[1] if len(body) == 3 else body[0]
+        elif not known:                                       # названий нет — по числу клипов (со start / end или без)
+            has = lambda k: bool(st.get(k) and os.path.exists(st[k]))
+            mid = None
+            for ws, we in ((True, True), (False, False), (True, False), (False, True)):
+                if (ws and not has("ctx_start")) or (we and not has("ctx_end")):
+                    continue
+                if len(clips) == 3 + ws + we:
+                    mid = ws + 1
+                    break
+            if mid is None and len(clips) == 1:
+                mid = 0
+        else:
+            mid = None
+        if mid is None:
+            return {"error": f"На дорожке «Обмен» клипов: {len(clips)}. В логике 2 нужно три — «1 млн · N тыс · 1 тенге» (можно со start / end) — "
+                             "или один средний. Не склеивайте клипы и не удаляйте крайние."}
+        cur = (state.get("l2") or {}).get("n")
+        if n is None and known:
+            m = re.fullmatch(r'(\d+)(?:\.\d+)?', names[mid].strip())
+            if m and int(m.group(1)) in L2_NUMS:
+                n = int(m.group(1))
+        if n is None:
+            n = cur
+        if n is None or int(n) not in L2_NUMS:
+            return {"error": "Не знаю, какое число (100…900 тыс) в среднем клипе. Укажите число.", "ask": True}
+        n = int(n)
+        c0, c1, tmpd = clips[mid][0], clips[mid][1], tempfile.mkdtemp(prefix='gvox_rsum_exp_')
+        out_dir = st.get("out")
+        a = self.audacity
+        tmp = os.path.join(tmpd, f'{L2_CAT}_{n}.wav')
+        a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+        a.send_command(f'SelectTime: Start={c0:.3f} End={c1:.3f} RelativeTo=ProjectStart')
+        a.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')
+        for _ in range(50):
+            if os.path.exists(tmp) and os.path.getsize(tmp) > 44:
+                break
+            time.sleep(0.1)
+        else:
+            return {"error": f"Audacity не сохранил клип «{n} тыс» (команда Export2)."}
+        dst = os.path.join(rs_final_dir(out_dir), RS_CAT_DIRS[L2_CAT], f'{n}.wav')
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        undo = {"row": None, "n": n, "files": []}
+        undo_dir = os.path.join(self._asm_dir(), 'отмена')
+        shutil.rmtree(undo_dir, ignore_errors=True)
+        os.makedirs(undo_dir, exist_ok=True)
+        rel = os.path.relpath(dst, out_dir)
+        had = os.path.exists(dst)
+        if had:
+            os.makedirs(os.path.dirname(os.path.join(undo_dir, rel)), exist_ok=True)
+            shutil.copy2(dst, os.path.join(undo_dir, rel))
+        undo["files"].append({"rel": rel, "had": had})
+        shutil.copy2(tmp, dst + '.part')
+        os.replace(dst + '.part', dst)
+        a.send_command('SelectNone:')
+        l2 = state.get("l2") or {}
+        state["undo"] = undo
+        l2["seq"] = None
+        state["l2"] = l2
+        self._loop_save(state)
+        nxt = self._l2_prepare(desk=True)
+        return {"ok": True, "saved": [{"cat": L2_CAT, "n": n}], "row": None, "n": n, "logic": 2, "total": l2_total(n), "text": l2_text(n), "next": nxt}
 
     def _loop_lay(self, items, ti, name, gap):
         """Куски — на дорожку: каждый — своим файлом «<метка>.wav» (так клип в Audacity называется по числу: «1», «100», «start»),
@@ -381,12 +610,37 @@ class RsumAsmMixin:
         """Положить на «Обмен» сборку № row (с 0) — выбрать самому, если программа дала не ту / пропустила строку."""
         return self.rsum_loop_prepare(desk=True, row=int(row))
 
+    def _xchg_put(self, seq, create=False, desk=False):
+        """Куски seq — на «Обмен» (прежнее содержимое дорожки убирается); desk — вернуть start / end на «Сборку», если она пуста.
+        → {} или {"error"} / {"warn"} (клипов вышло не столько, сколько положили)."""
+        if not self._ensure_audacity_ready():
+            return {"error": "Audacity не отвечает. Откройте проект («В Audacity»)."}
+        ti, clips, end_t = self._loop_clips(TRACK_XCHG)
+        if ti is None and not create:
+            return {"error": end_t}
+        a = self.audacity
+        if ti is not None and (clips or end_t >= 0.01):                 # прежняя сборка — убрать целиком
+            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+            a.send_command(f'SelectTime: Start=0 End={max(end_t, max((c1 for _c0, c1 in clips), default=0)) + 1:.3f} RelativeTo=ProjectStart')
+            a.send_command('Delete:')
+        ti, _spots = self._loop_lay(self._asm_items(seq), ti, TRACK_XCHG, LOOP_GAP)
+        if desk:
+            self._loop_desk()
+        got = self._loop_clips(TRACK_XCHG)[1]
+        if got is not None and got and len(got) != len(seq):              # клипы слились / лишние: Audacity сообщил не столько, сколько положили
+            return {"warn": f"На «Обмене» клипов {len(got)}, а положено {len(seq)}: возможно, часть клипов слилась."}
+        return {}
+
     def rsum_loop_prepare(self, create=False, desk=False, row=None):
         """Кладёт на «Обмен» следующую сборку (прежнее содержимое дорожки убирается). create — дорожки «Обмен» ещё нет (новый проект),
-        desk — вернуть start / end на «Сборку», если она пуста (после сохранения сборки)."""
+        desk — вернуть start / end на «Сборку», если она пуста (после сохранения сборки). В логике 2 row — число тысяч (100…900)."""
         st = self._asm_st()
         d = self._asm_dir()
-        if not d or not st.get("tdata"):
+        if not d:
+            return {"error": "Нужны куски разбора и таблица."}
+        if self._loop_logic() == 2:
+            return self._l2_prepare(create, desk, row)
+        if not st.get("tdata"):
             return {"error": "Нужны куски разбора и таблица."}
         state = self._loop_load()
         if row is not None:
@@ -403,30 +657,19 @@ class RsumAsmMixin:
         if r is None:
             return {"finished": True, "done": len(state.get("done", [])), "waiting": pieces,
                     "message": "Все собранные суммы уже обработаны." + (f" Ждут кусков: {pieces}." if pieces else '')}
-        if not self._ensure_audacity_ready():
-            return {"error": "Audacity не отвечает. Откройте проект («В Audacity»)."}
         seq = loop_seq(pieces)
-        ti, clips, end_t = self._loop_clips(TRACK_XCHG)
-        if ti is None and not create:
-            return {"error": end_t}
-        a = self.audacity
-        if ti is not None and (clips or end_t >= 0.01):                 # прежняя сборка — убрать целиком
-            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
-            a.send_command(f'SelectTime: Start=0 End={max(end_t, max((c1 for _c0, c1 in clips), default=0)) + 1:.3f} RelativeTo=ProjectStart')
-            a.send_command('Delete:')
-        ti, _spots = self._loop_lay(self._asm_items(seq), ti, TRACK_XCHG, LOOP_GAP)
-        if desk:
-            self._loop_desk()
+        put = self._xchg_put(seq, create, desk)
+        if put.get("error"):
+            return put
         total = asm_total(pieces)
         text = ' '.join(c["text"] for c in st["tdata"]["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
         state.pop("custom", None)
         state.update({"row": r, "total": total, "text": text, "seq": seq})
         self._loop_save(state)
-        got = self._loop_clips(TRACK_XCHG)[1]
         out = {"ok": True, "row": r, "total": total, "text": text, "pieces": len([x for x in seq if x["role"] == 'piece']),
                "order": [f'{x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}
-        if got is not None and got and len(got) != len(seq):              # клипы слились / лишние: Audacity сообщил не столько, сколько положили
-            out["warn"] = f"На «Обмене» клипов {len(got)}, а положено {len(seq)}: возможно, часть клипов слилась."
+        if put.get("warn"):
+            out["warn"] = put["warn"]
         return out
 
     def _loop_row_seq(self, r):
@@ -480,7 +723,16 @@ class RsumAsmMixin:
             state["done"].remove(u["row"])
         state.pop("undo", None)
         self._loop_save(state)
-        out = {"ok": True, "restored": restored, "row": u.get("row")}
+        out = {"ok": True, "restored": restored, "row": u.get("row"), "n": u.get("n")}
+        if u.get("n") is not None:                                    # логика 2: отменённое число снова на «Обмене»
+            try:
+                r = self._l2_prepare(n=u["n"])
+                out["relaid"] = bool(r.get("ok"))
+                if r.get("error"):
+                    out["warn"] = r["error"]
+            except Exception as e:
+                out["warn"] = str(e)
+            return out
         if u.get("row") is not None:                                  # отменённая сборка снова на «Обмене» (иначе на дорожке оставалась следующая)
             try:
                 r = self.rsum_loop_prepare(row=u["row"])
@@ -520,6 +772,8 @@ class RsumAsmMixin:
         пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — спрашиваем (confirm / row — номер строки с 0)."""
         st = self._asm_st()
         state = self._loop_load()
+        if state.get("logic") == 2 and not (state.get("custom") and row is None):      # логика 2 (сумма из конструктора идёт по-старому)
+            return self._l2_export(row)
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает."}
         ti, clips, _e = self._loop_clips(TRACK_XCHG)

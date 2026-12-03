@@ -5391,10 +5391,25 @@ let isProcessing = false;
         let rsumWasNeed = false;
         async function openRsum() {
             document.getElementById('rsumOverlay').style.display = 'flex';
+            let tab = 'parse'; try { tab = localStorage.getItem('gvox_rsum_tab') || 'parse'; } catch (e) {}
+            rsumTab(tab);
             rsumEvent(await pywebview.api.rsum_state());
             rsumAsmRefresh();
         }
-        function closeRsum() { document.getElementById('rsumOverlay').style.display = 'none'; }
+        function closeRsum() {
+            document.getElementById('rsumOverlay').style.display = 'none';
+            rsumAuditStop();
+        }
+        // вкладки окна: Разбор (запись, таблица, нарезка) · Сборка (Audacity) · Аудит (чего не хватает, плеер по классам)
+        function rsumTab(p) {
+            if (!['parse', 'asm', 'audit'].includes(p)) p = 'parse';
+            document.querySelectorAll('#rsumTabs button').forEach(b => b.classList.toggle('is-on', b.dataset.p === p));
+            document.querySelectorAll('#rsumOverlay .rsum-pane').forEach(el => { el.style.display = el.dataset.p === p ? '' : 'none'; });
+            try { localStorage.setItem('gvox_rsum_tab', p); } catch (e) {}
+            if (p !== 'audit') rsumAuditStop();
+            if (p === 'audit') rsumAuditLoad();
+            else if (p === 'asm') rsumAsmRefresh();
+        }
         async function rsumPickAudio() {
             let r = await pywebview.api.rsum_pick_audio();
             if (r && r.error) { if (r.error !== 'cancel') showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
@@ -5485,6 +5500,101 @@ let isProcessing = false;
         }
         const RSUM_CHIP = { million: 'млн', hundred_thousand: 'сот. тыс', hundred: 'сотни', thousand: 'тыс', tenge: 'тенге' };
         const rsumNum = n => n == null ? '—' : Number(n).toLocaleString('ru-RU');
+        // ---- вкладка «Аудит»: что из сумм не хватает + быстрый плеер по классам (название файла, число словами, откуда файл) ----
+        let rsumAud = { data: null, cat: null, cur: -1, tok: 0, timer: null, playing: false };
+        function rsumRanges(nums) {                    // [47, 48, 49, 93] → «47–49, 93»
+            let out = [], i = 0;
+            while (i < nums.length) {
+                let j = i; while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+                out.push(j - i >= 2 ? `${nums[i]}–${nums[j]}` : nums.slice(i, j + 1).join(', '));
+                i = j + 1;
+            }
+            return out.join(', ');
+        }
+        async function rsumAuditLoad() {
+            let r; try { r = await pywebview.api.rsum_audit(); } catch (e) { r = { error: String(e && e.message || e) }; }
+            let chips = document.getElementById('rsumAuditChips'), miss = document.getElementById('rsumAuditMiss'), list = document.getElementById('rsumAuditList');
+            if (!r || r.error) {
+                rsumAud.data = null; chips.innerHTML = '';
+                miss.innerHTML = `<span class="tts-dim">${escapeHtml(r && r.error || 'Не получилось')}</span> <a href="#" onclick="rsumPickOut(); return false;">указать папку кусков…</a>`;
+                list.innerHTML = ''; return;
+            }
+            rsumAud.data = r;
+            if (!r.classes.some(c => c.cat === rsumAud.cat)) rsumAud.cat = (r.classes.find(c => c.missing.length) || r.classes[0] || {}).cat || null;
+            rsumAuditRender();
+        }
+        function rsumAuditRender() {
+            let r = rsumAud.data; if (!r) return;
+            let chips = document.getElementById('rsumAuditChips'), miss = document.getElementById('rsumAuditMiss'), list = document.getElementById('rsumAuditList');
+            chips.innerHTML = r.classes.map(c => `<button type="button" class="rsum-achip rsum-chip--${c.cat}${c.cat === rsumAud.cat ? ' is-on' : ''}${c.missing.length ? ' is-bad' : ''}" onclick="rsumAuditCat('${c.cat}')" `
+                + `title="${c.missing.length ? 'не хватает: ' + c.missing.length : 'всё есть'}"><b>${escapeHtml(c.label)}</b><i>${c.have}/${c.need}</i></button>`).join('');
+            let bad = r.classes.filter(c => c.missing.length), extra = r.classes.filter(c => c.extra.length);
+            miss.innerHTML = (bad.length
+                ? `<div class="rsum-audit__bad"><b>Не хватает ${r.missing_total}:</b> ` + bad.map(c => `<span><u>${escapeHtml(c.label)}</u> ${rsumRanges(c.missing)}</span>`).join(' · ') + '</div>'
+                : `<div class="rsum-audit__ok">✓ Всё есть${r.from_table ? ' — по таблице' : ' — по стандартному набору'}: ${r.have_total} кусков</div>`)
+                + (extra.length ? `<div class="tts-dim">Вне таблицы: ` + extra.map(c => `${escapeHtml(c.label)} ${rsumRanges(c.extra)}`).join(' · ') + '</div>' : '');
+            let c = r.classes.find(x => x.cat === rsumAud.cat);
+            list.innerHTML = c ? c.items.map((it, k) => it.miss
+                ? `<div class="rsum-arow is-miss"><span></span><span class="rsum-arow__n">${it.n}</span><span class="rsum-arow__name">нет файла</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span></div>`
+                : `<div class="rsum-arow${it.extra ? ' is-extra' : ''}${k === rsumAud.cur ? ' is-cur' : ''}" data-k="${k}" onclick="rsumAuditPlay(${k})">`
+                    + `<span class="rsum-arow__play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="rsum-arow__n">${it.n}</span>`
+                    + `<span class="rsum-arow__name">${escapeHtml(it.name)}</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span>`
+                    + `<span class="rsum-arow__tag${it.src === 'final' ? ' is-final' : ''}">${it.src === 'final' ? 'Финал' : 'сырой'}</span>`
+                    + `<span class="rsum-arow__d">${it.dur != null ? String(it.dur).replace('.', ',') + ' с' : ''}</span></div>`).join('') : '';
+        }
+        function rsumAuditCat(cat) { rsumAuditStop(); rsumAud.cat = cat; rsumAud.cur = -1; rsumAuditNow(null); rsumAuditRender(); }
+        function rsumAuditItems() { let c = rsumAud.data && rsumAud.data.classes.find(x => x.cat === rsumAud.cat); return c ? c.items : []; }
+        function rsumAuditNow(it) {
+            document.getElementById('rsumPlayName').innerText = it ? it.name : '—';
+            document.getElementById('rsumPlayWords').innerText = it ? `${it.n} · ${it.words}${it.src === 'final' ? ' · Финал' : ''}` : 'Выберите кусок в списке или нажмите Пробел';
+            let b = document.getElementById('rsumPlayBtn');
+            if (b) b.innerHTML = rsumAud.playing ? '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>';
+        }
+        async function rsumAuditPlay(k) {
+            let items = rsumAuditItems(), it = items[k];
+            if (!it || it.miss) return;
+            let tok = ++rsumAud.tok; clearTimeout(rsumAud.timer);
+            rsumAud.cur = k; rsumAud.playing = true;
+            let r; try { r = await pywebview.api.rsum_audit_play(rsumAud.cat, it.n); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (tok !== rsumAud.tok) return;                     // за это время запустили другой
+            if (!r || r.error) { rsumAud.playing = false; showToast(r && r.error || 'Не получилось', 4000); rsumAuditNow(it); return; }
+            rsumAuditNow(it); rsumAuditRender();
+            let row = document.querySelector(`#rsumAuditList .rsum-arow[data-k="${k}"]`); if (row) row.scrollIntoView({ block: 'nearest' });
+            rsumAud.timer = setTimeout(() => {
+                if (tok !== rsumAud.tok) return;
+                rsumAud.playing = false;
+                if (document.getElementById('rsumPlayAuto').checked && rsumAuditNext(k, 1) != null) rsumAuditStep(1); else { rsumAuditNow(it); }
+            }, Math.round(((r.dur || 1.5) + 0.25) * 1000));
+        }
+        function rsumAuditNext(k, d) {                     // следующий / прежний кусок, у которого есть файл
+            let items = rsumAuditItems();
+            for (let i = k + d; i >= 0 && i < items.length; i += d) if (!items[i].miss) return i;
+            return null;
+        }
+        function rsumAuditStep(d) {
+            let k = rsumAuditNext(rsumAud.cur < 0 ? (d > 0 ? -1 : rsumAuditItems().length) : rsumAud.cur, d);
+            if (k != null) rsumAuditPlay(k);
+        }
+        function rsumAuditToggle() {
+            if (rsumAud.playing) { rsumAuditStop(); rsumAuditNow(rsumAuditItems()[rsumAud.cur] || null); return; }
+            let k = rsumAud.cur >= 0 ? rsumAud.cur : rsumAuditNext(-1, 1);
+            if (k != null) rsumAuditPlay(k);
+        }
+        function rsumAuditStop() {
+            rsumAud.tok++; clearTimeout(rsumAud.timer);
+            if (rsumAud.playing) { rsumAud.playing = false; try { pywebview.api.rsum_audit_stop(); } catch (e) {} }
+            rsumAuditRender();
+        }
+        document.addEventListener('keydown', e => {      // плеер: ↑ ↓ — кусок, Пробел — играть / стоп (только на вкладке «Аудит»)
+            let ov = document.getElementById('rsumOverlay');
+            if (!ov || ov.style.display !== 'flex') return;
+            let pane = ov.querySelector('.rsum-pane[data-p="audit"]');
+            if (!pane || pane.style.display === 'none') return;
+            if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target.tagName || ''))) return;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); rsumAuditStep(1); }
+            else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); rsumAuditStep(-1); }
+            else if (e.key === ' ') { e.preventDefault(); rsumAuditToggle(); }
+        });
         let rsumAsmSt = null, rsumAsmT = null, rsumAsmAt = 0, rsumAnim = false;
         function rsumAsmSoon() {                       // во время разбора состояние приходит часто — панель не чаще раза в 3 с
             clearTimeout(rsumAsmT);
@@ -5513,17 +5623,20 @@ let isProcessing = false;
             $('rsumAsmPct').innerText = pct + '%';
             $('rsumAsmArc').style.strokeDashoffset = String(97.4 * (1 - pct / 100));
             let c = r.current;
+            let l2 = r.logic === 2;
+            document.querySelectorAll('#rsumLogic button').forEach(b => b.classList.toggle('is-on', Number(b.dataset.l) === (l2 ? 2 : 1)));
+            $('rsumLogicHint').innerText = l2 ? '1 млн · N тыс · 1 тенге — меняется только средний клип' + (r.l2_ref ? '' : ' · нет готовой 100 тыс в «Финале» — подрезки и громкости по образцу не будет') : '';
             $('rsumAsmNow').innerHTML = c
-                ? `<span class="rsum-asm__tag">Сейчас</span><span>${c.custom ? 'сумма из конструктора' : `сборка № ${c.row + 1} из ${r.rows}`}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>`
+                ? `<span class="rsum-asm__tag">Сейчас</span><span>${c.custom ? 'сумма из конструктора' : l2 ? `${c.n} тыс из 100…900` : `сборка № ${c.row + 1} из ${r.rows}`}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>`
                 : (r.left ? `<span class="rsum-asm__tag is-idle">Ждёт</span><span>${r.ready ? 'Нажмите «В Audacity» — первая сборка ляжет на «Обмен»' : 'Куски ещё нарезаются — сборки появятся по ходу разбора'}</span>`
-                    : '<span class="rsum-asm__tag is-ok">Готово</span><span>Все сборки сохранены</span>');
+                    : `<span class="rsum-asm__tag is-ok">Готово</span><span>${l2 ? 'Все сотни тысяч сохранены' : 'Все сборки сохранены'}</span>`);
             $('rsumLaneDesk').innerHTML = (r.start ? '<span class="rsum-chip rsum-chip--ctx"><b>start</b></span>' : '') + '<span class="rsum-aud__gap"></span>'
                 + (r.end ? '<span class="rsum-chip rsum-chip--ctx"><b>end</b></span>' : '');
             $('rsumLaneX').innerHTML = c ? rsumChips(c.chips) : '<span class="rsum-aud__empty">пусто</span>';
             $('rsumAud').classList.toggle('has-raw', !!r.raw);
             let w = r.waiting || [];
-            $('rsumWait').innerHTML = (w.length ? `<span class="rsum-wait__bad" title="Программа пропускает эти сборки: у них нет нарезанных кусков. Следующая на «Обмене» — первая из тех, где всё есть.">⚠ пропущены, нет кусков: ${w.map(x => `№ ${x.row + 1} — ${escapeHtml(x.missing.join(', ') || '?')}`).join(' · ')}</span> ` : '')
-                + `<a href="#" onclick="rsumPickRow(); return false;" title="Положить на «Обмен» сборку с любым номером">выбрать сборку №…</a>`;
+            $('rsumWait').innerHTML = (w.length ? `<span class="rsum-wait__bad" title="Программа пропускает эти сборки: у них нет нарезанных кусков. Следующая на «Обмене» — первая из тех, где всё есть.">⚠ пропущены, нет кусков: ${w.map(x => `${l2 ? `${x.n} тыс` : `№ ${x.row + 1}`} — ${escapeHtml(x.missing.join(', ') || '?')}`).join(' · ')}</span> ` : '')
+                + `<a href="#" onclick="rsumPickRow(); return false;" title="${l2 ? 'Положить на «Обмен» любое число из 100…900' : 'Положить на «Обмен» сборку с любым номером'}">${l2 ? 'выбрать число…' : 'выбрать сборку №…'}</a>`;
             let sty = r.style;
             $('rsumStyle').innerHTML = sty
                 ? `<span title="Куски проекта подрезаются по тому, как вы правили проект «${escapeHtml(sty.source)}»: до голоса ${sty.left} мс, после ${sty.right} мс (по ${sty.n} кускам)">✂ стиль правок: <b>${escapeHtml(sty.source)}</b></span> <a href="#" onclick="rsumStyleOff(); return false;">выкл</a> · <a href="#" onclick="rsumStylePick(); return false;">другой…</a>`
@@ -5602,14 +5715,32 @@ let isProcessing = false;
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             showToast(`На «Обмене»: ${rsumNum(r.total)}. Поправьте в Audacity, спустите обратно и нажмите «Сохранить сборку»`, 7000);
         }
+        async function rsumSetLogic(n) {
+            if (rsumAnim || (rsumAsmSt && rsumAsmSt.logic === n)) return;
+            let r; try { r = await pywebview.api.rsum_loop_logic(n); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            await rsumAsmRefresh();
+            let st = rsumAsmSt || {}, up = st.next || st.current;
+            if (!up) return;
+            let what = n === 2 ? `<b>${up.n} тыс</b> — «1 млн · ${up.n} тыс · 1 тенге»` : `сборка № ${up.row + 1}`;
+            if (!(await showBeautifulConfirm(`<b>Логика ${n}.</b> Положить на «Обмен» ${what}?<br><br><span class="tts-dim">Прежнее содержимое «Обмена» заменится — если там несохранённая сборка, нажмите «Позже» и сначала сохраните её.</span>`, 'Положить', 'Позже'))) return;
+            rsumAnim = true; rsumAudSay('Кладу сборку на «Обмен»…', true);
+            let p; try { p = await pywebview.api.rsum_loop_prepare(false, true, null); } catch (e) { p = { error: String(e && e.message || e) }; }
+            rsumAnim = false; await rsumAsmRefresh();
+            if (!p || p.error) { showBeautifulAlert('⚠️ ' + escapeHtml(p && p.error || 'Не получилось')); return; }
+            if (p.finished) { showToast(p.message || 'Сборок для этой логики нет', 6000); return; }
+            showToast(n === 2 ? `На «Обмене»: ${p.n} тыс — ${rsumNum(p.total)}` : `На «Обмене»: сборка № ${p.row + 1} — ${rsumNum(p.total)}`, 6000);
+        }
         async function rsumPickRow() {
-            let row = await rsumAskRow('Номер сборки (строки таблицы), которую положить на «Обмен». Прежнее содержимое «Обмена» заменится.');
+            let l2 = rsumAsmSt && rsumAsmSt.logic === 2;
+            let row = await rsumAskRow(l2 ? 'Какое число тысяч положить на «Обмен» (100, 200 … 900). Прежнее содержимое «Обмена» заменится.'
+                : 'Номер сборки (строки таблицы), которую положить на «Обмен». Прежнее содержимое «Обмена» заменится.', l2);
             if (row == null) return;
             rsumAnim = true; rsumAudSay('Кладу сборку на «Обмен»…', true);
             let r; try { r = await pywebview.api.rsum_loop_put(row); } catch (e) { r = { error: String(e && e.message || e) }; }
             rsumAnim = false; await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
-            showToast(`На «Обмене»: сборка № ${r.row + 1} — ${rsumNum(r.total)}`, 6000);
+            showToast(r.n != null ? `На «Обмене»: ${r.n} тыс — ${rsumNum(r.total)}` : `На «Обмене»: сборка № ${r.row + 1} — ${rsumNum(r.total)}`, 6000);
         }
         async function rsumStylePick() {
             let r = await pywebview.api.rsum_style_learn();
@@ -5642,21 +5773,22 @@ let isProcessing = false;
             await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             let f = r.first;
-            showToast(f ? `В Audacity: сборка № ${f.row + 1} — ${rsumNum(f.total)} на «Обмене». Перенесите на «Сборку», срежьте, спустите обратно и нажмите «Сохранить сборку»`
+            showToast(f ? `В Audacity: ${f.n != null ? f.n + ' тыс' : 'сборка № ' + (f.row + 1)} — ${rsumNum(f.total)} на «Обмене». Перенесите на «Сборку», срежьте, спустите обратно и нажмите «Сохранить сборку»`
                 : 'Проект в Audacity собран', 8000);
             if (r.warn) showBeautifulAlert(`<b>Проект собран</b><br><br><span class="clone-bad">${escapeHtml(r.warn)}</span>`
                 + (r.project ? `<br><br><span class="tts-dim">${escapeHtml(r.project)}</span>` : ''));
         }
         // «Сохранить сборку»: клипы дорожки «Обмен» по порядку → куски в папки; следующая сборка ложится на «Обмен» сама
         // номер сборки (строки таблицы) — спросить у пользователя; → номер с 0 или null
-        async function rsumAskRow(hint) {
+        async function rsumAskRow(hint, raw) {         // raw — число как есть (логика 2: 100…900), иначе номер строки таблицы → индекс с 0
             let total = (rsumAsmSt && rsumAsmSt.rows) || 0, v = null;
             if (typeof listenForm === 'function') {
-                let a = await listenForm('Какая сборка на «Обмене»?', hint + (total ? ` Строк в таблице: ${total}.` : ''), [{ label: 'Номер сборки', value: '', type: 'number' }], 'Сохранить');
+                let a = await listenForm(raw ? 'Какое число на «Обмене»?' : 'Какая сборка на «Обмене»?', hint + (!raw && total ? ` Строк в таблице: ${total}.` : ''),
+                    [{ label: raw ? 'Тысяч (100…900)' : 'Номер сборки', value: '', type: 'number' }], 'Сохранить');
                 v = a && a[0];
-            } else v = prompt('Номер сборки на «Обмене»:');
+            } else v = prompt(raw ? 'Число тысяч на «Обмене»:' : 'Номер сборки на «Обмене»:');
             let n = parseInt(v, 10);
-            return n >= 1 ? n - 1 : null;
+            return raw ? (n >= 1 ? n : null) : (n >= 1 ? n - 1 : null);
         }
         // «Сохранить сборку»: какая сборка на «Обмене» — по названиям клипов; нет названий — подтверждение; куски → в папки; следующая — на «Обмен»
         async function rsumSaveAsm(opts) {
@@ -5679,7 +5811,8 @@ let isProcessing = false;
             if (r && r.ask) {
                 done();
                 showBeautifulAlert('⚠️ ' + escapeHtml(r.error || ''));
-                let row = await rsumAskRow('Сборку по названиям клипов найти не удалось.');
+                let l2 = rsumAsmSt && rsumAsmSt.logic === 2;
+                let row = await rsumAskRow(l2 ? 'Число тысяч в среднем клипе (100, 200 … 900).' : 'Сборку по названиям клипов найти не удалось.', l2);
                 if (row != null) return rsumSaveAsm({ row });
                 return;
             }
@@ -5702,18 +5835,19 @@ let isProcessing = false;
                 return;
             }
             document.getElementById('rsumAudStatus').classList.remove('is-bad');
-            rsumAsmRefresh().then(() => rsumAudSay(`Сохранено: ${r.custom ? 'сумма из конструктора' : `сборка № ${r.row + 1}`} — ${rsumNum(r.total)}`, false));
+            let what = r.custom ? 'сумма из конструктора' : r.n != null ? `${r.n} тыс` : `сборка № ${r.row + 1}`;
+            rsumAsmRefresh().then(() => rsumAudSay(`Сохранено: ${what} — ${rsumNum(r.total)}`, false));
             rsumCtorInit();
             let nx = r.next || {};
-            showToast(`${r.custom ? 'Сумма из конструктора' : `Сборка № ${r.row + 1}`} — ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. `
-                + (nx.ok ? `Следующая на «Обмене»: № ${nx.row + 1} — ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 8000);
+            showToast(`${what[0].toUpperCase() + what.slice(1)} — ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. `
+                + (nx.ok ? `Следующая на «Обмене»: ${nx.n != null ? nx.n + ' тыс' : '№ ' + (nx.row + 1)} — ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 8000);
         }
         async function rsumUndoAsm() {
             if (!(await showBeautifulConfirm('Отменить последнее «Сохранить сборку»? Файлы кусков вернутся как были до него, сборка снова станет несделанной.', 'Отменить', 'Нет'))) return;
             let r = await pywebview.api.rsum_loop_undo();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             await rsumAsmRefresh(); rsumCtorInit();
-            showToast(`Отменено: возвращено файлов ${r.restored}` + (r.row != null ? ` · сборка № ${r.row + 1} снова не сделана${r.relaid ? ' и лежит на «Обмене»' : ''}` : ''), 7000);
+            showToast(`Отменено: возвращено файлов ${r.restored}` + (r.n != null ? ` · ${r.n} тыс снова не поправлена${r.relaid ? ' и лежит на «Обмене»' : ''}` : r.row != null ? ` · сборка № ${r.row + 1} снова не сделана${r.relaid ? ' и лежит на «Обмене»' : ''}` : ''), 7000);
             if (r.warn) showBeautifulAlert('⚠️ ' + escapeHtml(r.warn));
         }
         async function rsumStop() {
@@ -5797,13 +5931,14 @@ let isProcessing = false;
             let btn = $('btnRsumStart');
             btn.disabled = !(s.audio && t) || s.run;
             document.getElementById('btnRsumAud').disabled = !(s.ready || s.summary || s.out || s.audio);
+            let fb = document.getElementById('btnRsumFolder'); if (fb) fb.disabled = !(s.out || s.audio);
             $('rsumPhr').innerHTML = s.phr_audio ? escapeHtml(s.phr_audio.split(/[\\/]/).pop()) + (s.phr_ready ? ' · нарезаны' : '')
                 + ` <a href="#" onclick="rsumClearPhrases(); return false;" title="Не резать запись фраз">✕</a>` : '';
             rsumTile('rsumStartF', s.ctx_start, 'Фраза перед суммой', '', 'start');
             rsumTile('rsumEndF', s.ctx_end, 'Фраза после суммы — необязательно', '', 'end');
             rsumBtnText(btn, s.run ? 'Идёт разбор…' : (s.paused ? 'Продолжить (следующая порция)' : 'Разобрать'), s.run);
             rsumAsmSoon();
-            let show = s.run || s.summary || s.msg || s.ready;
+            let show = s.run || s.summary || s.msg;
             $('rsumRun').style.display = show ? '' : 'none';
             let busy = s.run && (['start', 'model', 'prep', 'align'].includes(s.stage) || !s.pct);
             $('rsumStage').innerHTML = s.run
@@ -5824,10 +5959,7 @@ let isProcessing = false;
             rsumWasNeed = !!s.need_model;
             $('rsumMsg').innerText = s.msg || '';
             let m = s.summary;
-            $('rsumSummary').innerHTML = !m && s.ready && !s.run
-                ? `<div>Готовые куски: <b>${s.ready}</b> — «В Audacity» соберёт их (модель не нужна) · `
-                    + `<a href="#" onclick="rsumPickOut(); return false;">другая папка…</a></div><div class="tts-dim">${escapeHtml(s.out || '')}</div>`
-                : m ? `<div>Кусков: <b>${m.pieces}</b> · фраз: ${m.phrases} · запасных: ${m.spares}`
+            $('rsumSummary').innerHTML = m ? `<div>Кусков: <b>${m.pieces}</b> · фраз: ${m.phrases} · запасных: ${m.spares}`
                 + (m.repeats ? ` · повторов не сохранено: ${m.repeats}` : '')
                 + ` · <span class="${m.bad ? 'clone-bad' : ''}">проверить: <b>${m.bad}</b></span>`
                 + (m.missing_n ? ` · <span class="clone-bad">не найдено фраз: ${m.missing_n}</span>` : '') + `</div>`
