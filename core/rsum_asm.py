@@ -171,9 +171,21 @@ class RsumAsmMixin:
 
         start_loud = loud(st["ctx_start"]) if st.get("ctx_start") and os.path.exists(st["ctx_start"]) else None
         items = []
+        self._asm_ext_last = set()
         for k, x in enumerate(seq):
             src = x["path"]
             if not (fin and os.path.normpath(src).startswith(fin)):                 # уже поправленные («Финал») не трогаем
+                try:
+                    ext = self._asm_extend(x["cat"], x["n"], src, os.path.join(tmpd, f'{k}_ext.wav'))
+                    if ext:                                                          # кусок обрезан разбором — из записи с запасом, без подрезки
+                        prev = self._asm_prev_fin(x["cat"], x["n"])
+                        if prev and loud(prev) is not None:
+                            rs_normalize_file(ext, loud(prev))
+                        self._asm_ext_last.add((x["cat"], x["n"]))
+                        items.append((x["role"], ext, str(x["n"])))
+                        continue
+                except Exception:
+                    pass
                 try:
                     d = None
                     target = None
@@ -201,6 +213,89 @@ class RsumAsmMixin:
                     pass
             items.append((x["role"], src, str(x["n"])))
         return items
+
+    # ---- обрезанные разбором куски: «тысячи» / «тенге» на конце потерялись — взять из записи с запасом ----
+    EXT_BEFORE, EXT_AFTER = 0.30, 0.90          # с: сколько записи прихватить вокруг границ разбора
+
+    def _asm_spans(self):
+        """{«1 - 99 тыс/52.wav»: (начало, конец) в записи} — из разбор.json папки кусков (основные куски)."""
+        out = self._asm_st().get("out")
+        p = os.path.join(out, 'разбор.json') if out else None
+        if not p or not os.path.exists(p):
+            return {}
+        key = (p, os.path.getmtime(p))
+        if getattr(self, '_asm_spans_c', (None,))[0] != key:
+            spans = {}
+            try:
+                with open(p, 'r', encoding='utf-8') as f:
+                    for pc in json.load(f).get("pieces", []):
+                        if pc.get("file") and pc.get("role") == 'main' and pc.get("start") is not None:
+                            spans[os.path.normpath(pc["file"]).replace('\\', '/').lower()] = (float(pc["start"]), float(pc["end"]))
+            except (OSError, ValueError, TypeError):
+                spans = {}
+            self._asm_spans_c = (key, spans)
+        return self._asm_spans_c[1]
+
+    def _asm_rec(self):
+        """Исходная запись (pydub) — с кэшем: она длинная, грузим один раз."""
+        a = self._asm_st().get("audio")
+        if not a or not os.path.exists(a):
+            return None
+        key = (a, os.path.getmtime(a))
+        if getattr(self, '_asm_rec_c', (None,))[0] != key:
+            from pydub import AudioSegment
+            self._asm_rec_c = (key, AudioSegment.from_file(a))
+        return self._asm_rec_c[1]
+
+    @staticmethod
+    def _vowels(text):
+        return max(1, sum(ch in 'аеёиоуыэюя' for ch in str(text).lower()))
+
+    def _asm_suspect(self, cat, n, src):
+        """Похоже, разбор обрезал кусок: голос упирается в начало / конец файла или голоса заметно меньше, чем нужно на эти слова
+        (сравнение с предыдущим поправленным куском класса по числу гласных). → причина или None."""
+        from core.rsum_style import _mono
+        from core.voice_trim import voice_span
+        from core.rsum_audit import aud_words
+        rate = 8000
+        x = _mono(src, rate)
+        v0, v1, _i = voice_span(x, rate)
+        if v1 - v0 < 80:
+            return 'нет голоса'
+        import numpy as np
+        w = int(rate * 0.03)                                                 # громкость последних / первых 30 мс против голоса куска
+        body = x[int(v0 * rate / 1000):int(v1 * rate / 1000)]
+        ref = float(np.sqrt(np.mean(body ** 2))) if len(body) else 0.0
+        rms = lambda seg: float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
+        if ref > 0 and len(x) > 3 * w:
+            if rms(x[-w:]) > 0.3 * ref:
+                return 'конец'
+            if rms(x[:w]) > 0.3 * ref:
+                return 'начало'
+        for c, fp in self._asm_fin_nums(cat, n)[:1]:
+            y = _mono(fp, rate)
+            p0, p1, _j = voice_span(y, rate)
+            want = (p1 - p0) * self._vowels(aud_words(cat, n)) / self._vowels(aud_words(cat, c))
+            if want > 300 and (v1 - v0) < 0.72 * want:
+                return 'коротко'
+        return None
+
+    def _asm_extend(self, cat, n, src, dst):
+        """Обрезанный кусок → тот же кусок из исходной записи с запасом (EXT_BEFORE / EXT_AFTER), чтобы потерянное «тысячи» / «тенге» было на «Обмене»;
+        лишнее подрезается в Audacity. Не обрезан / нет записи или времени — None."""
+        from core.raw_sums import RS_CAT_DIRS
+        span = self._asm_spans().get(f'{RS_CAT_DIRS[cat]}/{n}.wav'.lower())
+        if not span or not self._asm_suspect(cat, n, src):
+            return None
+        rec = self._asm_rec()
+        if rec is None:
+            return None
+        a = max(0, int((span[0] - self.EXT_BEFORE) * 1000))
+        b = min(len(rec), int((span[1] + self.EXT_AFTER) * 1000))
+        if b - a < 200:
+            return None
+        rec[a:b].export(dst, format='wav')
+        return dst
 
     def _asm_fin_nums(self, cat, n):
         """Номера поправленных кусков класса в «Финале» по близости к n: сначала ближайшие меньшие (прошлая сборка), потом большие. [(номер, путь)]."""
@@ -375,7 +470,9 @@ class RsumAsmMixin:
         out = self._asm_st().get("out")
         fin = os.path.normpath(rs_final_dir(out)) if out else None
         is_fin = lambda p_: bool(fin and p_ and os.path.normpath(p_).startswith(fin + os.sep))
+        ext = getattr(self, '_asm_ext_last', set())
         return [{"n": x["n"], "cat": x["cat"], "dup": x["role"] == 'dup', "saved": is_fin(x.get("path")),
+                 "ext": (x["cat"], x["n"]) in ext and not is_fin(x.get("path")),
                  "auto": not is_fin(x.get("path")) and bool(self._asm_ref(x["cat"], x["n"]))} for x in seq]
 
     # ---------------------------------------------------------------- логика 2: сотни тысяч (1 млн · N тыс · 1 тенге)

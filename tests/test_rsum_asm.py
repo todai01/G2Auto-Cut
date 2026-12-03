@@ -627,3 +627,54 @@ def test_save_without_clip_names_trusts_assembly_on_exchange_without_asking(setu
     r = a.rsum_loop_export()
     assert r.get("ok") and r["row"] == 0 and "confirm" not in r and os.path.exists(os.path.join(out, 'Финал', '1 - 100 млн', '1.wav'))
     assert r["next"]["ok"] and r["next"]["row"] == 1
+
+
+def test_truncated_piece_taken_from_recording_with_margin(setup):
+    """Разбор обрезал кусок (голос упирается в конец файла — потерялось «тысячи» / «тенге») — на «Обмен» он идёт из исходной записи
+    с запасом (по времени из разбор.json), без подрезки; целые куски — как обычно. Сырые файлы не трогаются."""
+    import hashlib
+    from pydub import AudioSegment
+    a, st, fake = setup
+    out = st["out"]
+    st["audio"] = out[:-len('_куски')] + '.wav'                            # исходная запись разбора (в фикстуре подменена коротким файлом)
+    f = os.path.join(out, '1 - 99 тыс', '1.wav')
+    seg = AudioSegment.from_file(f)
+    from core.rsum_style import _mono
+    from core.voice_trim import voice_span
+    v0, v1, _i = voice_span(_mono(f), 8000)
+    seg[:int(v1 - 120)].export(f, format='wav')                             # обрезан посреди последнего слова
+    before = hashlib.md5(open(f, 'rb').read()).hexdigest()
+    seq = [{"role": 'piece', "cat": 'thousand', "n": 1, "path": f},
+           {"role": 'piece', "cat": 'million', "n": 1, "path": os.path.join(out, '1 - 100 млн', '1.wav')}]
+    items = a._asm_items(seq)
+    span = a._asm_spans()['1 - 99 тыс/1.wav']
+    got = AudioSegment.from_file(items[0][1])
+    assert items[0][1] != f and abs(len(got) - ((span[1] - span[0] + 0.3 + 0.9) * 1000)) <= 60     # из записи с запасом
+    assert ('thousand', 1) in a._asm_ext_last and ('million', 1) not in a._asm_ext_last
+    assert items[1][1] == seq[1]["path"]                                     # целый — как был
+    assert hashlib.md5(open(f, 'rb').read()).hexdigest() == before
+    chips = a._asm_chips(seq)
+    assert chips[0]["ext"] and not chips[1]["ext"]
+
+
+def test_piece_with_lost_last_word_detected_by_length(setup):
+    """Слово на конце потеряно целиком (кусок кончается тишиной, но голоса намного меньше, чем у предыдущего поправленного с тем же
+    числом гласных) — тоже берётся из записи с запасом."""
+    import shutil
+    from pydub import AudioSegment
+    a, st, fake = setup
+    out = st["out"]
+    st["audio"] = out[:-len('_куски')] + '.wav'                            # исходная запись разбора (в фикстуре подменена коротким файлом)
+    tys = os.path.join(out, '1 - 99 тыс')
+    fin = os.path.join(out, 'Финал', '1 - 99 тыс')
+    os.makedirs(fin)
+    shutil.copy(os.path.join(tys, '1.wav'), os.path.join(fin, '1.wav'))          # «одна тысяча» поправлена целиком
+    f = os.path.join(tys, '2.wav')
+    from core.rsum_style import _mono
+    from core.voice_trim import voice_span
+    v0, v1, _i = voice_span(_mono(f), 8000)
+    AudioSegment.from_file(f)[:int((v0 + v1) / 2)].export(f, format='wav')        # «две …» — «тысячи» потеряно, кончается тишиной
+    assert a._asm_suspect('thousand', 2, f) == 'коротко'
+    items = a._asm_items([{"role": 'piece', "cat": 'thousand', "n": 2, "path": f}])
+    assert items[0][1] != f and ('thousand', 2) in a._asm_ext_last
+    assert a._asm_suspect('thousand', 3, os.path.join(tys, '3.wav')) is None     # целый — не подозрительный

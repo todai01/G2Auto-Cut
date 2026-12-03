@@ -5614,8 +5614,8 @@ let isProcessing = false;
             rsumCtorInit();
         }
         function rsumChips(list, cls = '') {
-            return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''}${c.auto ? ' is-auto' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : c.auto ? 'подрезан автоматически по предыдущему поправленному куску этого класса — послушайте и поправьте' : ''}">`
-                + `<b>${escapeHtml(String(c.n))}</b><i>${RSUM_CHIP[c.cat] || ''}${c.dup ? ' · дубль' : ''}</i></span>`).join('');
+            return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''}${c.auto ? ' is-auto' : ''}${c.ext ? ' is-ext' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : c.ext ? 'разбор обрезал этот кусок — он взят из записи с запасом: подрежьте лишнее' : c.auto ? 'подрезан автоматически по предыдущему поправленному куску этого класса — послушайте и поправьте' : ''}">`
+                + `<b>${escapeHtml(String(c.n))}${c.ext ? ' ⚠' : ''}</b><i>${RSUM_CHIP[c.cat] || ''}${c.dup ? ' · дубль' : ''}</i></span>`).join('');
         }
         function rsumAsmRender(r) {
             let $ = id => document.getElementById(id), box = $('rsumAsm');
