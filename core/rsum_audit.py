@@ -8,10 +8,12 @@ import wave
 
 from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_find_sum_dirs, rs_sum_files
 
-AUD_CATS = ('million', 'hundred', 'thousand', 'hundred_thousand', 'tenge')
-AUD_LABEL = {'million': 'млн', 'hundred': 'сотни', 'thousand': 'тыс', 'hundred_thousand': 'сот. тыс', 'tenge': 'тенге'}
+AUD_ZERO = 'tenge0'                              # особый класс «0 тенге и тенге»: 0 — «ноль тенге» (0.wav), 1 — просто слово «тенге» (тенге.wav)
+AUD_CATS = ('million', 'hundred', 'thousand', 'hundred_thousand', 'tenge', AUD_ZERO)
+AUD_LABEL = {'million': 'млн', 'hundred': 'сотни', 'thousand': 'тыс', 'hundred_thousand': 'сот. тыс', 'tenge': 'тенге', AUD_ZERO: '0 тенге'}
 AUD_STD = {'million': range(1, 101), 'hundred': range(100, 1000, 100), 'thousand': range(1, 100),
            'hundred_thousand': range(100, 1000, 100), 'tenge': range(1, 101)}
+AUD_ZERO_FILES = {0: '0.wav', 1: 'тенге.wav'}     # имена файлов в папке тенге («Финал» поверх сырого); поиск без учёта регистра
 
 
 def aud_expected(tdata):
@@ -22,7 +24,11 @@ def aud_expected(tdata):
             cat = c.get("cat")
             if c.get("num", True) and cat and cat[0] in AUD_LABEL:
                 out.setdefault(cat[0], set()).add(int(cat[1]))
-    return out or {c: set(r) for c, r in AUD_STD.items()}
+    res = out or {c: set(r) for c, r in AUD_STD.items()}
+    if "tenge" in res:
+        res["tenge"] = {n for n in res["tenge"] if n != 0}        # 0 — в отдельном классе «0 тенге»
+    res[AUD_ZERO] = set(AUD_ZERO_FILES)                           # «ноль тенге» и «тенге» нужны всегда
+    return res
 
 
 def aud_words(cat, n):
@@ -34,6 +40,8 @@ def aud_words(cat, n):
         return f'{ru_words(n, fem=True)} {ru_plural(n, "тысяча", "тысячи", "тысяч")}'
     if cat == 'hundred_thousand':
         return f'{ru_words(n)} тысяч'
+    if cat == AUD_ZERO:
+        return 'ноль тенге' if n == 0 else 'тенге'
     if cat == 'tenge':
         return f'{ru_words(n, fem=True)} тенге'
     return ru_words(n)
@@ -60,6 +68,20 @@ class RsumAuditMixin:
         fin = rs_sum_files({c: os.path.join(rs_final_dir(out), sub) for c, sub in RS_CAT_DIRS.items()})
         for c, d in fin.items():
             res.setdefault(c, {}).update({n: (p, 'final') for n, p in d.items()})
+        if 0 in res.get('tenge', {}):                                # «ноль тенге» (0.wav) — в класс «0 тенге»
+            res.setdefault(AUD_ZERO, {})[0] = res['tenge'].pop(0)
+        dirs = [(os.path.join(rs_final_dir(out), RS_CAT_DIRS['tenge']), 'final'), (rs_find_sum_dirs(out).get('tenge'), 'raw')]
+        for k, fname in AUD_ZERO_FILES.items():                      # слово «тенге» отдельным файлом (тенге.wav); «Финал» важнее сырого
+            if k in res.get(AUD_ZERO, {}):
+                continue
+            for d, src in dirs:
+                try:
+                    hit = next((f for f in os.listdir(d) if f.lower() == fname.lower()), None) if d else None
+                except OSError:
+                    hit = None
+                if hit:
+                    res.setdefault(AUD_ZERO, {})[k] = (os.path.join(d, hit), src)
+                    break
         return res
 
     def rsum_audit(self):
@@ -73,10 +95,12 @@ class RsumAuditMixin:
             want, got = need.get(cat, set()), have.get(cat, {})
             if not want and not got:
                 continue
-            nums = sorted(want | set(got), key=lambda n: (n == 0, n))
+            nums = sorted(want | set(got), key=(lambda n: n) if cat == AUD_ZERO else (lambda n: (n == 0, n)))
             items = []
             for n in nums:
                 it = {"n": n, "words": aud_words(cat, n), "miss": n not in got, "extra": n not in want}
+                if cat == AUD_ZERO:
+                    it["label"] = '0' if n == 0 else 'тенге'     # в списке вместо числа
                 if n in got:
                     p, src = got[n]
                     it.update({"name": os.path.basename(p), "src": src, "dur": aud_dur(p)})

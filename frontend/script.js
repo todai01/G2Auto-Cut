@@ -5511,6 +5511,10 @@ let isProcessing = false;
             }
             return out.join(', ');
         }
+        function rsumAuditMissText(c) {                 // «47–49, 93»; в «0 тенге» — по названиям: «ноль тенге, тенге»
+            if (c.cat === 'tenge0') return c.missing.map(n => n === 0 ? 'ноль тенге' : 'слово «тенге»').join(', ');
+            return rsumRanges(c.missing);
+        }
         async function rsumAuditLoad() {
             let r; try { r = await pywebview.api.rsum_audit(); } catch (e) { r = { error: String(e && e.message || e) }; }
             let chips = document.getElementById('rsumAuditChips'), miss = document.getElementById('rsumAuditMiss'), list = document.getElementById('rsumAuditList');
@@ -5530,14 +5534,14 @@ let isProcessing = false;
                 + `title="${c.missing.length ? 'не хватает: ' + c.missing.length : 'всё есть'}"><b>${escapeHtml(c.label)}</b><i>${c.have}/${c.need}</i></button>`).join('');
             let bad = r.classes.filter(c => c.missing.length), extra = r.classes.filter(c => c.extra.length);
             miss.innerHTML = (bad.length
-                ? `<div class="rsum-audit__bad"><b>Не хватает ${r.missing_total}:</b> ` + bad.map(c => `<span><u>${escapeHtml(c.label)}</u> ${rsumRanges(c.missing)}</span>`).join(' · ') + '</div>'
+                ? `<div class="rsum-audit__bad"><b>Не хватает ${r.missing_total}:</b> ` + bad.map(c => `<span><u>${escapeHtml(c.label)}</u> ${rsumAuditMissText(c)}</span>`).join(' · ') + '</div>'
                 : `<div class="rsum-audit__ok">✓ Всё есть${r.from_table ? ' — по таблице' : ' — по стандартному набору'}: ${r.have_total} кусков</div>`)
                 + (extra.length ? `<div class="tts-dim">Вне таблицы: ` + extra.map(c => `${escapeHtml(c.label)} ${rsumRanges(c.extra)}`).join(' · ') + '</div>' : '');
             let c = r.classes.find(x => x.cat === rsumAud.cat);
             list.innerHTML = c ? c.items.map((it, k) => it.miss
-                ? `<div class="rsum-arow is-miss"><span></span><span class="rsum-arow__n">${it.n}</span><span class="rsum-arow__name">нет файла</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span></div>`
+                ? `<div class="rsum-arow is-miss"><span></span><span class="rsum-arow__n">${escapeHtml(String(it.label ?? it.n))}</span><span class="rsum-arow__name">нет файла</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span></div>`
                 : `<div class="rsum-arow${it.extra ? ' is-extra' : ''}${k === rsumAud.cur ? ' is-cur' : ''}" data-k="${k}" onclick="rsumAuditPlay(${k})">`
-                    + `<span class="rsum-arow__play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="rsum-arow__n">${it.n}</span>`
+                    + `<span class="rsum-arow__play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="rsum-arow__n">${escapeHtml(String(it.label ?? it.n))}</span>`
                     + `<span class="rsum-arow__name">${escapeHtml(it.name)}</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span>`
                     + `<span class="rsum-arow__tag${it.src === 'final' ? ' is-final' : ''}">${it.src === 'final' ? 'Финал' : 'сырой'}</span>`
                     + `<span class="rsum-arow__d">${it.dur != null ? String(it.dur).replace('.', ',') + ' с' : ''}</span></div>`).join('') : '';
@@ -5546,7 +5550,7 @@ let isProcessing = false;
         function rsumAuditItems() { let c = rsumAud.data && rsumAud.data.classes.find(x => x.cat === rsumAud.cat); return c ? c.items : []; }
         function rsumAuditNow(it) {
             document.getElementById('rsumPlayName').innerText = it ? it.name : '—';
-            document.getElementById('rsumPlayWords').innerText = it ? `${it.n} · ${it.words}${it.src === 'final' ? ' · Финал' : ''}` : 'Выберите кусок в списке или нажмите Пробел';
+            document.getElementById('rsumPlayWords').innerText = it ? `${it.label ?? it.n} · ${it.words}${it.src === 'final' ? ' · Финал' : ''}` : 'Выберите кусок в списке или нажмите Пробел';
             let b = document.getElementById('rsumPlayBtn');
             if (b) b.innerHTML = rsumAud.playing ? '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>';
         }

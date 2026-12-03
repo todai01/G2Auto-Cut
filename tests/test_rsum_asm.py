@@ -483,7 +483,7 @@ def test_audit_missing_extra_final_and_play(setup):
     os.makedirs(fin)
     shutil_copy(os.path.join(out, '1 - 99 тыс', '1.wav'), os.path.join(fin, '1.wav'))
     r = a.rsum_audit()
-    assert r["ok"] and r["from_table"] and r["missing_total"] == 1
+    assert r["ok"] and r["from_table"] and r["missing_total"] == 3        # 2 млн + «ноль тенге» + «тенге» (класса «0 тенге» ещё нет файлов)
     cls = {c["cat"]: c for c in r["classes"]}
     assert cls["million"]["missing"] == [2] and cls["million"]["extra"] == [3, 7] and cls["million"]["need"] == 2 and cls["million"]["have"] == 1    # в таблице 1 и 2 млн; 3 и 7 — лишние
     assert cls["thousand"]["final"] == 1 and not cls["thousand"]["missing"] and not cls["tenge"]["missing"]
@@ -506,3 +506,29 @@ def test_audit_without_table_uses_standard_set(setup):
     cls = {c["cat"]: c for c in r["classes"]}
     assert not r["from_table"] and cls["million"]["need"] == 100 and cls["thousand"]["need"] == 99 and cls["tenge"]["need"] == 100
     assert cls["hundred"]["need"] == 9 and cls["hundred_thousand"]["need"] == 9 and r["missing_total"] > 0
+
+
+def test_audit_zero_tenge_class(setup):
+    """Класс «0 тенге»: «ноль тенге» (0.wav) и просто слово «тенге» (тенге.wav) — отдельно от обычных тенге; «Финал» важнее сырого."""
+    import shutil
+    import types
+    a, st, fake = setup
+    out = st["out"]
+    tg = os.path.join(out, '1 - 100 тенге')
+    cls = lambda: {c["cat"]: c for c in a.rsum_audit()["classes"]}
+    z = cls()["tenge0"]
+    assert [i["n"] for i in z["items"]] == [0, 1] and z["missing"] == [0, 1] and z["need"] == 2 and z["items"][0]["label"] == '0' and z["items"][1]["label"] == 'тенге'
+    assert [i["words"] for i in z["items"]] == ['ноль тенге', 'тенге']
+    shutil.copy(os.path.join(tg, '1.wav'), os.path.join(tg, '0.wav'))                   # «ноль тенге»
+    shutil.copy(os.path.join(tg, '1.wav'), os.path.join(tg, 'Тенге.WAV'))               # слово «тенге» (регистр не важен)
+    c = cls()
+    assert not c["tenge0"]["missing"] and c["tenge0"]["have"] == 2 and 0 not in [i["n"] for i in c["tenge"]["items"]]    # 0 ушёл из обычных тенге
+    assert [i["name"] for i in c["tenge0"]["items"]] == ['0.wav', 'Тенге.WAV']
+    fin = os.path.join(out, 'Финал', '1 - 100 тенге')
+    os.makedirs(fin)
+    shutil.copy(os.path.join(tg, '1.wav'), os.path.join(fin, '0.wav'))
+    assert cls()["tenge0"]["items"][0]["src"] == 'final' and cls()["tenge0"]["items"][1]["src"] == 'raw'
+    played = []
+    a.player = types.SimpleNamespace(stop=lambda: None, play=lambda p: played.append(p))
+    assert a.rsum_audit_play('tenge0', 1)["ok"] and played[-1].lower().endswith('тенге.wav')
+    assert a.rsum_audit_play('tenge0', 0)["ok"] and played[-1] == os.path.join(fin, '0.wav')
