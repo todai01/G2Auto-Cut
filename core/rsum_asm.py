@@ -147,66 +147,54 @@ class RsumAsmMixin:
         return files
 
     def _asm_items(self, seq):
-        """Куски на «Обмен»: поправленные («Финал») — как есть; остальные — черновиком по «стилю правок» (если взят из проекта 1), иначе сырые.
-        → [(роль, файл, метка)]; в seq пути остаются прежними (сохранение берёт класс и число, а не путь)."""
+        """Куски на «Обмен»: поправленные («Финал») — как есть; остальные — подрезаны и выровнены по громкости по ПРЕДЫДУЩЕМУ поправленному куску
+        того же класса (`_asm_refs`: ближайший меньший номер, уже сохранённый в «Финале»; эталон меняется после каждого сохранения), нет пары —
+        по общему «стилю правок» (если взят из проекта 1), иначе сырые. → [(роль, файл, метка)]; в seq пути остаются прежними."""
         from core.rsum_style import pair_pads, style_load, style_trim, trim_with
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        from core.raw_sums import rs_final_dir, rs_normalize_file
         st = self._asm_st()
         sty = style_load()
         fin = os.path.normpath(rs_final_dir(st["out"])) + os.sep if st.get("out") else None
         tmpd = tempfile.mkdtemp(prefix='gvox_rsum_draft_')
-        refs = {}
-        start_loud = None
-        if st.get("ctx_start") and os.path.exists(st["ctx_start"]):
-            try:
-                from pydub import AudioSegment
-                from core.tts_flow import TtsFlowMixin
-                start_loud = TtsFlowMixin._loudness(AudioSegment.from_file(st["ctx_start"]))
-            except Exception:
-                start_loud = None
-        loud100 = None                                                          # громкость готовой 100 тыс — образец для всех сотен тысяч
-        if any(x["cat"] == L2_CAT and x["n"] != 100 for x in seq) and st.get("out"):
-            try:
-                from pydub import AudioSegment
-                from core.tts_flow import TtsFlowMixin
-                f100 = os.path.join(rs_final_dir(st["out"]), RS_CAT_DIRS[L2_CAT], '100.wav')
-                if os.path.exists(f100):
-                    loud100 = TtsFlowMixin._loudness(AudioSegment.from_file(f100))
-            except Exception:
-                loud100 = None
+        pairs = {}                                                              # (класс, номер образца) → (отступы, громкость образца)
+        loud_of = {}
+
+        def loud(path):
+            if path not in loud_of:
+                try:
+                    from pydub import AudioSegment
+                    from core.tts_flow import TtsFlowMixin
+                    loud_of[path] = TtsFlowMixin._loudness(AudioSegment.from_file(path))
+                except Exception:
+                    loud_of[path] = None
+            return loud_of[path]
+
+        start_loud = loud(st["ctx_start"]) if st.get("ctx_start") and os.path.exists(st["ctx_start"]) else None
         items = []
         for k, x in enumerate(seq):
             src = x["path"]
             if not (fin and os.path.normpath(src).startswith(fin)):                 # уже поправленные («Финал») не трогаем
                 try:
                     d = None
-                    ref = self._asm_ref(x["cat"], x["n"])                            # правило десятков: 52…59 по 51, 62…69 по 61 …
                     target = None
-                    if ref:
-                        key = (x["cat"], ref[0])
-                        if key not in refs:
-                            pads = pair_pads(ref[1], ref[2])
-                            loud = None
-                            try:
-                                from pydub import AudioSegment
-                                from core.tts_flow import TtsFlowMixin
-                                loud = TtsFlowMixin._loudness(AudioSegment.from_file(ref[2]))      # громкость поправленного образца
-                            except Exception:
-                                pass
-                            refs[key] = (pads, loud)
-                        pads, target = refs[key]
+                    for rn, rraw, rfin in self._asm_refs(x["cat"], x["n"]):           # предыдущие поправленные того же класса: ближайший, у кого пара совпала
+                        if (x["cat"], rn) not in pairs:
+                            pairs[(x["cat"], rn)] = (pair_pads(rraw, rfin), loud(rfin))
+                        pads, target = pairs[(x["cat"], rn)]
                         if pads:
                             d = trim_with(src, pads[0], pads[1], os.path.join(tmpd, f'{k}.wav'))
-                    if not d and sty:                                                # нет образца — общий стиль (если взят из другого проекта)
+                            break
+                        target = None
+                    if not d and sty:                                                # нет пары — общий стиль (если взят из другого проекта)
                         d = style_trim(src, x["cat"], sty["profile"], os.path.join(tmpd, f'{k}.wav'))
                         target = start_loud
-                    if x["cat"] == L2_CAT and x["n"] != 100 and loud100 is not None and (not ref or target is None):
-                        target = loud100                                             # сотни тысяч: громкость — по готовой 100 тыс
+                    prev = self._asm_prev_fin(x["cat"], x["n"])                      # громкость — всё равно по предыдущему поправленному куску (пара не нужна)
+                    if prev and loud(prev) is not None:
+                        target = loud(prev)
                         if not d:                                                    # резать нечем — копия, чтобы поправить громкость, не трогая сырой
                             d = os.path.join(tmpd, f'{k}.wav')
                             shutil.copy2(src, d)
-                    if d and target is not None:                                     # громкость — как у образца (или у start): куски сочетаются
-                        from core.raw_sums import rs_normalize_file
+                    if d and target is not None:
                         rs_normalize_file(d, target)
                     src = d or src
                 except Exception:
@@ -214,17 +202,40 @@ class RsumAsmMixin:
             items.append((x["role"], src, str(x["n"])))
         return items
 
-    def _asm_ref(self, cat, n):
-        """Образец по правилу десятков: (число, сырой файл, файл в «Финале») или None — образца ещё нет (x1 не поправлен) или это x0 / x1."""
-        from core.rsum_style import decade_ref
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
-        ref = (100 if n != 100 and n % 100 == 0 else None) if cat == L2_CAT else decade_ref(cat, n)     # сотни тысяч — все по 100 тыс
+    def _asm_fin_nums(self, cat, n):
+        """Номера поправленных кусков класса в «Финале» по близости к n: сначала ближайшие меньшие (прошлая сборка), потом большие. [(номер, путь)]."""
+        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_sum_files
         out = self._asm_st().get("out")
-        if not ref or not out:
-            return None
-        fin = os.path.join(rs_final_dir(out), RS_CAT_DIRS[cat], f'{ref}.wav')
-        raw = os.path.join(out, RS_CAT_DIRS[cat], f'{ref}.wav')
-        return (ref, raw, fin) if os.path.exists(fin) and os.path.exists(raw) else None
+        if not out:
+            return []
+        got = rs_sum_files({cat: os.path.join(rs_final_dir(out), RS_CAT_DIRS[cat])}).get(cat) or {}
+        lower = sorted((c for c in got if c < n), reverse=True)
+        higher = sorted(c for c in got if c > n)
+        return [(c, got[c]) for c in lower + higher]
+
+    def _asm_prev_fin(self, cat, n):
+        """Предыдущий поправленный кусок класса (ближайший меньший, нет — ближайший больший) или None."""
+        c = self._asm_fin_nums(cat, n)
+        return c[0][1] if c else None
+
+    def _asm_refs(self, cat, n, limit=4):
+        """Образцы для куска (класс, n): [(число, сырой файл, поправленный файл)] — предыдущие поправленные в «Финале» (у кого есть и сырой),
+        ближайший первым. Эталон всегда прошлый: после сохранения 11 образец для 12 — 11, пропустили 11 — берётся 10."""
+        from core.raw_sums import RS_CAT_DIRS
+        out = self._asm_st().get("out")
+        res = []
+        for c, fp in self._asm_fin_nums(cat, n):
+            raw = os.path.join(out, RS_CAT_DIRS[cat], f'{c}.wav')
+            if os.path.exists(raw):
+                res.append((c, raw, fp))
+                if len(res) >= limit:
+                    break
+        return res
+
+    def _asm_ref(self, cat, n):
+        """Первый образец (число, сырой, Финал) или None — прежнего поправленного куска этого класса ещё нет."""
+        r = self._asm_refs(cat, n, 1)
+        return r[0] if r else None
 
     def rsum_style_learn(self):
         """Взять стиль правок из проекта 1: выбрать его папку кусков («…_куски»), посчитать отступы от голоса по парам «сырой ↔ Финал»."""

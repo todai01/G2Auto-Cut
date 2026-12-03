@@ -317,35 +317,51 @@ def test_style_used_for_new_assembly_but_not_for_final(setup, tmp_path, monkeypa
     assert a.rsum_loop_state()["style"]["source"] == 'p1'
 
 
-def test_decade_rule_reference_is_x1(setup, tmp_path):
-    """Правило десятков: x0 и x1 — вручную, x2…x9 подрезаются по отступам от голоса у x1 своего десятка (51 → 52…59, 61 → 62…69)."""
-    from core.rsum_style import decade_ref
+def test_previous_saved_piece_is_reference_and_changes_each_time(setup, tmp_path):
+    """Эталон — ПРЕДЫДУЩИЙ поправленный кусок того же класса (ближайший меньший в «Финале»), после каждого сохранения он меняется;
+    пропустили число — берётся ближайший сохранённый до него."""
     from pydub import AudioSegment
-    assert [decade_ref('million', n) for n in (50, 51, 52, 59, 60, 61, 69, 100)] == [None, None, 51, 51, None, None, 61, None]
-    assert decade_ref('hundred', 55) is None and decade_ref('tenge', 77) == 71 and decade_ref('thousand', 5) == 1
     a, st, fake = setup
     out = st["out"]
     mil = os.path.join(out, '1 - 100 млн')
-    for n in (51, 52, 62):
+    for n in (51, 52, 53, 54):
         _voice(os.path.join(mil, f'{n}.wav'), 500, 600, 700, 150 + n)                       # сырые: 500 мс до голоса, 700 после
-    a0, b0 = int((500 - 70) * 8), int((500 + 600 + 90) * 8)                                    # вы оставили 70 мс до голоса и 90 после
-    import numpy as np
-    from conftest import wav as _w  # noqa: F401
-    raw51 = AudioSegment.from_file(os.path.join(mil, '51.wav'))
-    fin51 = os.path.join(out, 'Финал', '1 - 100 млн', '51.wav')
-    os.makedirs(os.path.dirname(fin51), exist_ok=True)
-    raw51[a0 // 8:b0 // 8].export(fin51, format='wav')
-    seq = [{"role": 'piece', "cat": 'million', "n": n, "path": os.path.join(mil, f'{n}.wav')} for n in (51, 52, 62, 50)]
-    seq[0]["path"] = fin51                                                                      # 51 уже в «Финале»
-    items = a._asm_items(seq)
-    d52 = len(AudioSegment.from_file(items[1][1]))
-    assert items[0][1] == fin51                                                                # поправленное — как есть
-    assert items[1][1] != seq[1]["path"] and abs(d52 - (600 + 70 + 90)) <= 120                  # 52: подрезан по образцу 51 (было 1800 мс)
-    assert items[2][1] == seq[2]["path"] and items[3][1] == seq[3]["path"]                      # 62 (образца 61 нет) и 50 (x0) — сырые
+    fin = os.path.join(out, 'Финал', '1 - 100 млн')
+    os.makedirs(fin, exist_ok=True)
+
+    def save(n, lead, tail):                                                                 # «поправили»: оставили lead мс до голоса и tail после
+        AudioSegment.from_file(os.path.join(mil, f'{n}.wav'))[500 - lead:500 + 600 + tail].export(os.path.join(fin, f'{n}.wav'), format='wav')
+
+    def item(n):
+        seq = [{"role": 'piece', "cat": 'million', "n": n, "path": os.path.join(mil, f'{n}.wav')}]
+        return a._asm_items(seq)[0][1]
+
+    assert a._asm_ref('million', 51) is None                                                 # ни одного поправленного — образца нет
+    save(51, 70, 90)
+    d52 = len(AudioSegment.from_file(item(52)))
+    assert abs(d52 - (600 + 70 + 90)) <= 120                                                 # 52 — по 51 (было 1800 мс)
+    assert a._asm_ref('million', 52)[0] == 51
+    save(52, 20, 30)                                                                         # 52 поправили иначе — теперь эталон 52, а не 51
+    assert a._asm_ref('million', 53)[0] == 52
+    d53 = len(AudioSegment.from_file(item(53)))
+    assert abs(d53 - (600 + 20 + 30)) <= 120, d53
+    d54 = len(AudioSegment.from_file(item(54)))                                              # 53 пропущена (нет в «Финале») — образец ближайший до неё: 52
+    assert a._asm_ref('million', 54)[0] == 52 and abs(d54 - (600 + 20 + 30)) <= 120
+    assert a._asm_ref('tenge', 5) is None                                                    # у класса нет ни одного поправленного — куски сырые
+    assert item_path_unchanged(a, 'tenge', 5)
 
 
-def test_auto_trim_matches_loudness_of_reference(setup):
-    """Подрезанный по образцу кусок приводится к громкости поправленного образца (x1), чтобы в сборке они звучали ровно."""
+def item_path_unchanged(a, cat, n):
+    from core.raw_sums import RS_CAT_DIRS
+    st = a._asm_st()
+    p = os.path.join(st["out"], RS_CAT_DIRS[cat], f'{n}.wav')
+    if not os.path.exists(p):
+        return True
+    return a._asm_items([{"role": 'piece', "cat": cat, "n": n, "path": p}])[0][1] == p
+
+
+def test_auto_trim_matches_loudness_of_previous(setup):
+    """Подрезанный кусок приводится к громкости предыдущего поправленного куска, чтобы в сборке они звучали ровно; без пары — тоже (по близкому)."""
     from pydub import AudioSegment
     from core.tts_flow import TtsFlowMixin
     a, st, fake = setup
@@ -360,8 +376,10 @@ def test_auto_trim_matches_loudness_of_reference(setup):
     seq = [{"role": 'piece', "cat": 'million', "n": 72, "path": os.path.join(mil, '72.wav')}]
     d = AudioSegment.from_file(a._asm_items(seq)[0][1])
     target = TtsFlowMixin._loudness(AudioSegment.from_file(fin71))
-    cur = TtsFlowMixin._loudness(d)
-    assert abs(cur - target) <= 1.5, (cur, target)
+    assert abs(TtsFlowMixin._loudness(d) - target) <= 1.5
+    os.remove(os.path.join(mil, '71.wav'))                                                      # сырого образца нет — подрезать нечем, но громкость — по предыдущему
+    d2 = AudioSegment.from_file(a._asm_items(seq)[0][1])
+    assert len(d2) == len(AudioSegment.from_file(os.path.join(mil, '72.wav'))) and abs(TtsFlowMixin._loudness(d2) - target) <= 1.5
 
 
 def test_skipped_rows_visible_put_row_and_undo_relays(setup):

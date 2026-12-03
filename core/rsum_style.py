@@ -68,17 +68,6 @@ def trim_with(path, left, right, out_path):
     return out_path
 
 
-DECADE_CATS = ('million', 'thousand', 'tenge')
-
-
-def decade_ref(cat, n):
-    """Образец для числа n по правилу десятков: x0 и x1 режутся вручную, x2…x9 берут тайминг у x1 своего десятка (51 → 52…59, 61 → 62…69).
-    → число-образец или None (x0 / x1 / не тот класс)."""
-    if cat not in DECADE_CATS or n % 10 < 2:
-        return None
-    return n // 10 * 10 + 1
-
-
 def style_learn(out):
     """Пары «сырой кусок ↔ Финал» проекта: {класс: {"left": мс, "right": мс, "n": число пар}} — медианные отступы от голоса, плюс "all"."""
     from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_sum_files
