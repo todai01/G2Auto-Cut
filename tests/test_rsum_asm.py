@@ -549,3 +549,54 @@ def test_audit_zero_tenge_files_in_root_of_pieces_folder(setup):
     shutil.copy(src, os.path.join(fin, 'тенге.wav'))
     z = {c["cat"]: c for c in a.rsum_audit()["classes"]}["tenge0"]
     assert z["items"][1]["src"] == 'final' and z["items"][0]["src"] == 'raw'
+
+
+def test_skip_assembly_logic1_next_goes_to_exchange_and_unskip(setup):
+    """«Пропустить»: сборки нет в записи — текущая (на «Обмене») помечается пропущенной, ложится следующая; сохранённой она не считается; вернуть можно."""
+    a, st, fake = setup
+    a.rsum_to_audacity()
+    s0 = a.rsum_loop_state()
+    assert s0["current"]["row"] == 0 and s0["left"] == 2 and s0["skipped"] == []
+    r = a.rsum_loop_skip()
+    assert r["ok"] and r["skipped"] == 0 and r["next"]["ok"] and r["next"]["row"] == 1
+    assert fake.names('Обмен') == ['2', '200', '2', '200', '2']                                  # на «Обмене» теперь вторая сборка
+    s = a.rsum_loop_state()
+    assert s["skipped"] == [0] and s["done"] == 0 and s["left"] == 1 and s["current"]["row"] == 1
+    r = a.rsum_loop_skip()                                                                          # пропустили и вторую — следующих нет
+    assert r["ok"] and r["skipped"] == 1 and r["next"].get("finished")
+    s = a.rsum_loop_state()
+    assert s["skipped"] == [0, 1] and s["left"] == 0 and s["current"] is None and s["next"] is None
+    assert "нечего" in a.rsum_loop_skip()["error"]
+    assert a.rsum_loop_unskip() == {"ok": True, "returned": 2}
+    assert a.rsum_loop_state()["skipped"] == [] and a.rsum_loop_state()["left"] == 2
+    assert a.rsum_loop_put(0)["ok"] and a.rsum_loop_state()["current"]["row"] == 0
+
+
+def test_skip_next_when_nothing_on_exchange_and_save_clears_skip(setup):
+    a, st, fake = setup
+    a.rsum_to_audacity()
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['1', '100', '1', '100.1', '1.1'])
+    assert a.rsum_loop_export()["ok"]                                                              # № 1 сохранена, на «Обмене» № 2
+    a.rsum_loop_state()
+    r = a.rsum_loop_skip(1)                                                                         # заданная строка — она и есть на «Обмене»
+    assert r["ok"] and r["skipped"] == 1 and r["next"].get("finished")
+    r = a.rsum_loop_skip()
+    assert "нечего" in r["error"]
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['2', '200', '2', '200.1', '2.1'])
+    assert a.rsum_loop_export(row=1)["ok"]                                                         # сделали пропущенную — пропуск снят
+    s = a.rsum_loop_state()
+    assert s["skipped"] == [] and s["done"] == 2 and s["left"] == 0
+
+
+def test_skip_logic2_number(setup):
+    a, st, fake = setup
+    _l2_prepare_files(st["out"])
+    a.rsum_to_audacity()
+    a.rsum_loop_logic(2)
+    a.rsum_loop_prepare(desk=True)                                                                  # на «Обмене» 200
+    r = a.rsum_loop_skip()
+    assert r["ok"] and r["skipped"] == 200 and r["logic"] == 2 and r["next"]["n"] == 300
+    s = a.rsum_loop_state()
+    assert s["skipped"] == [200] and s["left"] == 7 and s["current"]["n"] == 300
+    assert a.rsum_loop_unskip()["returned"] == 1 and a.rsum_loop_state()["left"] == 8
+    assert a.rsum_loop_put(200)["ok"] and a.rsum_loop_state()["current"]["n"] == 200

@@ -5630,16 +5630,19 @@ let isProcessing = false;
             let l2 = r.logic === 2;
             document.querySelectorAll('#rsumLogic button').forEach(b => b.classList.toggle('is-on', Number(b.dataset.l) === (l2 ? 2 : 1)));
             $('rsumLogicHint').innerText = l2 ? '1 млн · N тыс · 1 тенге — меняется только средний клип' + (r.l2_ref ? '' : ' · нет готовой 100 тыс в «Финале» — подрезки и громкости по образцу не будет') : '';
+            let skipBtn = (c && !c.custom) || (!c && r.next)
+                ? `<button type="button" class="rsum-skip" onclick="rsumSkip()" title="${c ? 'Этой сборки нет в записи — отметить пропущенной; на «Обмен» ляжет следующая' : 'Следующей сборки нет в записи — отметить пропущенной'}">Пропустить</button>` : '';
             $('rsumAsmNow').innerHTML = c
-                ? `<span class="rsum-asm__tag">Сейчас</span><span>${c.custom ? 'сумма из конструктора' : l2 ? `${c.n} тыс из 100…900` : `сборка № ${c.row + 1} из ${r.rows}`}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>`
-                : (r.left ? `<span class="rsum-asm__tag is-idle">Ждёт</span><span>${r.ready ? 'Нажмите «В Audacity» — первая сборка ляжет на «Обмен»' : 'Куски ещё нарезаются — сборки появятся по ходу разбора'}</span>`
-                    : `<span class="rsum-asm__tag is-ok">Готово</span><span>${l2 ? 'Все сотни тысяч сохранены' : 'Все сборки сохранены'}</span>`);
+                ? `<span class="rsum-asm__tag">Сейчас</span><span>${c.custom ? 'сумма из конструктора' : l2 ? `${c.n} тыс из 100…900` : `сборка № ${c.row + 1} из ${r.rows}`}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>${skipBtn}`
+                : (r.left ? `<span class="rsum-asm__tag is-idle">Ждёт</span><span>${r.ready ? 'Нажмите «В Audacity» — первая сборка ляжет на «Обмен»' : 'Куски ещё нарезаются — сборки появятся по ходу разбора'}</span>${skipBtn}`
+                    : `<span class="rsum-asm__tag is-ok">Готово</span><span>${l2 ? 'Все сотни тысяч обработаны' : 'Все сборки обработаны'}${(r.skipped || []).length ? ` · пропущено: ${r.skipped.length}` : ''}</span>`);
             $('rsumLaneDesk').innerHTML = (r.start ? '<span class="rsum-chip rsum-chip--ctx"><b>start</b></span>' : '') + '<span class="rsum-aud__gap"></span>'
                 + (r.end ? '<span class="rsum-chip rsum-chip--ctx"><b>end</b></span>' : '');
             $('rsumLaneX').innerHTML = c ? rsumChips(c.chips) : '<span class="rsum-aud__empty">пусто</span>';
             $('rsumAud').classList.toggle('has-raw', !!r.raw);
             let w = r.waiting || [];
             $('rsumWait').innerHTML = (w.length ? `<span class="rsum-wait__bad" title="Программа пропускает эти сборки: у них нет нарезанных кусков. Следующая на «Обмене» — первая из тех, где всё есть.">⚠ пропущены, нет кусков: ${w.map(x => `${l2 ? `${x.n} тыс` : `№ ${x.row + 1}`} — ${escapeHtml(x.missing.join(', ') || '?')}`).join(' · ')}</span> ` : '')
+                + ((r.skipped || []).length ? `<span class="rsum-wait__skip" title="Отмечены пропущенными вручную: не предлагаются и не считаются сделанными">пропущено: ${r.skipped.map(x => l2 ? `${x} тыс` : `№ ${x + 1}`).join(', ')}</span> <a href="#" onclick="rsumUnskip(); return false;" title="Вернуть все пропущенные в работу">вернуть</a> · ` : '')
                 + `<a href="#" onclick="rsumPickRow(); return false;" title="${l2 ? 'Положить на «Обмен» любое число из 100…900' : 'Положить на «Обмен» сборку с любым номером'}">${l2 ? 'выбрать число…' : 'выбрать сборку №…'}</a>`;
             let sty = r.style;
             $('rsumStyle').innerHTML = sty
@@ -5734,6 +5737,29 @@ let isProcessing = false;
             if (!p || p.error) { showBeautifulAlert('⚠️ ' + escapeHtml(p && p.error || 'Не получилось')); return; }
             if (p.finished) { showToast(p.message || 'Сборок для этой логики нет', 6000); return; }
             showToast(n === 2 ? `На «Обмене»: ${p.n} тыс — ${rsumNum(p.total)}` : `На «Обмене»: сборка № ${p.row + 1} — ${rsumNum(p.total)}`, 6000);
+        }
+        // «Пропустить»: сборки нет в записи — отметить пропущенной и работать со следующей
+        async function rsumSkip() {
+            let st = rsumAsmSt || {}, c = st.current, l2 = st.logic === 2, up = c && !c.custom ? c : st.next;
+            if (!up) return;
+            let what = l2 ? `${up.n} тыс` : `сборку № ${up.row + 1}`, sum = rsumNum(up.total);
+            let msg = c && !c.custom
+                ? `<b>Пропустить ${what}?</b><br>${sum}<br><br><span class="tts-dim">Она не считается сделанной. На «Обмен» ляжет следующая (текущее содержимое «Обмена» заменится). Вернуть можно ссылкой «вернуть».</span>`
+                : `<b>Пропустить ${what}?</b><br>${sum}<br><br><span class="tts-dim">Она не считается сделанной и не будет предложена. Вернуть можно ссылкой «вернуть».</span>`;
+            if (!(await showBeautifulConfirm(msg, 'Пропустить', 'Отмена'))) return;
+            rsumAnim = true; rsumAudSay('Пропускаю…', true);
+            let r; try { r = await pywebview.api.rsum_loop_skip(null); } catch (e) { r = { error: String(e && e.message || e) }; }
+            rsumAnim = false; await rsumAsmRefresh();
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            let n = r.next;
+            if (n && n.error) { showBeautifulAlert('⚠️ ' + escapeHtml(n.error)); return; }
+            showToast(`Пропущено: ${l2 ? r.skipped + ' тыс' : '№ ' + (r.skipped + 1)}. ` + (n && n.ok ? `На «Обмене»: ${l2 ? n.n + ' тыс' : '№ ' + (n.row + 1)} — ${rsumNum(n.total)}` : (n && n.message) || ''), 7000);
+        }
+        async function rsumUnskip() {
+            let r; try { r = await pywebview.api.rsum_loop_unskip(); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            await rsumAsmRefresh();
+            showToast(`Возвращено в работу: ${r.returned}`, 4000);
         }
         async function rsumPickRow() {
             let l2 = rsumAsmSt && rsumAsmSt.logic === 2;

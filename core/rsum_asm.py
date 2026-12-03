@@ -306,9 +306,10 @@ class RsumAsmMixin:
         st = self._asm_st()
         files = self._asm_files()
         tbl = st.get("tdata")
+        skipped = set(self._loop_load().get("skipped", []))             # пропущенные вручную («Пропустить») не предлагаются
         waiting = 0
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
-            if r in done or l2_is_row(ph):
+            if r in done or r in skipped or l2_is_row(ph):
                 continue
             pieces, miss = asm_row_pieces(ph, files)
             if pieces and not miss:
@@ -327,13 +328,14 @@ class RsumAsmMixin:
         l1 = [r for r, ph in enumerate(tbl["phrases"]) if not l2_is_row(ph)] if tbl else []        # строки «сотни тысяч» ведёт логика 2
         rows = len(l1)
         done = set(state.get("done", []))
+        skipped = set(state.get("skipped", [])) - done                  # пропущены вручную (нет сборки в записи и т. п.)
         files = self._asm_files() if st.get("out") else {}
         from core.raw_sums import rs_saved_set
         saved = rs_saved_set(st["out"]) if st.get("out") else set()
         chips = self._asm_chips
         ready, nxt, waiting = 0, None, []
         for r, ph in enumerate(tbl["phrases"] if tbl else []):
-            if r in done or l2_is_row(ph):
+            if r in done or r in skipped or l2_is_row(ph):
                 continue
             pieces, miss = asm_row_pieces(ph, files)
             if pieces and not miss:
@@ -345,14 +347,15 @@ class RsumAsmMixin:
         cur = None
         if state.get("seq") and state.get("custom"):
             cur = {"row": None, "custom": True, "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
-        elif state.get("seq") and state.get("row") is not None and state["row"] not in done:
+        elif state.get("seq") and state.get("row") is not None and state["row"] not in done and state["row"] not in skipped:
             cur = {"row": state["row"], "total": state.get("total"), "text": state.get("text"), "chips": chips(state["seq"])}
         from core.rsum_style import style_load
         sty = style_load()
         return {"logic": 1, "waiting": waiting, "style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
                           "left": sty["profile"].get("all", {}).get("left"), "right": sty["profile"].get("all", {}).get("right")} if sty else None,
                 "project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
-                "rows": rows, "done": len(done & set(l1)), "left": max(0, rows - len(done & set(l1))), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
+                "rows": rows, "done": len(done & set(l1)), "left": max(0, rows - len(done & set(l1)) - len(skipped & set(l1))), "ready": ready, "current": cur, "next": nxt, "saved_n": len(saved),
+                "skipped": sorted(skipped & set(l1)),
                 "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio"))}
 
     def _asm_chips(self, seq):
@@ -389,6 +392,7 @@ class RsumAsmMixin:
     def _l2_pick(self, skip=()):
         """Следующее число из 100…900 тыс, которое ещё не поправлено и у которого есть все куски: (n, куски) или (None, сколько ждёт кусков)."""
         saved, files, waiting = self._l2_saved(), self._asm_files(), 0
+        skip = set(skip) | set(self._loop_load().get("skipped2", []))
         for n in L2_NUMS:
             if n in saved or n in skip:
                 continue
@@ -401,11 +405,12 @@ class RsumAsmMixin:
     def _l2_state(self, state):
         st = self._asm_st()
         saved, files = self._l2_saved(), (self._asm_files() if st.get("out") else {})
+        skipped = set(state.get("skipped2", [])) - saved
         cur_l2 = state.get("l2") or {}
-        cur_n = cur_l2.get("n") if cur_l2.get("seq") and cur_l2.get("n") not in saved else None
+        cur_n = cur_l2.get("n") if cur_l2.get("seq") and cur_l2.get("n") not in saved and cur_l2.get("n") not in skipped else None
         ready, nxt, waiting = 0, None, []
         for n in L2_NUMS:
-            if n in saved:
+            if n in saved or n in skipped:
                 continue
             pieces, miss = l2_pieces(n, files)
             if not miss:
@@ -422,7 +427,8 @@ class RsumAsmMixin:
         return {"logic": 2, "waiting": waiting, "style": {"source": sty["source"], "n": sty["profile"].get("all", {}).get("n", 0),
                           "left": sty["profile"].get("all", {}).get("left"), "right": sty["profile"].get("all", {}).get("right")} if sty else None,
                 "project": os.path.basename(st["audio"]) if st.get("audio") else (os.path.basename(st["out"]) if st.get("out") else ''),
-                "rows": len(L2_NUMS), "done": len(saved), "left": len(L2_NUMS) - len(saved), "ready": ready, "current": cur, "next": nxt,
+                "rows": len(L2_NUMS), "done": len(saved), "left": len(L2_NUMS) - len(saved) - len(skipped), "ready": ready, "current": cur, "next": nxt,
+                "skipped": sorted(skipped),
                 "saved_n": len(saved), "start": bool(st.get("ctx_start")), "end": bool(st.get("ctx_end")), "raw": bool(st.get("audio")),
                 "l2_ref": 100 in saved}
 
@@ -452,6 +458,8 @@ class RsumAsmMixin:
         if r.get("error"):
             return r
         seq = loop_seq(pieces)
+        if n in state.get("skipped2", []):
+            state["skipped2"].remove(n)
         state.pop("custom", None)
         state["l2"] = {"n": n, "total": l2_total(n), "text": l2_text(n), "seq": seq}
         self._loop_save(state)
@@ -534,6 +542,8 @@ class RsumAsmMixin:
         os.replace(dst + '.part', dst)
         a.send_command('SelectNone:')
         l2 = state.get("l2") or {}
+        if n in state.get("skipped2", []):
+            state["skipped2"].remove(n)
         state["undo"] = undo
         l2["seq"] = None
         state["l2"] = l2
@@ -606,6 +616,51 @@ class RsumAsmMixin:
             out.append(f'{n} {lab.get(cl, cl)}')
         return out
 
+    def rsum_loop_skip(self, row=None):
+        """«Пропустить»: сборки нет в записи (диктор не прочитал, не нашлась) — отметить пропущенной и работать со следующей.
+        Пропускается та, что сейчас на «Обмене» (или заданная row; в логике 2 — число N), нет её — следующая по списку; на «Обмен» ложится следующая.
+        Пропущенная не считается сделанной и не предлагается, вернуть — `rsum_loop_unskip`."""
+        if not self._asm_dir():
+            return {"error": "Нужны куски разбора."}
+        state = self._loop_load()
+        l2 = state.get("logic") == 2
+        key = "skipped2" if l2 else "skipped"
+        if row is not None:
+            target = int(row)
+        elif l2:
+            cur = state.get("l2") or {}
+            target = cur.get("n") if cur.get("seq") and cur.get("n") not in self._l2_saved() else self._l2_pick()[0]
+        else:
+            cur_row = state.get("row")
+            if state.get("seq") and not state.get("custom") and cur_row is not None and cur_row not in state.get("done", []) and cur_row not in state.get("skipped", []):
+                target = cur_row
+            else:
+                target = self._loop_pick(set(state.get("done", [])))[0]
+        if target is None:
+            return {"error": "Пропускать нечего: следующей сборки нет."}
+        had_cur = (l2 and (state.get("l2") or {}).get("n") == target and (state.get("l2") or {}).get("seq")) or \
+                  (not l2 and state.get("row") == target and state.get("seq"))
+        lst = state.setdefault(key, [])
+        if target not in lst:
+            lst.append(target)
+        self._loop_save(state)
+        out = {"ok": True, "skipped": target, "logic": 2 if l2 else 1}
+        if had_cur:                                                          # прежняя сборка лежит на «Обмене» — заменить следующей
+            nxt = self.rsum_loop_prepare(desk=True)
+            out["next"] = nxt
+        return out
+
+    def rsum_loop_unskip(self):
+        """Вернуть все пропущенные сборки в работу (текущей логики)."""
+        if not self._asm_dir():
+            return {"error": "Нужны куски разбора."}
+        state = self._loop_load()
+        key = "skipped2" if state.get("logic") == 2 else "skipped"
+        n = len(state.get(key, []))
+        state[key] = []
+        self._loop_save(state)
+        return {"ok": True, "returned": n}
+
     def rsum_loop_put(self, row):
         """Положить на «Обмен» сборку № row (с 0) — выбрать самому, если программа дала не ту / пропустила строку."""
         return self.rsum_loop_prepare(desk=True, row=int(row))
@@ -661,6 +716,8 @@ class RsumAsmMixin:
         put = self._xchg_put(seq, create, desk)
         if put.get("error"):
             return put
+        if r in state.get("skipped", []):                                # выбрали сами — уже не «пропущена»
+            state["skipped"].remove(r)
         total = asm_total(pieces)
         text = ' '.join(c["text"] for c in st["tdata"]["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
         state.pop("custom", None)
@@ -861,6 +918,8 @@ class RsumAsmMixin:
             state["seq"] = None
         elif state["row"] not in state.setdefault("done", []):
             state["done"].append(state["row"])
+        if not custom and state.get("row") in state.get("skipped", []):
+            state["skipped"].remove(state["row"])
         state["undo"] = undo
         self._loop_save(state)
         nxt = self.rsum_loop_prepare(desk=True)
