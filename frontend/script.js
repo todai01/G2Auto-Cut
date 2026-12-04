@@ -5749,7 +5749,7 @@ let isProcessing = false;
             let a = document.getElementById('rsumStartLen'), b = document.getElementById('rsumEndLen');
             if (a) a.value = String(v[0]); if (b) b.value = String(v[1]);
         }
-        async function rsumRowsPlay(k) {
+        async function rsumRowsPlay(k, once) {          // once — сыграть одну сборку и остановиться (после «Сохранить и следующая»)
             let tok = ++rsumRows.tok; clearTimeout(rsumRows.t);
             rsumRows.k = Math.max(0, k); rsumRows.on = true; rsumRowsBtn();
             let r; try { r = await pywebview.api.rsum_ctor_play_row(rsumRows.k, ...rsumCtxLen()); } catch (e) { r = { error: String(e && e.message || e) }; }
@@ -5765,7 +5765,10 @@ let isProcessing = false;
             now.innerHTML = `№ ${r.row + 1} из ${r.of}<b>${rsumNum(r.total)}</b><span class="tts-dim">${escapeHtml(r.text || '')}${r.raw ? ` · сырых кусков: ${r.raw}` : ''}</span>`;
             rsumRows.row = r.row; rsumRows.parts = r.parts;
             rsumCtorSet(r.parts, true);                     // числа сборки — в слоты конструктора: «На «Обмен»» отправит эту сборку
-            rsumRows.t = setTimeout(() => { if (tok === rsumRows.tok) rsumRowsPlay(rsumRows.k + 1); }, Math.round((r.dur + 0.5) * 1000));
+            rsumRows.t = setTimeout(() => {
+                if (tok !== rsumRows.tok) return;
+                if (once) { rsumRows.on = false; rsumRowsBtn(); } else rsumRowsPlay(rsumRows.k + 1);
+            }, Math.round((r.dur + 0.5) * 1000));
         }
         function rsumRowsStop() {
             rsumRows.tok++; clearTimeout(rsumRows.t);
@@ -5776,7 +5779,7 @@ let isProcessing = false;
         function rsumRowsStep(d) { rsumRowsPlay(Math.max(0, rsumRows.k + d)); }
         function rsumRowsBtn() {
             let b = document.getElementById('btnRsumRows'); if (!b) return;
-            b.querySelector('span').innerText = rsumRows.on ? 'Стоп' : (rsumRows.k ? `Дальше с № ${rsumRows.k + 1}` : 'Все сборки по порядку');
+            b.querySelector('span').innerText = rsumRows.on ? 'Стоп' : (rsumRows.k ? `Играть с № ${rsumRows.k + 1}` : 'Все сборки по порядку');
             b.querySelector('svg').innerHTML = rsumRows.on ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M7 5v14l11-7z"/>';
         }
         document.addEventListener('keydown', e => {
@@ -5933,7 +5936,7 @@ let isProcessing = false;
             opts = opts || {};
             let btn = document.getElementById('btnLoopExport');
             btn.disabled = true; rsumBtnText(btn, 'Сохраняю…', true);
-            let call = async () => { try { return await pywebview.api.rsum_loop_export(opts.row ?? null, !!opts.confirm); } catch (e) { return { error: 'Ошибка при сохранении сборки: ' + (e && e.message || e) }; } };
+            let call = async () => { try { return await pywebview.api.rsum_loop_export(opts.row ?? null, !!opts.confirm, opts.next_k ?? null); } catch (e) { return { error: 'Ошибка при сохранении сборки: ' + (e && e.message || e) }; } };
             let r = await call();
             let done = () => { rsumBtnText(btn, 'Сохранить сборку', false); btn.disabled = false; rsumAnim = false; };
             if (r && r.ask) {
@@ -5969,6 +5972,13 @@ let isProcessing = false;
             let nx = r.next || {};
             showToast(`${what[0].toUpperCase() + what.slice(1)} — ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. `
                 + (nx.ok ? `Следующая на «Обмене»: ${nx.n != null ? nx.n + ' тыс' : '№ ' + (nx.row + 1)} — ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 8000);
+            return r;
+        }
+        // «Сохранить и следующая» (конструктор): сохранить «Обмен» → на «Обмен» следующая по порядку прослушивания, она звучит и встаёт в слоты
+        async function rsumCtorSaveNext() {
+            rsumRowsStop();
+            let r = await rsumSaveAsm({ next_k: rsumRows.k + 1 });
+            if (r && r.ok && r.next && r.next.k != null) rsumRowsPlay(r.next.k, true);
         }
         async function rsumUndoAsm() {
             if (!(await showBeautifulConfirm('Отменить последнее «Сохранить сборку»? Файлы кусков вернутся как были до него, сборка снова станет несделанной.', 'Отменить', 'Нет'))) return;

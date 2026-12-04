@@ -348,3 +348,4 @@ button:active{ transform: scale(0.98); }
 .rsum-rows__now b{ font-size: 16px; color: #fff; margin: 0 6px; }
 .rsum-ctxlen{ display: flex; gap: 14px; margin: -4px 0 12px; font-size: 12.5px; color: #9aa5b5; }
 .rsum-ctxlen select{ height: 28px; border-radius: 8px; margin-left: 4px; }
+.rsum-ctor__save{ width: 100%; margin-top: 10px; }

@@ -1131,11 +1131,11 @@ class RsumAsmMixin:
         except OSError:
             pass
 
-    def rsum_loop_export(self, row=None, confirm=False):
+    def rsum_loop_export(self, row=None, confirm=False, next_k=None):
         """Обёртка: любая ошибка — понятным сообщением (а не молчанием), всё — в журнал."""
         import traceback
         try:
-            r = self._rsum_loop_export(row, confirm)
+            r = self._rsum_loop_export(row, confirm, next_k)
         except Exception as e:
             self._loop_log('ОШИБКА ' + traceback.format_exc().replace('\n', ' | '))
             return {"error": f"Не получилось сохранить сборку: {e}. Подробности — в «Сборки/журнал.txt» в папке кусков."}
@@ -1144,7 +1144,7 @@ class RsumAsmMixin:
             {k: r.get(k) for k in ('ok', 'error', 'confirm', 'ask', 'row', 'saved') if k in r}, ensure_ascii=False, default=str))
         return r
 
-    def _rsum_loop_export(self, row=None, confirm=False):
+    def _rsum_loop_export(self, row=None, confirm=False, next_k=None):
         """Читает «Обмен»: клипы по времени → куски (млн, сотни, тысячи, тенге) сохраняет в «Финал/<класс>/<число>.wav» (сырые не трогаются);
         start, дубль сотен и end пропускает; потом кладёт следующую сборку. КАКАЯ это сборка — по названиям клипов («10», «100», «1»…):
         пользователь мог собрать на «Обмене» не ту строку, что клала программа. Названий нет — сохраняем ту, что положила программа (без подтверждения); row — явный номер строки с 0."""
@@ -1240,7 +1240,9 @@ class RsumAsmMixin:
             state["skipped"].remove(state["row"])
         state["undo"] = undo
         self._loop_save(state)
-        nxt = self.rsum_loop_prepare(desk=True)
+        nxt = self._next_listened(next_k) if next_k is not None and not custom else None
+        if nxt is None:
+            nxt = self.rsum_loop_prepare(desk=True)
         return {"ok": True, "saved": saved, "row": state.get("row"), "custom": custom, "total": state.get("total"), "text": state.get("text"), "next": nxt}
 
 
@@ -1376,6 +1378,22 @@ class RsumCtorMixin:
         parts = [by.get('million'), by.get('hundred'), by.get('thousand'), by.get('hundred') if 'thousand' in by else None, by.get('tenge')]
         out.update({"ok": True, "total": asm_total(pieces), "text": text, "dur": len(audio) / 1000.0, "raw": raw_n, "parts": parts})
         return out
+
+    def _rows_l1(self):
+        tbl = self._asm_st().get("tdata")
+        return [r for r, ph in enumerate(tbl["phrases"]) if not l2_is_row(ph)] if tbl else []
+
+    def _next_listened(self, k):
+        """«Сохранить и следующая» в конструкторе: на «Обмен» — сборка № k по порядку прослушивания (первая с кусками начиная с k), а не
+        первая несделанная. → ответ rsum_loop_prepare с "k" или None (дальше сборок нет)."""
+        rows = self._rows_l1()
+        for kk in range(max(0, int(k)), len(rows)):
+            if self._loop_row_seq(rows[kk]):
+                r = self.rsum_loop_prepare(desk=True, row=rows[kk])
+                if r.get("ok"):
+                    r["k"] = kk
+                return r
+        return None
 
     def rsum_ctor_stop(self):
         try:

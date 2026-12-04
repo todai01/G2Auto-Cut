@@ -751,3 +751,18 @@ def test_raw_track_follows_current_assembly(setup):
     assert r["ok"] and r["next"]["row"] == 1 and fake.names('Сырая запись') == ['№2']
     assert a.rsum_loop_put(0)["ok"] and fake.names('Сырая запись') == ['№1']
     assert span[1] > span[0] and f
+
+
+def test_save_and_next_by_listening_order(setup):
+    """«Сохранить и следующая»: после сохранения на «Обмен» — следующая по порядку прослушивания (next_k), даже если она уже сделана."""
+    a, st, fake = setup
+    a.rsum_to_audacity()
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['1', '100', '1', '100.1', '1.1'])
+    assert a.rsum_loop_export()["ok"]                                             # № 1 сделана
+    assert a.rsum_loop_put(0)["ok"]                                               # слушали № 1 и отправили её снова
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['1', '100', '1', '100.1', '1.1'])
+    r = a.rsum_loop_export(next_k=1)
+    assert r["ok"] and r["next"]["row"] == 1 and r["next"]["k"] == 1
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['2', '200', '2', '200.1', '2.1'])
+    r = a.rsum_loop_export(next_k=2)                                              # дальше сборок нет — обычный выбор («всё сделано»)
+    assert r["ok"] and r["next"].get("finished")
