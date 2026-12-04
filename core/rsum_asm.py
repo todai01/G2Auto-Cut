@@ -238,16 +238,76 @@ class RsumAsmMixin:
             return {}
         key = (p, os.path.getmtime(p))
         if getattr(self, '_asm_spans_c', (None,))[0] != key:
-            spans = {}
+            spans, rows = {}, {}
             try:
                 with open(p, 'r', encoding='utf-8') as f:
                     for pc in json.load(f).get("pieces", []):
-                        if pc.get("file") and pc.get("role") == 'main' and pc.get("start") is not None:
+                        if pc.get("role") != 'main' or pc.get("start") is None:
+                            continue
+                        if pc.get("file"):
                             spans[os.path.normpath(pc["file"]).replace('\\', '/').lower()] = (float(pc["start"]), float(pc["end"]))
-            except (OSError, ValueError, TypeError):
-                spans = {}
+                        if pc.get("num", True) and pc.get("cat"):             # строка таблицы: от первого числа до последнего
+                            k = (int(pc["block"]), int(pc["row"]))
+                            a0, b0 = rows.get(k, (float(pc["start"]), float(pc["end"])))
+                            rows[k] = (min(a0, float(pc["start"])), max(b0, float(pc["end"])))
+            except (OSError, ValueError, TypeError, KeyError):
+                spans, rows = {}, {}
             self._asm_spans_c = (key, spans)
+            self._asm_rows_c = rows
         return self._asm_spans_c[1]
+
+    def _asm_row_spans(self):
+        """{(блок, строка таблицы): (начало первого числа, конец последнего) в записи} — из разбор.json."""
+        self._asm_spans()
+        return getattr(self, '_asm_rows_c', {}) if getattr(self, '_asm_spans_c', (None,))[0] else {}
+
+    def _raw_row_ok(self, row):
+        """Кусок записи для сборки row вырезать можно: есть время строки в разбор.json и запись длиннее его начала."""
+        st = self._asm_st()
+        tbl = st.get("tdata")
+        if not tbl or row is None or not (0 <= row < len(tbl["phrases"])):
+            return False
+        ph = tbl["phrases"][row]
+        span = self._asm_row_spans().get((int(ph["block"]), int(ph["row"])))
+        rec = self._asm_rec() if span else None
+        return bool(span and rec is not None and span[0] * 1000 < len(rec) - 200)
+
+    ROW_PAD = 1.0                               # с: запас записи до и после сборки на дорожке «Сырая запись»
+
+    def _raw_put(self, row=None, n=None):
+        """Дорожка 1 «Сырая запись» — только кусок записи текущей сборки: от первого числа до последнего с запасом ROW_PAD
+        (клип «№17»). row — строка таблицы (логика 1), n — число сотен тысяч (логика 2). Нет времени / записи — дорожка не меняется. → bool."""
+        st = self._asm_st()
+        tbl = st.get("tdata")
+        if not tbl:
+            return False
+        if row is None and n is not None:                                    # логика 2: строка таблицы «N тысяч»
+            row = next((r for r, ph in enumerate(tbl["phrases"]) if l2_is_row(ph)
+                        and any((c.get("cat") or [None, None])[1] == n for c in ph["cells"])), None)
+        if row is None or not (0 <= row < len(tbl["phrases"])):
+            return False
+        ph = tbl["phrases"][row]
+        span = self._asm_row_spans().get((int(ph["block"]), int(ph["row"])))
+        rec = self._asm_rec() if span else None
+        if not span or rec is None:
+            return False
+        a = max(0, int((span[0] - self.ROW_PAD) * 1000))
+        b = min(len(rec), int((span[1] + self.ROW_PAD) * 1000))
+        if b - a < 200:
+            return False
+        ti, clips, end_t = self._loop_clips(TRACK_RAW)
+        if ti is None:
+            return False
+        d = tempfile.mkdtemp(prefix='gvox_rsum_raw_')
+        f = os.path.join(d, f'№{row + 1}.wav')
+        rec[a:b].export(f, format='wav')
+        cut = self.audacity
+        if clips or end_t >= 0.01:                                           # прежний кусок — убрать
+            cut.send_command(f'SelectTracks: Track={ti} Mode=Set')
+            cut.send_command(f'SelectTime: Start=0 End={max(end_t, max((c1 for _c0, c1 in clips), default=0)) + 1:.3f} RelativeTo=ProjectStart')
+            cut.send_command('Delete:')
+        self._loop_lay([('raw', f, f'№{row + 1}')], ti, TRACK_RAW, 0)
+        return True
 
     def _asm_rec(self):
         """Исходная запись (pydub) — с кэшем: она длинная, грузим один раз."""
@@ -579,6 +639,10 @@ class RsumAsmMixin:
         if r.get("error"):
             return r
         seq = loop_seq(pieces)
+        try:
+            self._raw_put(n=n)
+        except Exception:
+            pass
         if n in state.get("skipped2", []):
             state["skipped2"].remove(n)
         state.pop("custom", None)
@@ -969,6 +1033,10 @@ class RsumAsmMixin:
         put = self._xchg_put(seq, create, desk)
         if put.get("error"):
             return put
+        try:
+            self._raw_put(row=r)                                         # «Сырая запись» — кусок записи этой сборки
+        except Exception:
+            pass
         if r in state.get("skipped", []):                                # выбрали сами — уже не «пропущена»
             state["skipped"].remove(r)
         total = asm_total(pieces)

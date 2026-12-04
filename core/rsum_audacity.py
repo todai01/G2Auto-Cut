@@ -77,7 +77,20 @@ class RsumAudacityMixin:
             except Exception:
                 pass
         raw = st.get("audio")
-        if raw and os.path.exists(raw):                     # 1 — исходник как есть (не перекодируем)
+        try:                                                # есть время сборок — на дорожке 1 будет кусок записи текущей сборки, а не вся запись
+            if self._loop_logic() == 2 and r is not None:   # логика 2: r — число N, строка таблицы «N тысяч»
+                from core.rsum_asm import l2_is_row
+                ph_ = (st.get("tdata") or {}).get("phrases", [])
+                r2 = next((k for k, ph in enumerate(ph_) if l2_is_row(ph) and any((c.get("cat") or [None, None])[1] == r for c in ph["cells"])), None)
+                per_row = self._raw_row_ok(r2)
+            else:
+                per_row = r is not None and self._raw_row_ok(r)
+        except Exception:
+            per_row = False
+        if per_row:
+            a.send_command('NewMonoTrack:')
+            a.send_command(f'SetTrack: Track={self._aud_tracks_n() - 1} Name="{TRACK_RAW}"')
+        elif raw and os.path.exists(raw):                   # 1 — исходник как есть (не перекодируем)
             idx = self._aud_import(raw)
             a.send_command(f'SetTrack: Track={idx} Name="{TRACK_RAW}"')
         else:

@@ -114,7 +114,7 @@ def test_to_audacity_three_tracks_only(setup):
     r = a.rsum_to_audacity()
     assert r.get("ok") and r["tracks"] == ['Сырая запись', 'Сборка', 'Обмен'], r
     assert [x["name"] for x in fake.t] == ['Сырая запись', 'Сборка', 'Обмен']              # три дорожки, больше ничего
-    assert 'сырая.wav' in fake.imported and not any(c in ('NewLabelTrack:', 'AddLabel:') for c in fake.cmds)      # меток и дорожек сумм нет
+    assert 'сырая.wav' in fake.imported and not any(c in ('NewLabelTrack:', 'AddLabel:') for c in fake.cmds)      # время сборок не совпало с записью — вся запись
     assert fake.names('Сборка') == ['start', 'end']                                          # порядок: start, затем end — не «сборка», «сборка.1»
     assert fake.names('Обмен') == ['1', '100', '1', '100', '1']                              # клипы названы по числам: млн, сотни, тысячи, сотни (дубль), тенге
     spans = sorted(fake.clips['Обмен'])
@@ -734,3 +734,20 @@ def test_ctor_play_row_context_length(setup):
     none = a.rsum_ctor_play_row(0, 0, 0)["dur"]
     part = a.rsum_ctor_play_row(0, 200, 0)["dur"]
     assert none < part < full
+
+
+def test_raw_track_follows_current_assembly(setup):
+    """Дорожка «Сырая запись» — кусок исходной записи текущей сборки (первое число … последнее, запас 1 с), меняется вместе со сборкой."""
+    from pydub import AudioSegment
+    a, st, fake = setup
+    out = st["out"]
+    st["audio"] = out[:-len('_куски')] + '.wav'
+    a.rsum_to_audacity()
+    assert fake.names('Сырая запись') == ['№1']
+    span = a._asm_row_spans()[(0, 2)]                                      # блок 0, строка 2 таблицы — сборка № 1
+    f = next(x for x in fake.imported if x == '№1.wav')
+    fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['1', '100', '1', '100.1', '1.1'])
+    r = a.rsum_loop_export()
+    assert r["ok"] and r["next"]["row"] == 1 and fake.names('Сырая запись') == ['№2']
+    assert a.rsum_loop_put(0)["ok"] and fake.names('Сырая запись') == ['№1']
+    assert span[1] > span[0] and f
