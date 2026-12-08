@@ -994,7 +994,10 @@ class TtsFlowMixin:
             self._tts_purge_rejected()
         units = st["units"]
         wd = st.get("work_dir")
-        saved = {u["id"]: bool(wd) and os.path.exists(self._tts_target(u)) for u in units}
+        # Кусочек фразы с переменной, сохранённый «Сборкой» с переменной в «Проверенные», — тоже сохранён.
+        saved = {u["id"]: bool(wd) and (os.path.exists(self._tts_target(u)) or (
+                     u["kind"] == "piece" and not u.get("subdir")
+                     and os.path.exists(os.path.join(wd, TTS_DONE_DIR, f"{u['name']}.wav")))) for u in units}
         main_units = [u for u in units if u["kind"] != "value"]       # значения переменных — свой счёт
         rows_now = [u for u in units if u.get("tiers") and u.get("logic") in (None, st.get("sum_logic", 1))]
         takes_by_unit = {}

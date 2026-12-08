@@ -8436,6 +8436,7 @@ let isProcessing = false;
         // ----- «Сборка»: Цельная фраза / Фраза с переменной (начало · переменная · конец) -----
         let ttsAsmMode = (() => { try { return localStorage.getItem('gvox_tts_asm_mode') || 'whole'; } catch (e) { return 'whole'; } })();
         let ttsVa = null;
+        let ttsVaFlash = [];                   // только что сохранённые слоты — вспышка зелёным
         function ttsAsmModeSet(m) {
             ttsAsmMode = m;
             try { localStorage.setItem('gvox_tts_asm_mode', m); } catch (e) {}
@@ -8452,9 +8453,10 @@ let isProcessing = false;
         function ttsVaSlot(key, title) {
             let s = ttsVa[key], cur = ttsCurTake();
             let isCur = s && cur && s.i === cur.i;
+            let done = s && (key === 'start' ? ttsVa.start_done : ttsVa.end_done);
             let file = ttsVa.names[key];
-            return `<div class="tts-va__slot ${s ? '' : 'is-empty'} ${isCur ? 'is-current' : ''}" ondragover="ttsVaDragOver(event)" ondragleave="this.classList.remove('is-drop')" ondrop="ttsVaDrop(event, '${key}')" title="Перетащите сюда карточку с ленты">
-                <div class="tts-va__role">${title}</div>
+            return `<div class="tts-va__slot ${s ? '' : 'is-empty'} ${isCur ? 'is-current' : ''} ${done ? 'is-saved' : ''} ${(ttsVaFlash || []).includes(key) ? 'is-flash' : ''}" data-slot="${key}" ondragover="ttsVaDragOver(event)" ondragleave="this.classList.remove('is-drop')" ondrop="ttsVaDrop(event, '${key}')" title="Перетащите сюда карточку с ленты">
+                <div class="tts-va__role">${title}${done ? ' <span class="tts-va__ok">✓ в «Проверенных»</span>' : ''}</div>
                 ${s ? `<button type="button" class="tts-va__take" onclick="ttsVaOpen('${key}')" title="Открыть этот дубль в «Сборке» (волна внизу)">
                         <b>${String(s.chunk || s.i + 1).padStart(3, '0')}</b> ${escapeHtml(s.name || '—')}
                         <span class="tts-va__text">${escapeHtml(s.text)}</span></button>`
@@ -8544,6 +8546,15 @@ let isProcessing = false;
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
             showToast('В Audacity: ' + r.clips.join(' · '), 3000);
         }
+        // Сохранили: слоты загораются зелёным (вспышка, потом остаются зелёными), лента — «сохранено».
+        async function ttsVaSaved(r) {
+            let names = (r.saved || []).map(f => f.replace(/\.wav$/i, ''));
+            ttsVaFlash = ['start', 'end'].filter(k => names.includes(r.names[k]));
+            ttsVa = r; ttsVaRender();
+            setTimeout(() => { ttsVaFlash = []; document.querySelectorAll('.tts-va__slot.is-flash').forEach(el => el.classList.remove('is-flash')); }, 1400);
+            tts = await pywebview.api.tts_state();
+            ttsRenderRail(); ttsRenderStats();
+        }
         async function ttsVaFromAudacity(save) {
             let r;
             try { r = await pywebview.api.tts_varasm_from_audacity(save); } catch (e) { r = { error: String(e && e.message || e) }; }
@@ -8551,14 +8562,14 @@ let isProcessing = false;
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
             tts = await pywebview.api.tts_state();
             ttsRender();
-            ttsVa = await pywebview.api.tts_varasm_state(); ttsVaRender();
+            if (save) ttsVaSaved(r); else { ttsVa = await pywebview.api.tts_varasm_state(); ttsVaRender(); }
             showToast(save ? 'Из Audacity и сохранено: ' + (r.saved || []).join(', ') : 'Забрано из Audacity: ' + r.taken.join(', '), 3500);
         }
         async function ttsVaSave() {
             let r = await pywebview.api.tts_varasm_save();
             if (r && r.error === 'need_base') { showToast('Впишите название фразы — дубли без фразы'); ttsVaRender(); let i = document.querySelector('.tts-va__base'); if (i) i.focus(); return; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
-            ttsVa = r; ttsVaRender();
+            ttsVaSaved(r);
             showToast('Сохранено в «Проверенные»: ' + r.saved.join(', '));
         }
 

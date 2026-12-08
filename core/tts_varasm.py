@@ -319,7 +319,15 @@ class TtsVarAsmMixin:
                 "voice": va["voice"], "voices": list(VARSVC_VOICES), "name": va["name"], "base": va["base"],
                 "value": va["value"], "pretty": var_pretty(va["kind"], va["value"], self._va_lang()), "file": va["file"] if va["file"] and os.path.exists(va["file"]) else '',
                 "names": self._va_names(), "url": VARSVC_URL,
-                "end_shared": bool(va.get("end_shared")), "end_done": self._va_end_done()}
+                "end_shared": bool(va.get("end_shared")), "end_done": self._va_end_done(),
+                "start_done": self._va_done("start")}
+
+    def _va_done(self, key):
+        """Файл слота уже лежит в «Проверенные» (ячейка зелёная)."""
+        wd = self._tts().get("work_dir")
+        nm = self._va_names().get(key)
+        return bool(wd and nm and self._va_take(self._va().get(key))
+                    and os.path.exists(os.path.join(wd, TTS_DONE_DIR, nm + '.wav')))
 
     def _va_end_done(self):
         """Конец уже лежит в «Проверенные» — общий конец второй раз не сохраняем."""
