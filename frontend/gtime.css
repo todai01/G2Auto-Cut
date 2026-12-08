@@ -406,3 +406,5 @@ button:active{ transform: scale(0.98); }
     box-shadow: inset 0 0 0 1px var(--line); }
 .tts-va__bar{ display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
 .tts-va__base{ flex: 1; max-width: 340px; }
+.tts-va__value{ font-family: inherit; font-size: 20px; font-weight: 700; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+.tts-va__words{ display: block; font-size: 12px; font-weight: 500; color: var(--text-dim); margin-top: 2px; }

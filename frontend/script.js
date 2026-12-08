@@ -8424,7 +8424,7 @@ let isProcessing = false;
                         <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" id="ttsVaFetch" onclick="ttsVaFetch()" title="${v.kind === 'name' ? 'Выгрузить это имя из сервиса переменных' : 'Случайное значение из сервиса переменных'}">${v.kind === 'name' ? 'Выгрузить' : '🎲 Случайное'}</button>
                         <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPickFile()" title="Нет в сервисе — свой файл переменной">Свой файл…</button>
                     </div>
-                    <div class="tts-va__value">${v.file ? escapeHtml(v.value) : '<span class="tts-dim">значение не выгружено</span>'}</div>
+                    <div class="tts-va__value">${v.file ? escapeHtml(v.pretty[0]) + (v.pretty[1] ? `<span class="tts-va__words">${escapeHtml(v.pretty[1])}</span>` : '') : '<span class="tts-dim">значение не выгружено</span>'}</div>
                 </div>
                 ${ttsVaSlot('end', 'Конец')}
             </div>

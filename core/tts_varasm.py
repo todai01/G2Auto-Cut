@@ -68,6 +68,32 @@ def var_value_ok(kind, value):
     return bool(value)
 
 
+_RU_MONTHS_GEN = ('января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа',
+                  'сентября', 'октября', 'ноября', 'декабря')
+_KZ_MONTHS = ('қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз',
+              'қыркүйек', 'қазан', 'қараша', 'желтоқсан')
+
+
+def var_pretty(kind, value, lang='ru'):
+    """Как показать значение: (крупно, мелко). Сумма — «8 763 718 ₸» + прописью, дата — «5 марта 2020»."""
+    from core.num_words import kz_words, ru_words
+    value = (value or '').strip()
+    if kind == 'sum' and value.isdigit():
+        n = int(value)
+        big = f"{n:,}".replace(',', ' ') + ' ₸'
+        words = kz_words(n) + ' теңге' if lang == 'kz' else ru_words(n) + ' тенге'
+        return big, words
+    if kind == 'date':
+        try:
+            d, m, y = (int(x) for x in value.split('.'))
+            if lang == 'kz':
+                return f"{y} ж. {d} {_KZ_MONTHS[m - 1]}", value
+            return f"{d} {_RU_MONTHS_GEN[m - 1]} {y} г.", value
+        except (ValueError, IndexError):
+            pass
+    return value, ''
+
+
 class _VarService:
     """Один браузер с открытой страницей сервиса переменных. Playwright (sync) живёт в ОДНОМ
     потоке — тот, что его запустил; вызовы из JS идут каждый в своём потоке, поэтому все
@@ -289,7 +315,7 @@ class TtsVarAsmMixin:
                     "text": (u or {}).get("text") or t.get("heard") or '', "ms": t.get("ms", 0)}
         return {"start": slot("start"), "end": slot("end"), "kind": va["kind"], "lang": self._va_lang(),
                 "voice": va["voice"], "voices": list(VARSVC_VOICES), "name": va["name"], "base": va["base"],
-                "value": va["value"], "file": va["file"] if va["file"] and os.path.exists(va["file"]) else '',
+                "value": va["value"], "pretty": var_pretty(va["kind"], va["value"], self._va_lang()), "file": va["file"] if va["file"] and os.path.exists(va["file"]) else '',
                 "names": self._va_names(), "url": VARSVC_URL}
 
     def tts_varasm_set(self, kw=None, **more):

@@ -83,3 +83,11 @@ def test_slot_survives_delete_and_base_name(studio):
     assert a.tts_varasm_state()["names"]["start"] == "hi_1_start"
     del st["takes"][0]                                  # номер на ленте сдвинулся — слот тот же дубль
     assert a.tts_varasm_state()["start"]["i"] == 1
+
+
+def test_pretty_values():
+    from core.tts_varasm import var_pretty
+    assert var_pretty('sum', '8763718', 'ru')[0] == '8 763 718 ₸'
+    assert var_pretty('sum', '1101101', 'ru')[1].startswith('один миллион сто одна тысяча')
+    assert var_pretty('date', '05.03.2020', 'ru')[0] == '5 марта 2020 г.'
+    assert var_pretty('date', '05.03.2020', 'kz')[0] == '2020 ж. 5 наурыз'
