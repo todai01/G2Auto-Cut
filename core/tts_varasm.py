@@ -16,7 +16,7 @@ from pydub import AudioSegment
 
 from core.tts_flow import TTS_VAR_DIR, clean_name
 
-VARSVC_URL = os.environ.get('GVOX_VARSVC_URL', 'http://ia-app5-lp3:5678/')
+VARSVC_URL = os.environ.get('GVOX_VARSVC_URL', 'http://ia-app5-lp3:5678')
 VARSVC_VOICES = ['kamila_r']                          # голоса сервиса переменных (первый — по умолчанию)
 VARSVC_SEL = {
     "voice": '#component-1 input',

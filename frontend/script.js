@@ -8449,7 +8449,10 @@ let isProcessing = false;
                 if (inp && inp.value.trim() !== ttsVa.name) await ttsVaSet({ name: inp.value });
             }
             if (b) { b.disabled = true; b.textContent = 'Выгружаю…'; }
-            let r = await pywebview.api.tts_varasm_fetch();
+            showToast('Открываю сервис переменных…', 2500);
+            let r;
+            try { r = await pywebview.api.tts_varasm_fetch(); }
+            catch (e) { r = { error: 'service', message: 'Сервис переменных: ' + (e && e.message || e) }; }
             if (r && r.error === 'need_name') { showToast('Впишите имя, которое выгрузить'); let i = document.getElementById('ttsVaName'); if (i) i.focus(); ttsVaRender(); return; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.message || r.error).replace(/\n/g, '<br>') + `<br><br><button type="button" class="custom-alert-btn" onclick="closeCustomAlert(); ttsVaPickFile()">Выбрать файл переменной</button>`); ttsVaRender(); return; }
             ttsVa = r; ttsVaRender();
