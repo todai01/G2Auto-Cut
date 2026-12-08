@@ -155,3 +155,25 @@ def test_export_raw_with_pad_and_repeats(studio, tmp_path):
     assert os.path.exists(os.path.join(out, '_список.txt'))
     r2 = a.tts_export_raw(str(dst))                                    # второй раз — новая папка
     assert r2["dir"] != out and os.path.exists(os.path.join(out, base + '.wav'))
+def test_level_env_for_meter():
+    """Индикатор громкости «Сборки»: [RMS, пик] в дБ на каждые 25 мс — тишина −90, полная шкала у 0."""
+    from pydub import AudioSegment
+    from pydub.generators import Sine
+    import core.tts_flow as tf
+    cls = next(v for v in vars(tf).values() if isinstance(v, type) and hasattr(v, '_tts_level_env'))
+    seg = AudioSegment.silent(200, frame_rate=8000) + Sine(440).to_audio_segment(duration=200, volume=-6).set_frame_rate(8000)
+    env = cls._tts_level_env(seg.set_channels(1).set_sample_width(2))
+    assert len(env) == 16 and env[0] == [-90, -90]
+    rms, peak = env[-1]
+    assert -12 <= peak <= -5 and rms < peak and rms >= -12      # синус −6 дБ: пик ≈ −6, RMS ≈ −9
+
+
+def test_take_play_returns_level_env(studio):
+    """«Слушать» в «Сборке» отдаёт громкость по кадрам для индикатора; выделенное — своя огибающая."""
+    a, st, U, wd = studio
+    a.player.play = lambda p: None
+    r = a.tts_play(0)
+    assert r["playing"] and r["env_ms"] == 25 and len(r["env"]) > 4
+    assert all(-90 <= v <= 0 for pair in r["env"] for v in pair)
+    part = a.tts_play(0, 200, 600)
+    assert part["playing"] and abs(len(part["env"]) * 25 - 400) <= 50
