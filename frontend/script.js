@@ -8471,6 +8471,7 @@ let isProcessing = false;
                     ${r.bil ? langs.map(lg_ => `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierPlay(-1, '${lg_}')" title="Начало + ${lg_.toUpperCase()} + продолжение. Клик по дорожке — играть с этого места">&#9654; ${lg_.toUpperCase()}</button>`).join('')
                       : `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierPlay(-1)" title="С секунды до первого яруса и до конца. Клик по дорожке «Сборка» — играть с этого места">&#9654; Вся сумма</button>`}
                     <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierStop()" title="Остановить">&#9632;</button>
+                    <span class="tts-meter" id="ttsMeter" title="Громкость проигрывания: полоса — средняя (RMS), метка — пик, число — пик в дБ от максимума. Красное — близко к перегрузу"><span class="tts-meter__track"><i class="tts-meter__bar"></i><i class="tts-meter__peak"></i></span><b>— дБ</b></span>
                     <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierJoinPlay()" title="Стык: конец начала фразы + строка + начало продолжения (по ${TTS_JOIN_MS / 1000} с)">&#9654; Стык</button>
                     ${ttsJoinHTML(r.tiers, 'ttsTierJoin')}
                     ${r.bil_ok ? `<button type="button" class="tts-reuse-chip ${r.bil ? 'is-on' : ''}" onclick="ttsTakeBil(${!r.bil})"
@@ -8616,6 +8617,36 @@ let isProcessing = false;
             await ttsStopPlay();
             let r = await ttsTierCall(() => pywebview.api.tts_tier_play(ttsCurTake().i, null, 0, TTS_JOIN_MS, ttsTR && ttsTR.bil ? 'ru' : null));
             if (r && r.error) showToast(r.error);
+            ttsMeterStart(r);
+        }
+        // Индикатор громкости проигрывания в «Сборке»: бэкенд отдаёт [RMS, пик] дБ на каждые env_ms, экран идёт по часам
+        // (как головка на дорожке). Полоса — RMS, метка — пик с удержанием, число — пик; зелёный → жёлтый → красный у перегруза.
+        let ttsMeterTimer = null;
+        function ttsMeterSet(rms, peak, hold) {
+            let m = document.getElementById('ttsMeter');
+            if (!m) return;
+            let w = db => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+            let bar = m.querySelector('.tts-meter__bar'), pk = m.querySelector('.tts-meter__peak');
+            bar.style.width = w(rms) + '%'; pk.style.left = w(hold) + '%';
+            m.dataset.lvl = hold > -3 ? 'hot' : hold > -12 ? 'mid' : 'ok';
+            m.querySelector('b').innerText = peak <= -90 ? '— дБ' : `${peak} дБ`;
+        }
+        function ttsMeterStop() {
+            clearInterval(ttsMeterTimer); ttsMeterTimer = null;
+            let m = document.getElementById('ttsMeter');
+            if (m) { m.querySelector('.tts-meter__bar').style.width = '0'; m.querySelector('.tts-meter__peak').style.left = '0'; m.dataset.lvl = ''; m.querySelector('b').innerText = '— дБ'; }
+        }
+        function ttsMeterStart(r) {
+            ttsMeterStop();
+            if (!r || !r.playing || !(r.env || []).length) return;
+            let env = r.env, fr = r.env_ms || 25, t0 = performance.now(), hold = -90, held = 0;
+            ttsMeterTimer = setInterval(() => {
+                let i = Math.floor((performance.now() - t0) / fr);
+                if (i >= env.length) { ttsMeterStop(); return; }
+                let [rms, peak] = env[i];
+                if (peak >= hold || performance.now() - held > 700) { hold = Math.max(peak, hold - 3); if (peak >= hold) held = performance.now(); }
+                ttsMeterSet(rms, peak, hold);
+            }, 30);
         }
 
         // Фон из файла (например, 15 с шума офиса) — под все переменные.
@@ -8764,8 +8795,10 @@ let isProcessing = false;
             let r = await ttsTierCall(() => pywebview.api.tts_tier_play(ttsCurTake().i, null, ms, null, lang || null));
             if (r && r.error) { showToast(r.error); return; }
             if (r && r.playing) ttsTierHead(r.from, r.duration * 1000, lang);
+            ttsMeterStart(r);
         }
         async function ttsTierStop() {
+            ttsMeterStop();
             clearInterval(ttsTierHeadTimer);
             document.querySelectorAll('#ttsTiers .tts-tiers__head').forEach(h => h.style.display = 'none');
             await pywebview.api.tts_stop_audio();
@@ -8785,6 +8818,7 @@ let isProcessing = false;
             clearInterval(ttsTierHeadTimer);
             let r = await ttsTierCall(() => pywebview.api.tts_tier_play(ttsCurTake().i, k, null));
             if (r && r.error) showToast(r.error);
+            ttsMeterStart(r);
         }
 
         // ----- «Синтез…» в «Сборке»: добить фразу синтезом -----
@@ -9514,6 +9548,7 @@ let isProcessing = false;
         }
 
         async function ttsStopPlay() {
+            ttsMeterStop();
             clearTimeout(ttsPlayTimer);
             let pending = ttsPlayPending;
             ttsPlayGen++;                              // прежний запуск — уже не наш

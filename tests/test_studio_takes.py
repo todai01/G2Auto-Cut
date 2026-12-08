@@ -122,3 +122,16 @@ def test_mixed_ru_kz_recording_each_phrase_from_its_language(studio, tmp_path):
     assert by[0]["start_ms"] < 2500 <= by[1]["start_ms"]                          # русская — в первом куске, казахская — во втором
     assert 'өтініш' in by[1]["heard"] and 'заявка' in by[0]["heard"]
     assert all(os.path.exists(os.path.join(str(tmp_path), t["file"])) for t in takes)
+
+
+def test_level_env_for_meter():
+    """Индикатор громкости «Сборки»: [RMS, пик] в дБ на каждые 25 мс — тишина −90, полная шкала у 0."""
+    from pydub import AudioSegment
+    from pydub.generators import Sine
+    import core.tts_flow as tf
+    cls = next(v for v in vars(tf).values() if isinstance(v, type) and hasattr(v, '_tts_level_env'))
+    seg = AudioSegment.silent(200, frame_rate=8000) + Sine(440).to_audio_segment(duration=200, volume=-6).set_frame_rate(8000)
+    env = cls._tts_level_env(seg.set_channels(1).set_sample_width(2))
+    assert len(env) == 16 and env[0] == [-90, -90]
+    rms, peak = env[-1]
+    assert -12 <= peak <= -5 and rms < peak and rms >= -12      # синус −6 дБ: пик ≈ −6, RMS ≈ −9

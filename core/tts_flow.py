@@ -3582,13 +3582,34 @@ class TtsFlowMixin:
             ln = len(out)
             off = max(0, min(ln - 50, int(from_ms or 0)))
             dst = os.path.join(tempfile.gettempdir(), f"gvox_tier_play_{os.getpid()}.wav")
-            (out[off:] if off else out).export(dst, format="wav")      # [0:] обрезал бы хвост до целых мс
+            play = out[off:] if off else out                           # [0:] обрезал бы хвост до целых мс
+            play.export(dst, format="wav")
+            env = self._tts_level_env(play)
         except Exception as e:
             return {"playing": False, "error": str(e)}
         self._tts_disk_flush()
         self._tts_mark_listened()
         self.player.play(dst)
-        return {"playing": True, "duration": (ln - off) / 1000.0, "from": off, "length": ln}
+        return {"playing": True, "duration": (ln - off) / 1000.0, "from": off, "length": ln, "env": env, "env_ms": self.LEVEL_FRAME_MS}
+
+    LEVEL_FRAME_MS = 25
+
+    @classmethod
+    def _tts_level_env(cls, seg):
+        """Громкость того, что сейчас зазвучит, для индикатора в «Сборке»: на каждые LEVEL_FRAME_MS — [RMS, пик] в дБ от
+        максимума (целые, от −90 до 0). Индикатор на экране идёт по часам — как головка на дорожке."""
+        x = np.frombuffer(seg.raw_data, dtype={1: np.int8, 2: '<i2', 4: '<i4'}.get(seg.sample_width, '<i2')).astype(np.float64)
+        if seg.channels > 1:
+            x = x[:len(x) // seg.channels * seg.channels].reshape(-1, seg.channels).mean(axis=1)
+        x = np.abs(x) / float(2 ** (8 * seg.sample_width - 1))
+        fr = max(1, int(seg.frame_rate * cls.LEVEL_FRAME_MS / 1000))
+        n = len(x) // fr
+        if n < 1:
+            return []
+        w = x[:n * fr].reshape(n, fr)
+        db = lambda v: np.clip(20 * np.log10(np.maximum(v, 1e-5)), -90, 0)
+        rms, peak = db(np.sqrt((w ** 2).mean(axis=1))), db(w.max(axis=1))
+        return [[int(round(a)), int(round(b))] for a, b in zip(rms, peak)]
 
     def _tts_tier_render(self, t, unit, k, dst):
         """Ярус → эталон (файл)."""
