@@ -375,3 +375,5 @@ button:active{ transform: scale(0.98); }
 .tts-meter[data-lvl="mid"] .tts-meter__bar{ background: var(--accent-var); }
 .tts-meter[data-lvl="hot"] .tts-meter__bar{ background: var(--accent-trash); }
 .tts-meter[data-lvl="hot"] b{ color: var(--accent-trash); }
+.tts-snd__spacer{ flex: 1; }
+.tts-snd .tts-meter{ margin-left: auto; }

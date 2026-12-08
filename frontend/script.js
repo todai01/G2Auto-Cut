@@ -8471,7 +8471,7 @@ let isProcessing = false;
                     ${r.bil ? langs.map(lg_ => `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierPlay(-1, '${lg_}')" title="Начало + ${lg_.toUpperCase()} + продолжение. Клик по дорожке — играть с этого места">&#9654; ${lg_.toUpperCase()}</button>`).join('')
                       : `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierPlay(-1)" title="С секунды до первого яруса и до конца. Клик по дорожке «Сборка» — играть с этого места">&#9654; Вся сумма</button>`}
                     <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierStop()" title="Остановить">&#9632;</button>
-                    <span class="tts-meter" id="ttsMeter" title="Громкость проигрывания: полоса — средняя (RMS), метка — пик, число — пик в дБ от максимума. Красное — близко к перегрузу"><span class="tts-meter__track"><i class="tts-meter__bar"></i><i class="tts-meter__peak"></i></span><b>— дБ</b></span>
+                    <span class="tts-meter" title="Громкость проигрывания: полоса — средняя (RMS), метка — пик, число — пик в дБ от максимума. Красное — близко к перегрузу"><span class="tts-meter__track"><i class="tts-meter__bar"></i><i class="tts-meter__peak"></i></span><b>— дБ</b></span>
                     <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsTierJoinPlay()" title="Стык: конец начала фразы + строка + начало продолжения (по ${TTS_JOIN_MS / 1000} с)">&#9654; Стык</button>
                     ${ttsJoinHTML(r.tiers, 'ttsTierJoin')}
                     ${r.bil_ok ? `<button type="button" class="tts-reuse-chip ${r.bil ? 'is-on' : ''}" onclick="ttsTakeBil(${!r.bil})"
@@ -8623,18 +8623,18 @@ let isProcessing = false;
         // (как головка на дорожке). Полоса — RMS, метка — пик с удержанием, число — пик; зелёный → жёлтый → красный у перегруза.
         let ttsMeterTimer = null;
         function ttsMeterSet(rms, peak, hold) {
-            let m = document.getElementById('ttsMeter');
-            if (!m) return;
             let w = db => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
-            let bar = m.querySelector('.tts-meter__bar'), pk = m.querySelector('.tts-meter__peak');
-            bar.style.width = w(rms) + '%'; pk.style.left = w(hold) + '%';
-            m.dataset.lvl = hold > -3 ? 'hot' : hold > -12 ? 'mid' : 'ok';
-            m.querySelector('b').innerText = peak <= -90 ? '— дБ' : `${peak} дБ`;
+            document.querySelectorAll('#ttsAssembly .tts-meter').forEach(m => {          // в «Сборке» их может быть два: у яруса и у звука
+                m.querySelector('.tts-meter__bar').style.width = w(rms) + '%'; m.querySelector('.tts-meter__peak').style.left = w(hold) + '%';
+                m.dataset.lvl = hold > -3 ? 'hot' : hold > -12 ? 'mid' : 'ok';
+                m.querySelector('b').innerText = peak <= -90 ? '— дБ' : `${peak} дБ`;
+            });
         }
         function ttsMeterStop() {
             clearInterval(ttsMeterTimer); ttsMeterTimer = null;
-            let m = document.getElementById('ttsMeter');
-            if (m) { m.querySelector('.tts-meter__bar').style.width = '0'; m.querySelector('.tts-meter__peak').style.left = '0'; m.dataset.lvl = ''; m.querySelector('b').innerText = '— дБ'; }
+            document.querySelectorAll('#ttsAssembly .tts-meter').forEach(m => {
+                m.querySelector('.tts-meter__bar').style.width = '0'; m.querySelector('.tts-meter__peak').style.left = '0'; m.dataset.lvl = ''; m.querySelector('b').innerText = '— дБ';
+            });
         }
         function ttsMeterStart(r) {
             ttsMeterStop();
@@ -8970,6 +8970,8 @@ let isProcessing = false;
                         oninput="ttsSoundLabel()" onchange="ttsSoundApply(this)">
                     <b id="ttsTempoTxt">${k}%</b></label>
                 <button class="btn-ghost btn-ghost--compact" onclick="ttsSoundReset()" title="Громкость 0 дБ, темп 100%" ${g === 0 && k === 100 ? 'disabled' : ''}>Звук по умолчанию</button>
+                <span class="tts-snd__spacer"></span>
+                <span class="tts-meter" title="Громкость проигрывания: полоса — средняя (RMS), метка — пик, число — пик в дБ от максимума. Красное — близко к перегрузу"><span class="tts-meter__track"><i class="tts-meter__bar"></i><i class="tts-meter__peak"></i></span><b>— дБ</b></span>
             </div>`;
         }
         const ttsGainText = g => `${g > 0 ? '+' : ''}${(+g).toFixed(1).replace('.0', '')} дБ`;
@@ -9572,6 +9574,7 @@ let isProcessing = false;
             ttsPlayingIdx = t.i;
             ttsRenderRail(); ttsRenderCurrent();
             ttsEditorPlayhead(res.duration, rng ? rng[0] : 0, g, res.tempo);
+            ttsMeterStart(res);
             ttsPlayTimer = setTimeout(() => {
                 if (g !== ttsPlayGen) return;
                 // Отыграл до конца — считаем прослушанным (бэкенд сверит по времени).

@@ -1792,9 +1792,13 @@ class TtsFlowMixin:
                     os.remove(old)
                 except OSError:
                     pass
+        try:
+            env = self._tts_level_env(AudioSegment.from_file(path))      # громкость того, что зазвучит — для индикатора «Сборки»
+        except Exception:
+            env = []
         self.player.play(path)
         self._tts_playing = (i, time.time(), dur)
-        return {"playing": True, "duration": dur, "tempo": tempo}
+        return {"playing": True, "duration": dur, "tempo": tempo, "env": env, "env_ms": self.LEVEL_FRAME_MS}
 
     def tts_stop_audio(self):
         self._tts_mark_listened()
