@@ -25,7 +25,7 @@ def test_slots_fetch_play_save(studio, tmp_path, monkeypatch):
     monkeypatch.setattr(tts_varasm, 'VAR_CACHE', str(tmp_path / 'cache'))
     takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
     s0, s1 = takes[0], takes[1]
-    r = a.tts_varasm_set({"start": s0, "end": s1, "kind": "sum"})
+    r = a.tts_varasm_set({"start": s0, "end": s1, "kind": "sum", "end_shared": False})
     assert r["start"]["i"] == s0 and r["end"]["i"] == s1
 
     calls = []
@@ -141,9 +141,29 @@ def test_from_audacity_takes_start_and_end(studio, monkeypatch):
             return 'OK'
     a.audacity = Aud()
     takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
-    a.tts_varasm_set({"start": takes[0], "end": takes[1]})
+    a.tts_varasm_set({"start": takes[0], "end": takes[1], "end_shared": False})
     r = a.tts_varasm_from_audacity(False)
     assert r["taken"] == ['начало', 'конец']
     assert abs(st["takes"][takes[0]]["ms"] - 1000) < 30 and abs(st["takes"][takes[1]]["ms"] - 1200) < 30
     r = a.tts_varasm_from_audacity(True)
     assert len(r["saved"]) == 2
+
+
+def test_shared_end_saved_once(studio):
+    """Общий конец («…это вы?»): первый раз сохраняется вместе с началом, дальше — только начало; снять «общий» — снова оба."""
+    a, st, U, wd = studio
+    takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
+    a.tts_varasm_set({"start": takes[0], "end": takes[2]})
+    pre = os.path.join(wd, 'Проверенные', a.tts_varasm_state()["names"]["end"] + '.wav')
+    if os.path.exists(pre):
+        os.remove(pre)                                                 # конец ещё не сохраняли
+    r = a.tts_varasm_save()
+    assert len(r["saved"]) == 2 and not r["kept_end"] and r["end_done"]
+    end_file = os.path.join(wd, 'Проверенные', r["names"]["end"] + '.wav')
+    mtime = os.path.getmtime(end_file)
+    a.tts_varasm_set({"start": takes[1]})                              # следующая фраза — тот же конец
+    r = a.tts_varasm_save()
+    assert r["saved"] == [r["names"]["start"] + '.wav'] and r["kept_end"]
+    assert os.path.getmtime(end_file) == mtime
+    a.tts_varasm_set({"end_shared": False})
+    assert len(a.tts_varasm_save()["saved"]) == 2

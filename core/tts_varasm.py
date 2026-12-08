@@ -265,6 +265,7 @@ class TtsVarAsmMixin:
         va.setdefault("base", "")                          # название, если дубли без фразы
         va.setdefault("value", "")                         # последнее значение переменной
         va.setdefault("file", "")                          # файл переменной (из сервиса или свой)
+        va.setdefault("end_shared", True)                  # конец общий для многих фраз («…это вы?») — сохраняется один раз
         return va
 
     def _va_take(self, ref):
@@ -317,7 +318,15 @@ class TtsVarAsmMixin:
         return {"start": slot("start"), "end": slot("end"), "kind": va["kind"], "lang": self._va_lang(),
                 "voice": va["voice"], "voices": list(VARSVC_VOICES), "name": va["name"], "base": va["base"],
                 "value": va["value"], "pretty": var_pretty(va["kind"], va["value"], self._va_lang()), "file": va["file"] if va["file"] and os.path.exists(va["file"]) else '',
-                "names": self._va_names(), "url": VARSVC_URL}
+                "names": self._va_names(), "url": VARSVC_URL,
+                "end_shared": bool(va.get("end_shared")), "end_done": self._va_end_done()}
+
+    def _va_end_done(self):
+        """Конец уже лежит в «Проверенные» — общий конец второй раз не сохраняем."""
+        wd = self._tts().get("work_dir")
+        nm = self._va_names().get("end")
+        return bool(wd and nm and self._va_take(self._va().get("end"))
+                    and os.path.exists(os.path.join(wd, TTS_DONE_DIR, nm + '.wav')))
 
     def tts_varasm_set(self, kw=None, **more):
         """Из JS приходит один словарь: {start: i, end: i, kind, lang, voice, name, base}."""
@@ -335,6 +344,8 @@ class TtsVarAsmMixin:
             va["lang"] = kw["lang"]
         if kw.get("voice"):
             va["voice"] = str(kw["voice"])
+        if "end_shared" in kw:
+            va["end_shared"] = bool(kw["end_shared"])
         for key in ("name", "base"):
             if key in kw:
                 va[key] = str(kw[key] or '').strip()
@@ -547,6 +558,12 @@ class TtsVarAsmMixin:
         todo = [k for k in ("start", "end") if self._va_take(va.get(k))]
         if not todo:
             return {"error": "Поставьте дубли в «Начало» и «Конец»."}
+        # Общий конец («…это вы?») — один на много фраз: уже сохранён — сохраняем только начало.
+        kept_end = "end" in todo and va.get("end_shared") and self._va_end_done()
+        if kept_end:
+            todo.remove("end")
+            if not todo:
+                return {"error": "Конец уже сохранён (общий). Поставьте дубль в «Начало»."}
         miss = [k for k in todo if not names[k]]
         if miss:
             return {"error": "need_base"}
@@ -565,4 +582,4 @@ class TtsVarAsmMixin:
             t["varasm_saved"] = os.path.basename(dst)
             saved.append(os.path.basename(dst))
         self._tts_save()
-        return {**self.tts_varasm_state(), "saved": saved, "dir": TTS_DONE_DIR}
+        return {**self.tts_varasm_state(), "saved": saved, "dir": TTS_DONE_DIR, "kept_end": bool(kept_end)}

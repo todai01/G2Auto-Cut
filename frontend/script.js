@@ -8464,6 +8464,9 @@ let isProcessing = false;
                     ${s ? `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaSet({${key}: null})">✕</button>` : ''}
                 </div>
                 ${s ? `<div class="tts-va__file tts-dim">${file ? '→ ' + escapeHtml(file) + '.wav' : 'нужно название'}</div>` : ''}
+                ${key === 'end' ? `<label class="tts-va__shared" title="Один и тот же конец у многих фраз («…это вы?»): остаётся в слоте для всех сборок, сохраняется один раз — дальше сохраняется только начало">
+                    <input type="checkbox" ${ttsVa.end_shared ? 'checked' : ''} onchange="ttsVaSet({end_shared: this.checked})"> общий конец
+                    ${ttsVa.end_shared && s ? `<span class="${ttsVa.end_done ? 'is-done' : ''}">${ttsVa.end_done ? '· сохранён ✓' : '· сохранится с первым началом'}</span>` : ''}</label>` : ''}
             </div>`;
         }
         function ttsVaRender() {
@@ -8496,7 +8499,7 @@ let isProcessing = false;
                 <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaToAudacity()" ${v.start || v.end ? '' : 'disabled'} title="Начало · переменная · конец — клипами на одной дорожке в новом проекте Audacity">В Audacity</button>
                 <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaFromAudacity(false)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity поправленные «начало» и «конец» в их дубли (переменная не берётся)">Из Audacity</button>
                 <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaFromAudacity(true)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity и сразу сохранить начало и конец в «Проверенные»">Сохранить из Audacity</button>
-                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — финальными файлами в «Проверенные»; переменная не сохраняется">Сохранить начало и конец</button>
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — финальными файлами в «Проверенные» (общий конец — один раз); переменная не сохраняется">${v.end_shared && v.end_done ? 'Сохранить начало' : 'Сохранить начало и конец'}</button>
             </div>`;
         }
         async function ttsVaPut(key) {
