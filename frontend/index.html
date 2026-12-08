@@ -6,7 +6,7 @@
 <title>GVox | Студийный монтаж</title>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
-    <link rel="stylesheet" href="gtime.css?v=22">
+    <link rel="stylesheet" href="gtime.css?v=23">
 
 </head>
 <body>
@@ -1744,7 +1744,7 @@
             </div>
         </header>
 
-        <div class="tts-recbar" id="ttsRecBar">
+        <div class="tts-recbar" id="ttsRecBar" ondragover="ttsAsmDragOver(event)" ondragleave="ttsAsmDragLeave(event)" ondrop="ttsAsmDrop(event)">
             <div class="tts-recbar__row">
                 <span class="tts-recbar__dot"></span>
                 <span class="tts-recbar__time" id="ttsRecTime">00:00</span>
@@ -1805,7 +1805,7 @@
             </div>
 
             <div class="tts-right">
-                <section class="tts-assembly" id="ttsAssembly"></section>
+                <section class="tts-assembly" id="ttsAssembly" ondragover="ttsAsmDragOver(event)" ondragleave="ttsAsmDragLeave(event)" ondrop="ttsAsmDrop(event)"></section>
                 <div class="audacity-embed-area tts-embed" id="ttsEmbedArea">
                     <div class="audacity-embed-area__label">Здесь окно Audacity</div>
                     <button class="btn-ghost btn-ghost--info tts-embed__btn" id="ttsEmbedBtn" onclick="toggleEmbedAudacity()">Прикрепить Audacity</button>
@@ -1893,7 +1893,7 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=60"></script>
+    <script src="script.js?v=61"></script>
     <script src="tutorial.js?v=17"></script>
     <script src="listen.js?v=33"></script>
 </body>

@@ -8453,7 +8453,7 @@ let isProcessing = false;
             let s = ttsVa[key], cur = ttsCurTake();
             let isCur = s && cur && s.i === cur.i;
             let file = ttsVa.names[key];
-            return `<div class="tts-va__slot ${s ? '' : 'is-empty'} ${isCur ? 'is-current' : ''}">
+            return `<div class="tts-va__slot ${s ? '' : 'is-empty'} ${isCur ? 'is-current' : ''}" ondragover="ttsVaDragOver(event)" ondragleave="this.classList.remove('is-drop')" ondrop="ttsVaDrop(event, '${key}')" title="Перетащите сюда карточку с ленты">
                 <div class="tts-va__role">${title}</div>
                 ${s ? `<button type="button" class="tts-va__take" onclick="ttsVaOpen('${key}')" title="Открыть этот дубль в «Сборке» (волна внизу)">
                         <b>${String(s.chunk || s.i + 1).padStart(3, '0')}</b> ${escapeHtml(s.name || '—')}
@@ -9930,6 +9930,41 @@ let isProcessing = false;
             document.getElementById('ttsRail').classList.remove('is-dragging');
             document.querySelectorAll('#ttsRail .is-drag').forEach(el => el.classList.remove('is-drag'));
             document.getElementById('ttsVarCard').classList.remove('is-drop');
+            document.getElementById('stage4-tts').classList.remove('is-asm-drop');
+        }
+        // Карточку с ленты — прямо в «Сборку»: в слот «Начало» / «Конец» (фраза с переменной) или в саму «Сборку» — открыть этот дубль.
+        function ttsVaDragOver(e) {
+            if (ttsDragIdx === null) return;
+            e.preventDefault(); e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+            e.currentTarget.classList.add('is-drop');
+        }
+        async function ttsVaDrop(e, key) {
+            e.preventDefault(); e.stopPropagation();
+            e.currentTarget.classList.remove('is-drop');
+            let i = ttsDragIdx;
+            ttsTakeDragEnd();
+            if (i === null || i === undefined) return;
+            await ttsVaSet({ [key]: i });
+            showToast(`${key === 'start' ? 'Начало' : 'Конец'}: дубль ${String((tts.takes[i] || {}).chunk || i + 1).padStart(3, '0')}`, 1800);
+        }
+        function ttsAsmDragOver(e) {
+            if (ttsDragIdx === null) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            document.getElementById('stage4-tts').classList.add('is-asm-drop');
+        }
+        function ttsAsmDragLeave(e) {
+            if (!e.currentTarget.contains(e.relatedTarget)) document.getElementById('stage4-tts').classList.remove('is-asm-drop');
+        }
+        async function ttsAsmDrop(e) {
+            e.preventDefault();
+            document.getElementById('stage4-tts').classList.remove('is-asm-drop');
+            let i = ttsDragIdx;
+            ttsTakeDragEnd();
+            if (i === null || i === undefined) return;
+            await ttsSelect(i);
+            ttsShowAssembly(true);
         }
         function ttsVarDragOver(e) {
             if (ttsDragIdx === null) return;
