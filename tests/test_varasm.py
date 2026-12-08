@@ -1,0 +1,85 @@
+"""«Сборка» — Фраза с переменной: слоты начало / конец, значение из сервиса (заглушка), прослушка, сохранение."""
+import os
+import random
+import shutil
+
+from core import tts_varasm
+from core.tts_varasm import var_random_date, var_random_sum, var_value_ok
+
+
+def test_random_values_format():
+    rng = random.Random(1)
+    for _ in range(200):
+        s = var_random_sum(rng)
+        assert s.isdigit() and var_value_ok('sum', s)
+        n = int(s)
+        m, th, rest = n // 1_000_000, n // 1000 % 1000, n % 1000
+        assert 1 <= m <= 100 and th // 100 == rest // 100 and th % 100 >= 1 and rest % 100 >= 1
+        d = var_random_date(rng)
+        assert var_value_ok('date', d) and int(d.split('.')[2]) <= 2025
+    assert not var_value_ok('date', '01.01.2026') and not var_value_ok('sum', '1 101 101')
+
+
+def test_slots_fetch_play_save(studio, tmp_path, monkeypatch):
+    a, st, U, wd = studio
+    monkeypatch.setattr(tts_varasm, 'VAR_CACHE', str(tmp_path / 'cache'))
+    takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
+    s0, s1 = takes[0], takes[1]
+    r = a.tts_varasm_set({"start": s0, "end": s1, "kind": "sum"})
+    assert r["start"]["i"] == s0 and r["end"]["i"] == s1
+
+    calls = []
+
+    class Fake:
+        def fetch(self, voice, text, lang, dst):
+            calls.append((voice, text, lang))
+            shutil.copy(os.path.join(wd, st["takes"][s0]["file"]), dst)
+            return dst
+    a._va_svc = Fake()
+    r = a.tts_varasm_fetch()
+    assert r["fetched"] and r["value"].isdigit() and calls[0][0] == 'kamila_r' and calls[0][2] in ('ru', 'kz')
+
+    # имя без ввода — просим ввести
+    a.tts_varasm_set({"kind": "name"})
+    assert a.tts_varasm_fetch()["error"] == "need_name"
+
+    class Missing:
+        def fetch(self, *x):
+            raise LookupError("нет такого имени")
+    a._va_svc = Missing()
+    a.tts_varasm_set({"name": "Гизат"})
+    r = a.tts_varasm_fetch()
+    assert r["error"] == "missing"
+    own = tmp_path / 'свой.wav'
+    shutil.copy(os.path.join(wd, st["takes"][s1]["file"]), own)
+    r = a.tts_varasm_pick_file(str(own))
+    assert r["file"] == str(own)
+
+    played = []
+    a.player.play = lambda p: played.append(p)
+    r = a.tts_varasm_play()
+    assert r["playing"] and r["var"] and played
+
+    # сохранение: начало и конец — в Фразы_Переменные под названиями фраз дублей, старое — в корзину
+    names = a.tts_varasm_state()["names"]
+    d = os.path.join(wd, 'Фразы_Переменные')
+    os.makedirs(d, exist_ok=True)
+    old = os.path.join(d, names["start"] + '.wav')
+    with open(old, 'wb') as f:
+        f.write(b'old')
+    r = a.tts_varasm_save()
+    assert sorted(r["saved"]) == sorted([names["start"] + '.wav', names["end"] + '.wav'])
+    assert os.path.getsize(old) > 100
+    assert any(f.startswith(names["start"]) for f in os.listdir(os.path.join(wd, '_Корзина')))
+
+
+def test_slot_survives_delete_and_base_name(studio):
+    a, st, U, wd = studio
+    t = st["takes"][2]
+    t["unit"] = None
+    a.tts_varasm_set({"start": 2})
+    assert a.tts_varasm_save()["error"] == "need_base"
+    a.tts_varasm_set({"base": "hi_1"})
+    assert a.tts_varasm_state()["names"]["start"] == "hi_1_start"
+    del st["takes"][0]                                  # номер на ленте сдвинулся — слот тот же дубль
+    assert a.tts_varasm_state()["start"]["i"] == 1

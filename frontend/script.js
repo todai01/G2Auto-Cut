@@ -8371,6 +8371,109 @@ let isProcessing = false;
             b.innerHTML = `${on ? 'Стоп' : 'Слушать'} <kbd>Space</kbd>`;
         }
 
+        // ----- «Сборка»: Цельная фраза / Фраза с переменной (начало · переменная · конец) -----
+        let ttsAsmMode = (() => { try { return localStorage.getItem('gvox_tts_asm_mode') || 'whole'; } catch (e) { return 'whole'; } })();
+        let ttsVa = null;
+        function ttsAsmModeSet(m) {
+            ttsAsmMode = m;
+            try { localStorage.setItem('gvox_tts_asm_mode', m); } catch (e) {}
+            ttsRenderAssembly(true);
+        }
+        async function ttsVaLoad() {
+            ttsVa = await pywebview.api.tts_varasm_state();
+            ttsVaRender();
+        }
+        async function ttsVaSet(kw) {
+            ttsVa = await pywebview.api.tts_varasm_set(kw);
+            ttsVaRender();
+        }
+        function ttsVaSlot(key, title) {
+            let s = ttsVa[key], cur = ttsCurTake();
+            let isCur = s && cur && s.i === cur.i;
+            let file = ttsVa.names[key];
+            return `<div class="tts-va__slot ${s ? '' : 'is-empty'} ${isCur ? 'is-current' : ''}">
+                <div class="tts-va__role">${title}</div>
+                ${s ? `<button type="button" class="tts-va__take" onclick="ttsVaOpen('${key}')" title="Открыть этот дубль в «Сборке» (волна внизу)">
+                        <b>${String(s.chunk || s.i + 1).padStart(3, '0')}</b> ${escapeHtml(s.name || '—')}
+                        <span class="tts-va__text">${escapeHtml(s.text)}</span></button>`
+                      : '<div class="tts-va__text tts-dim">дубль не выбран</div>'}
+                <div class="tts-va__row">
+                    <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPut('${key}')" ${cur ? '' : 'disabled'}>← текущий дубль</button>
+                    ${s ? `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaSet({${key}: null})">✕</button>` : ''}
+                </div>
+                ${s ? `<div class="tts-va__file tts-dim">${file ? '→ ' + escapeHtml(file) + '.wav' : 'нужно название'}</div>` : ''}
+            </div>`;
+        }
+        function ttsVaRender() {
+            let el = document.getElementById('ttsVa');
+            if (!el || !ttsVa) return;
+            let v = ttsVa;
+            let kinds = [['name', 'Имя'], ['sum', 'Сумма'], ['date', 'Дата']];
+            let needBase = (v.start && !v.names.start) || (v.end && !v.names.end);
+            el.innerHTML = `<div class="tts-va__grid">
+                ${ttsVaSlot('start', 'Начало')}
+                <div class="tts-va__slot tts-va__slot--var">
+                    <div class="tts-va__role">Переменная</div>
+                    <div class="tts-va__row">
+                        <span class="tts-lang">${kinds.map(([k, l]) => `<button type="button" class="${v.kind === k ? 'is-on' : ''}" onclick="ttsVaSet({kind: '${k}'})">${l}</button>`).join('')}</span>
+                        <span class="tts-lang">${['ru', 'kz'].map(l => `<button type="button" class="${v.lang === l ? 'is-on' : ''}" onclick="ttsVaSet({lang: '${l}'})">${l.toUpperCase()}</button>`).join('')}</span>
+                        <select class="tts-va__voice" onchange="ttsVaSet({voice: this.value})" title="Голос сервиса переменных">${v.voices.map(x => `<option ${x === v.voice ? 'selected' : ''}>${escapeHtml(x)}</option>`).join('')}</select>
+                    </div>
+                    ${v.kind === 'name' ? `<input class="tts-va__input" id="ttsVaName" placeholder="Какое имя выгрузить?" value="${escapeHtml(v.name)}" onchange="ttsVaSet({name: this.value})">` : ''}
+                    <div class="tts-va__row">
+                        <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" id="ttsVaFetch" onclick="ttsVaFetch()" title="${v.kind === 'name' ? 'Выгрузить это имя из сервиса переменных' : 'Случайное значение из сервиса переменных'}">${v.kind === 'name' ? 'Выгрузить' : '🎲 Случайное'}</button>
+                        <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPickFile()" title="Нет в сервисе — свой файл переменной">Свой файл…</button>
+                    </div>
+                    <div class="tts-va__value">${v.file ? escapeHtml(v.value) : '<span class="tts-dim">значение не выгружено</span>'}</div>
+                </div>
+                ${ttsVaSlot('end', 'Конец')}
+            </div>
+            <div class="tts-va__bar">
+                ${needBase || v.base ? `<input class="tts-va__input tts-va__base" placeholder="Название фразы (дубли без фразы)" value="${escapeHtml(v.base)}" onchange="ttsVaSet({base: this.value})">` : ''}
+                <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPlay()" ${v.start || v.end ? '' : 'disabled'}>▶ Слушать фразу</button>
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — в «Фразы_Переменные»; переменная не сохраняется">Сохранить начало и конец</button>
+            </div>`;
+        }
+        async function ttsVaPut(key) {
+            let cur = ttsCurTake();
+            if (cur) await ttsVaSet({ [key]: cur.i });
+        }
+        async function ttsVaOpen(key) {
+            let s = ttsVa && ttsVa[key];
+            if (s && s.i !== null) { await ttsSelect(s.i); ttsShowAssembly(true); }
+        }
+        async function ttsVaFetch() {
+            let b = document.getElementById('ttsVaFetch');
+            if (ttsVa.kind === 'name') {
+                let inp = document.getElementById('ttsVaName');
+                if (inp && inp.value.trim() !== ttsVa.name) await ttsVaSet({ name: inp.value });
+            }
+            if (b) { b.disabled = true; b.textContent = 'Выгружаю…'; }
+            let r = await pywebview.api.tts_varasm_fetch();
+            if (r && r.error === 'need_name') { showToast('Впишите имя, которое выгрузить'); let i = document.getElementById('ttsVaName'); if (i) i.focus(); ttsVaRender(); return; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.message || r.error).replace(/\n/g, '<br>') + `<br><br><button type="button" class="custom-alert-btn" onclick="closeCustomAlert(); ttsVaPickFile()">Выбрать файл переменной</button>`); ttsVaRender(); return; }
+            ttsVa = r; ttsVaRender();
+            ttsVaPlay();
+        }
+        async function ttsVaPickFile() {
+            let r = await pywebview.api.tts_varasm_pick_file();
+            if (!r || r.error === 'cancel') return;
+            if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            ttsVa = r; ttsVaRender();
+        }
+        async function ttsVaPlay() {
+            await ttsStopPlay();
+            let r = await pywebview.api.tts_varasm_play();
+            if (r && r.error) showToast(r.error);
+        }
+        async function ttsVaSave() {
+            let r = await pywebview.api.tts_varasm_save();
+            if (r && r.error === 'need_base') { showToast('Впишите название фразы — дубли без фразы'); ttsVaRender(); let i = document.querySelector('.tts-va__base'); if (i) i.focus(); return; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            ttsVa = r; ttsVaRender();
+            showToast('Сохранено в «Фразы_Переменные»: ' + r.saved.join(', '));
+        }
+
         function ttsRenderAssembly(force) {
             let el = document.getElementById('ttsAssembly');
             let t = ttsCurTake();
@@ -8399,17 +8502,19 @@ let isProcessing = false;
             // Ничего своего не поменялось (например, только кончилась прослушка) — не
             // перерисовываем: иначе волны пропадают и загружаются заново (мигают).
             let key = JSON.stringify([t.i, t.file, t.ms, t.unit, t.approved, t.unit_saved, t.status, t.gain_db, t.tempo,
-                t.audacity, !!t.reuse, t.clips || null, t.edit || null, blocks, label, tts.takes.length, ttsTierBackHere(t)]);
+                t.audacity, !!t.reuse, t.clips || null, t.edit || null, blocks, label, tts.takes.length, ttsTierBackHere(t), ttsAsmMode]);
             ttsAsmPlayBtn(t);
             if (el.dataset.key === key && el.firstElementChild) return;
             el.dataset.key = key;
+            if (ttsAsmMode === 'var') setTimeout(ttsVaLoad, 0);
             el.innerHTML = `<div class="tts-assembly__title">Сборка <span class="tts-dim">${chain
                     ? `${escapeHtml(chain.name)} · кусочков сохранено ${saved} / ${chain.parts.length}` : u.tiers ? 'строка переменных' : 'обычная фраза'}</span>
                     <span class="tts-pill tts-pill--${tone}">${label}</span>
+                    <span class="tts-lang tts-asm-mode"><button type="button" class="${ttsAsmMode === 'whole' ? 'is-on' : ''}" onclick="ttsAsmModeSet('whole')">Цельная фраза</button><button type="button" class="${ttsAsmMode === 'var' ? 'is-on' : ''}" onclick="ttsAsmModeSet('var')">Фраза с переменной</button></span>
                     <span class="tts-dim tts-asm-num">дубль ${t.i + 1} / ${tts.takes.length}</span>
                     ${ttsTierBackHere(t) ? `<button class="tts-asm-close tts-asm-back" onclick="ttsTierReturn()" title="Вернуться к строке переменных, из которой открыли эту фразу (Esc). Сохранили фразу (Enter) — вернётся само">&larr; К строке ${escapeHtml(ttsTierBack.name)} <kbd>Esc</kbd></button>`
                       : `<button class="tts-asm-close" onclick="ttsShowAssembly(false)" title="Закрыть и вернуться к чтению (Esc или клик мимо карточек)">Закрыть <kbd>Esc</kbd></button>`}</div>
-                <div class="tts-blocks">${blocks}</div>
+                ${ttsAsmMode === 'var' ? '<div class="tts-va" id="ttsVa"></div>' : `<div class="tts-blocks">${blocks}</div>`}
                 ${u.tiers ? '<div class="tts-tiers" id="ttsTiers"></div>' : ''}
                 <div class="tts-tsyn" id="ttsTsyn" style="display:none"></div>
                 ${t.reuse ? `<div class="tts-asm-heard tts-asm-reuse">Собрано из записанного: ${(t.reuse.srcs || [t.reuse.src]).map(n => '«' + escapeHtml(n) + '»').join(', ')}${t.reuse.rec ? ` + ${t.reuse.rec === 1 ? 'новый кусок' : 'новые куски'} из этой записи` : ''}. Куски — в Audacity отдельными клипами: склейте там и нажмите «Сохранить из Audacity».

@@ -385,3 +385,24 @@ button:active{ transform: scale(0.98); }
 .tts-railbar__reps button:hover{ color: var(--text); }
 .tts-railbar__reps button.is-saved{ color: #34d399; }
 .tts-railbar__reps button.is-on{ background: #5b8cff; color: #fff; box-shadow: none; }
+
+/* «Сборка» — Фраза с переменной: начало · переменная · конец */
+.tts-asm-mode{ margin-left: 8px; }
+.tts-va{ display: flex; flex-direction: column; gap: 8px; }
+.tts-va__grid{ display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 10px; }
+.tts-va__slot{ background: var(--panel-raised); border-radius: 13px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+    box-shadow: inset 0 0 0 1px var(--line); }
+.tts-va__slot.is-current{ box-shadow: inset 0 0 0 2px #5b8cff; }
+.tts-va__slot.is-empty{ opacity: .8; }
+.tts-va__slot--var{ box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45); }
+.tts-va__role{ font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim); }
+.tts-va__take{ text-align: left; background: none; border: 0; color: var(--text); padding: 0; cursor: pointer; font: inherit; font-size: 13px; }
+.tts-va__take b{ font-family: var(--font-mono); color: var(--text-dim); margin-right: 4px; }
+.tts-va__text{ display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+.tts-va__row{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tts-va__file{ font-size: 11px; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tts-va__value{ font: 600 15px var(--font-mono); color: #fbbf24; min-height: 20px; }
+.tts-va__input, .tts-va__voice{ background: var(--screen); color: var(--text); border: 0; border-radius: 9px; padding: 6px 10px; font: inherit; font-size: 13px;
+    box-shadow: inset 0 0 0 1px var(--line); }
+.tts-va__bar{ display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.tts-va__base{ flex: 1; max-width: 340px; }
