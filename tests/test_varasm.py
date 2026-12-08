@@ -167,3 +167,30 @@ def test_shared_end_saved_once(studio):
     assert os.path.getmtime(end_file) == mtime
     a.tts_varasm_set({"end_shared": False})
     assert len(a.tts_varasm_save()["saved"]) == 2
+
+
+def test_synth_value_with_start_as_sample(studio, tmp_path, monkeypatch):
+    """«✦ Синтез»: образец — дубль «Начало» и его текст, текст синтеза — сумма словами."""
+    from core import tts_varasm
+    monkeypatch.setattr(tts_varasm, 'VAR_CACHE', str(tmp_path / 'cache'))
+    a, st, U, wd = studio
+    takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
+    a.tts_varasm_set({"start": takes[0], "kind": "sum"})
+    st["varasm"]["value"] = '15110115'
+    got = {}
+
+    class W:
+        def add(self, job, front=False):
+            job(self)
+        def _close(self):
+            pass
+    a._synth_worker_get = lambda: W()
+
+    def fake_request(worker, ref, ref_text, lang, text, dst):
+        got.update(ref=ref, ref_text=ref_text, text=text)
+        shutil.copy(ref, dst)
+    a._synth_request = fake_request
+    r = a.tts_varasm_synth()
+    assert r["synth"] and r["file"] and got["text"].startswith('пятнадцать миллионов сто десять тысяч')
+    assert got["ref_text"] == U[st["takes"][takes[0]]["unit"]]["text"]
+    assert a.tts_varasm_synth()["synth"]                               # второй раз — из кэша

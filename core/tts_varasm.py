@@ -317,7 +317,7 @@ class TtsVarAsmMixin:
                     "text": (u or {}).get("text") or t.get("heard") or '', "ms": t.get("ms", 0)}
         return {"start": slot("start"), "end": slot("end"), "kind": va["kind"], "lang": self._va_lang(),
                 "voice": va["voice"], "voices": list(VARSVC_VOICES), "name": va["name"], "base": va["base"],
-                "value": va["value"], "pretty": var_pretty(va["kind"], va["value"], self._va_lang()), "file": va["file"] if va["file"] and os.path.exists(va["file"]) else '',
+                "value": va["value"], "pretty": var_pretty(va["kind"], va["value"], self._va_lang()), "synth": bool(va.get("synth")), "file": va["file"] if va["file"] and os.path.exists(va["file"]) else '',
                 "names": self._va_names(), "url": VARSVC_URL,
                 "end_shared": bool(va.get("end_shared")), "end_done": self._va_end_done(),
                 "start_done": self._va_done("start")}
@@ -388,9 +388,60 @@ class TtsVarAsmMixin:
                         "value": value}
             except Exception as e:
                 return {"error": "service", "message": f"{e}\nМожно выбрать файл переменной самому.", "value": value}
-        va["value"], va["file"] = value, dst
+        va["value"], va["file"], va["synth"] = value, dst, False
         self._tts_save()
         return {**self.tts_varasm_state(), "fetched": True}
+
+    def tts_varasm_synth(self):
+        """Переменная синтезом: голос — образец из дубля «Начало» (его звук и транскрипт — текст фразы),
+        текст — значение словами («пятнадцать миллионов … тенге»). Ждёт результат (до ~3 мин)."""
+        va = self._va()
+        st = self._tts()
+        t = self._va_take(va.get("start"))
+        if not t:
+            return {"error": "Поставьте дубль в «Начало» — его голос и текст станут образцом для синтеза."}
+        kind, lang = va["kind"], self._va_lang()
+        value = va.get("value") or ''
+        if kind == 'name':
+            value = (va.get("name") or '').strip()
+            if not value:
+                return {"error": "need_name"}
+        elif not value:
+            value = var_random_sum() if kind == 'sum' else var_random_date()
+        big, words = var_pretty(kind, value, lang)
+        text = words if kind == 'sum' else big
+        u = st["units"][t["unit"]] if t.get("unit") is not None and t["unit"] < len(st["units"]) else None
+        ref_text = ((u or {}).get("text") or t.get("heard") or '').strip()
+        if not ref_text:
+            return {"error": "У дубля «Начало» нет текста (транскрипта) — привяжите его к фразе."}
+        src = os.path.join(st["work_dir"], t["file"])
+        if not os.path.exists(src):
+            return {"error": "Файл дубля «Начало» пропал."}
+        os.makedirs(VAR_CACHE, exist_ok=True)
+        ref = os.path.join(tempfile.gettempdir(), f"gvox_varasm_ref_{os.getpid()}.wav")
+        AudioSegment.from_file(src).export(ref, format="wav")
+        import hashlib
+        key = hashlib.sha1(f"{t['file']}|{os.path.getmtime(src)}|{lang}|{text}".encode('utf-8')).hexdigest()[:12]
+        dst = os.path.join(VAR_CACHE, f"synth_{kind}_{key}.wav")
+        if not os.path.exists(dst):
+            done, box = threading.Event(), {}
+
+            def job(worker):
+                try:
+                    self._synth_request(worker, ref, ref_text, lang, text, dst)
+                except Exception as e:                # noqa: BLE001
+                    worker._close()
+                    box["error"] = str(e)
+                finally:
+                    done.set()
+            self._synth_worker_get().add(job, front=True)
+            if not done.wait(240):
+                return {"error": "Сервис синтеза не ответил за 4 минуты."}
+            if box.get("error") or not os.path.exists(dst):
+                return {"error": "Синтез не удался: " + (box.get("error") or "нет файла")}
+        va["value"], va["file"], va["synth"] = value, dst, True
+        self._tts_save()
+        return {**self.tts_varasm_state(), "fetched": True, "synth_text": text}
 
     def tts_varasm_pick_file(self, path=None):
         """Свой файл переменной (нет в сервисе / сервис недоступен)."""
@@ -404,7 +455,7 @@ class TtsVarAsmMixin:
         if not os.path.exists(path):
             return {"error": "Файл не найден."}
         va = self._va()
-        va["file"], va["value"] = path, os.path.splitext(os.path.basename(path))[0]
+        va["file"], va["value"], va["synth"] = path, os.path.splitext(os.path.basename(path))[0], False
         self._tts_save()
         return self.tts_varasm_state()
 

@@ -441,3 +441,4 @@ button:active{ transform: scale(0.98); }
 #ttsRail .tts-take.is-saved .tts-take__meta{ color: #34d399; }
 .tts-dd--up .tts-dd__menu{ top: auto; bottom: calc(100% + 6px); }
 .tts-dd__head{ padding: 4px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
+.tts-va__tag{ display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(91, 140, 255, .18); color: #5b8cff; font-size: 11px; font-weight: 600; vertical-align: middle; }

@@ -8490,9 +8490,10 @@ let isProcessing = false;
                     ${v.kind === 'name' ? `<input class="tts-va__input" id="ttsVaName" placeholder="Какое имя выгрузить?" value="${escapeHtml(v.name)}" onchange="ttsVaSet({name: this.value})">` : ''}
                     <div class="tts-va__row">
                         <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" id="ttsVaFetch" onclick="ttsVaFetch()" title="${v.kind === 'name' ? 'Выгрузить это имя из сервиса переменных' : 'Случайное значение из сервиса переменных'}">${v.kind === 'name' ? 'Выгрузить' : '🎲 Случайное'}</button>
+                        <button type="button" class="btn-ghost btn-ghost--compact" id="ttsVaSynth" onclick="ttsVaSynth()" ${v.start ? '' : 'disabled'} title="Синтезировать это значение голосом диктора: образец — дубль «Начало» и его текст (транскрипт)">✦ Синтез</button>
                         <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPickFile()" title="Нет в сервисе — свой файл переменной">Свой файл…</button>
                     </div>
-                    <div class="tts-va__value">${v.file ? escapeHtml(v.pretty[0]) + (v.pretty[1] ? `<span class="tts-va__words">${escapeHtml(v.pretty[1])}</span>` : '') : '<span class="tts-dim">значение не выгружено</span>'}</div>
+                    <div class="tts-va__value">${v.file && v.synth ? '<span class="tts-va__tag">синтез</span>' : ''}${v.file ? escapeHtml(v.pretty[0]) + (v.pretty[1] ? `<span class="tts-va__words">${escapeHtml(v.pretty[1])}</span>` : '') : '<span class="tts-dim">значение не выгружено</span>'}</div>
                 </div>
                 ${ttsVaSlot('end', 'Конец')}
             </div>
@@ -8528,6 +8529,20 @@ let isProcessing = false;
             catch (e) { r = { error: 'service', message: 'Сервис переменных: ' + (e && e.message || e) }; }
             if (r && r.error === 'need_name') { showToast('Впишите имя, которое выгрузить'); let i = document.getElementById('ttsVaName'); if (i) i.focus(); ttsVaRender(); return; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.message || r.error).replace(/\n/g, '<br>') + `<br><br><button type="button" class="custom-alert-btn" onclick="closeCustomAlert(); ttsVaPickFile()">Выбрать файл переменной</button>`); ttsVaRender(); return; }
+            ttsVa = r; ttsVaRender();
+            ttsVaPlay();
+        }
+        async function ttsVaSynth() {
+            if (ttsVa.kind === 'name') {
+                let inp = document.getElementById('ttsVaName');
+                if (inp && inp.value.trim() !== ttsVa.name) await ttsVaSet({ name: inp.value });
+            }
+            let b = document.getElementById('ttsVaSynth');
+            if (b) { b.disabled = true; b.textContent = 'Синтезирую…'; }
+            let r;
+            try { r = await pywebview.api.tts_varasm_synth(); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (r && r.error === 'need_name') { showToast('Впишите имя для синтеза'); ttsVaRender(); return; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); ttsVaRender(); return; }
             ttsVa = r; ttsVaRender();
             ttsVaPlay();
         }
