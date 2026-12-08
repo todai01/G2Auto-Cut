@@ -1889,6 +1889,81 @@ class TtsFlowMixin:
         self._tts_save()
         return {**self.tts_state(), "raw_var": os.path.basename(dst), "dir": TTS_VAR_DIR}
 
+    EXPORT_PAD_MS = 2000
+
+    def tts_export_raw(self, folder=None, pad_ms=None):
+        """«Выгрузить»: найденные дубли ленты (есть фраза, не удалены) — сырыми кусками ИСХОДНОЙ записи
+        с запасом pad_ms (2 с) слева и справа, файл — название фразы (повтор — «_2», «_3»…).
+        Пишется в новую папку «Сырые_дубли_<дата>» внутри выбранной — ничего не перезаписывается.
+        Исходника нет — копия файла дубля как есть (без запаса)."""
+        st = self._tts()
+        wd = st.get("work_dir")
+        pad = self.EXPORT_PAD_MS if pad_ms is None else int(pad_ms)
+        takes = [t for t in st.get("takes", []) if not t.get("rejected") and t.get("unit") is not None
+                 and 0 <= t["unit"] < len(st["units"])]
+        if not takes:
+            return {"error": "На ленте нет дублей с найденной фразой."}
+        if folder is None:
+            picked = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER, directory=wd or '')
+            if not picked:
+                return {"error": "cancel"}
+            folder = picked if isinstance(picked, str) else picked[0]
+        out = os.path.join(folder, "Сырые_дубли_" + time.strftime("%Y-%m-%d_%H-%M"))
+        base_out, k = out, 2
+        while os.path.exists(out):
+            out, k = f"{base_out}_{k}", k + 1
+        os.makedirs(out)
+        # Повторы одной фразы — в «_повторы»; в основной папке — лучший дубль фразы:
+        # сохранённый / принятый, иначе с наибольшим совпадением, при равенстве — первый на ленте.
+        best = {}
+        for t in takes:
+            key = (t.get("unit_saved") or t.get("approved"), t.get("score") or 0)
+            if t["unit"] not in best or key > best[t["unit"]][0]:
+                best[t["unit"]] = (key, t)
+        used, done, rep, flat = set(), 0, 0, []
+        lines = ["файл\tдубль\tначало, с\tконец, с\tтекст"]
+        for t in takes:
+            u = st["units"][t["unit"]]
+            base = clean_name(u.get("name") or '') or f"дубль_{t.get('chunk', 0):04d}"
+            main = best[t["unit"]][1] is t
+            sub = '' if main else "_повторы"
+            name, n = (base, 2) if main else (f"{base}_2", 3)
+            while (sub + '/' + name).lower() in used:
+                name, n = f"{base}_{n}", n + 1
+            used.add((sub + '/' + name).lower())
+            if sub:
+                os.makedirs(os.path.join(out, sub), exist_ok=True)
+                rep += 1
+            dst = os.path.join(out, sub, name + '.wav')
+            name = (sub + '/' if sub else '') + name
+            raw = self._tts_raw(t)
+            rng = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
+            lo, hi = min(r[0] for r in rng), max(r[1] for r in rng)
+            ok = False
+            if raw and os.path.exists(raw) and hi > lo:
+                a, b = max(0, lo - pad), hi + pad
+                ok = wav_slice(raw, dst, a, b)
+                if not ok:
+                    try:
+                        seg = AudioSegment.from_file(raw)
+                        seg[a:min(b, len(seg))].export(dst, format="wav")
+                        ok = True
+                    except Exception:
+                        ok = False
+            if not ok:
+                src = os.path.join(wd, t["file"]) if wd else t["file"]
+                if not os.path.exists(src):
+                    continue
+                shutil.copy2(src, dst)
+                flat.append(name)
+                lo = hi = None
+            done += 1
+            lines.append(f"{name}.wav\t{t.get('chunk', '')}\t{'' if lo is None else round(max(0, lo - pad) / 1000, 2)}"
+                         f"\t{'' if hi is None else round((hi + pad) / 1000, 2)}\t{u.get('text', '')}")
+        with open(os.path.join(out, "_список.txt"), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+        return {"ok": True, "dir": out, "count": done, "repeats": rep, "flat": flat, "pad": pad}
+
     def tts_reject(self, i):
         """Прежняя «Плохой дубль» — теперь удаление (Ctrl+Z возвращает)."""
         return self.tts_take_delete(i)

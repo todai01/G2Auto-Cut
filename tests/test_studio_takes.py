@@ -122,3 +122,36 @@ def test_mixed_ru_kz_recording_each_phrase_from_its_language(studio, tmp_path):
     assert by[0]["start_ms"] < 2500 <= by[1]["start_ms"]                          # русская — в первом куске, казахская — во втором
     assert 'өтініш' in by[1]["heard"] and 'заявка' in by[0]["heard"]
     assert all(os.path.exists(os.path.join(str(tmp_path), t["file"])) for t in takes)
+
+
+def test_export_raw_with_pad_and_repeats(studio, tmp_path):
+    """«Выгрузить»: найденные дубли — кусками исходника с запасом 2 с, повторы — в «_повторы», ничего не перезаписано."""
+    from utils.wav_io import wav_layout
+    a, st, U, wd = studio
+    found = [t for t in st["takes"] if t.get("unit") is not None and not t.get("rejected")]
+    assert found
+    dup = dict(found[0]); dup["chunk"] = 999                           # второй дубль той же фразы
+    st["takes"].append(dup)
+    for t in st["takes"]:
+        t["i"] = st["takes"].index(t)
+    dst = tmp_path / 'выгрузка'
+    dst.mkdir()
+    r = a.tts_export_raw(str(dst))
+    assert r["ok"] and r["count"] == len(found) + 1 and r["repeats"] == 1
+    out = r["dir"]
+    from core.tts_flow import clean_name
+    base = clean_name(U[found[0]["unit"]]["name"])
+    assert os.path.exists(os.path.join(out, base + '.wav'))
+    assert os.path.exists(os.path.join(out, '_повторы', base + '_2.wav'))
+    # Запас: длина = дубль + до 2 с с каждой стороны (у краёв записи — меньше).
+    t = found[0]
+    lo, hi = t["orig"]
+    _, _, size, block, rate = wav_layout(os.path.join(out, base + '.wav'))
+    ms = size / block / rate * 1000
+    total = wav_layout(a._tts_raw(t))
+    rec_ms = total[2] / total[3] / total[4] * 1000
+    want = min(rec_ms, hi + 2000) - max(0, lo - 2000)
+    assert abs(ms - want) < 5
+    assert os.path.exists(os.path.join(out, '_список.txt'))
+    r2 = a.tts_export_raw(str(dst))                                    # второй раз — новая папка
+    assert r2["dir"] != out and os.path.exists(os.path.join(out, base + '.wav'))
