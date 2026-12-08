@@ -69,11 +69,35 @@ def var_value_ok(kind, value):
 
 
 class _VarService:
-    """Один браузер с открытой страницей сервиса переменных; запросы по одному."""
+    """Один браузер с открытой страницей сервиса переменных. Playwright (sync) живёт в ОДНОМ
+    потоке — тот, что его запустил; вызовы из JS идут каждый в своём потоке, поэтому все
+    действия с браузером выполняет свой поток, а fetch() только ставит задание и ждёт."""
 
     def __init__(self):
-        self.lock = threading.Lock()
+        import queue
+        self.q = queue.Queue()
         self.pw = self.browser = self.page = None
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        while True:
+            fn, box, done = self.q.get()
+            try:
+                box["result"] = fn()
+            except BaseException as e:            # noqa: BLE001 — отдаём вызывающему
+                box["error"] = e
+            finally:
+                done.set()
+
+    def _call(self, fn, timeout):
+        box, done = {}, threading.Event()
+        self.q.put((fn, box, done))
+        if not done.wait(timeout):
+            raise RuntimeError("Сервис переменных не ответил вовремя.")
+        if "error" in box:
+            raise box["error"]
+        return box.get("result")
 
     def close(self):
         for obj in (self.browser, self.pw):
@@ -85,6 +109,16 @@ class _VarService:
             except Exception:
                 pass
         self.pw = self.browser = self.page = None
+
+    def _snap(self):
+        """Снимок страницы при сбое — ~/.gvox/varsvc_last.png (показать, что видел браузер)."""
+        try:
+            path = os.path.join(os.path.expanduser('~'), '.gvox', 'varsvc_last.png')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            self.page.screenshot(path=path, full_page=True)
+            return path
+        except Exception:
+            return ''
 
     def _page(self):
         if self.page is not None:
@@ -98,7 +132,13 @@ class _VarService:
         except ImportError:
             raise RuntimeError("Для сервиса переменных нужен модуль Playwright (pip install playwright).")
         self.pw = sync_playwright().start()
-        args = ["--window-position=-32000,-32000", "--window-size=1400,1000", "--mute-audio"]
+        # Окно за краем экрана: Chrome считает его «закрытым» и замораживает отрисовку и таймеры —
+        # страница Gradio остаётся белой. Эти флаги запрещают заморозку.
+        args = ["--window-position=-32000,-32000", "--window-size=1400,1000", "--mute-audio",
+                "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion"]
+        if os.environ.get('GVOX_VARSVC_SHOW'):            # отладка: окно на экране
+            args = [a for a in args if not a.startswith('--window-position')]
         last = None
         exe = os.environ.get('GVOX_BROWSER')
         for channel in (("exe",) if exe else ()) + ("chrome", "msedge", None):
@@ -117,11 +157,14 @@ class _VarService:
             raise RuntimeError(f"Не удалось открыть браузер (Chrome / Edge): {last}")
         self.page = self.browser.new_page()
         try:
-            self.page.goto(VARSVC_URL, timeout=30000)
-            self.page.wait_for_selector(VARSVC_SEL["submit"], timeout=30000)
-        except Exception:
+            self.page.goto(VARSVC_URL, timeout=60000, wait_until='domcontentloaded')
+            self.page.wait_for_selector(VARSVC_SEL["submit"], state='visible', timeout=60000)
+        except Exception as e:
+            snap = self._snap()
             self.close()
-            raise RuntimeError(f"Сервис переменных не открылся ({VARSVC_URL}). Проверьте сеть или выберите файл переменной сами.")
+            raise RuntimeError(f"Сервис переменных не открылся ({VARSVC_URL}): {str(e).splitlines()[0]}"
+                               + (f"\nСнимок страницы: {snap}" if snap else '')
+                               + "\nМожно выбрать файл переменной самому.")
         return self.page
 
     @staticmethod
@@ -135,13 +178,17 @@ class _VarService:
         page.wait_for_timeout(250)
 
     def fetch(self, voice, text, lang, dst):
-        with self.lock:
+        def job():
             page = self._page()
             try:
                 return self._fetch(page, voice, text, lang, dst)
-            except Exception:
-                self.close()                              # в следующий раз — с чистой страницы
+            except LookupError:
                 raise
+            except Exception as e:
+                snap = self._snap()
+                self.close()                              # в следующий раз — с чистой страницы
+                raise RuntimeError(f"{str(e).splitlines()[0] if str(e) else e!r}" + (f"\nСнимок страницы: {snap}" if snap else ''))
+        return self._call(job, VARSVC_TIMEOUT_S + 150)
 
     def _fetch(self, page, voice, text, lang, dst):
         before = page.evaluate(f"() => {{ const a = document.querySelector('{VARSVC_SEL['audio']}'); return a ? (a.currentSrc || a.src || '') : ''; }}")
