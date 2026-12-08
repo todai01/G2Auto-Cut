@@ -1472,15 +1472,33 @@ class TtsFlowMixin:
             if i % 20 == 0:
                 self._tts_push({"stage": "cut", "done": i + 1, "total": len(ranges)})
 
-        self._tts_push({"stage": "model", "done": 0, "total": 0})
-        model, err = self._auto_check_model(st["lang"])
-        if err is NEED_MODEL:
-            return {"error": "need_model_kz" if st["lang"] == 'kz' else "need_model"}
-        if err:
-            return {"error": err}
-
-        heards, words = self._tts_transcribe([p[1] for p in pieces], 'kk' if st["lang"] == 'kz' else 'ru', model)
-        takes = self._tts_build_takes(audio, pieces, words, st["units"], chunks_dir, path)
+        langs = self._tts_langs()
+        if len(langs) > 1:                                  # в таблице RU и KZ — запись слушают обе модели, фраза берётся из своего языка
+            words_by = {}
+            for lg in langs:
+                self._tts_push({"stage": "model", "done": 0, "total": 0, "pass": lg.upper()})
+                model, err = self._auto_check_model(lg)
+                if err is NEED_MODEL:
+                    return {"error": "need_model_kz" if lg == 'kz' else "need_model"}
+                if err:
+                    return {"error": err}
+                self._tts_pass = lg.upper()
+                try:
+                    _h, words_by[lg] = self._tts_transcribe([p[1] for p in pieces], 'kk' if lg == 'kz' else 'ru', model)
+                finally:
+                    self._tts_pass = None
+                if getattr(self, '_auto_check_stop', False):
+                    return {"error": "Остановлено."}
+            takes = self._tts_build_takes_multi(audio, pieces, words_by, st["units"], chunks_dir, path)
+        else:
+            self._tts_push({"stage": "model", "done": 0, "total": 0})
+            model, err = self._auto_check_model(st["lang"])
+            if err is NEED_MODEL:
+                return {"error": "need_model_kz" if st["lang"] == 'kz' else "need_model"}
+            if err:
+                return {"error": err}
+            heards, words = self._tts_transcribe([p[1] for p in pieces], 'kk' if st["lang"] == 'kz' else 'ru', model)
+            takes = self._tts_build_takes(audio, pieces, words, st["units"], chunks_dir, path)
         st.update({"work_dir": work_dir, "raw_path": path, "index": 0, "takes": takes})
         st["index"] = self._tts_next(-1)
         self._tts_save()
@@ -1495,6 +1513,53 @@ class TtsFlowMixin:
             stream += [(w, off + ws, off + we, k) for w, ws, we in words[k]]
         spans = self._tts_spans(stream, align_stream(stream, units))
         return self._tts_cut_spans(audio, 0, stream, spans, raw_path, chunks_dir, 1)
+
+    def _tts_build_takes_multi(self, audio, pieces, words_by, units, chunks_dir, raw_path):
+        """Запись с фразами на разных языках (RU и KZ вперемешку): её распознали каждой моделью; каждый поток сверяется только
+        с фразами своего языка (`_tts_unit_lang`), на одно и то же место записи берётся находка с лучшим совпадением.
+        Речь, которую не узнал ни один язык (≥4 слов), — дублем без фразы, как обычно."""
+        streams = {}
+        for lg, words in words_by.items():
+            st_ = []
+            for k, (name, piece, a) in enumerate(pieces):
+                off = max(0, a - TTS_CUT_PAD_MS) / 1000.0
+                st_ += [(w, off + ws, off + we, k) for w, ws, we in words[k]]
+            streams[lg] = st_
+        cands = []
+        for lg, stream in streams.items():
+            mine = [u for u in units if self._tts_unit_lang(u["id"]) == lg]
+            for f in align_stream(stream, mine) if mine and stream else []:
+                t0, t1 = stream[f["i"]][1], stream[f["j"] - 1][2]
+                cands.append((f["score"], t0, t1, lg, f))
+        taken = []                                          # лучшие находки без наложения по времени
+        for sc, t0, t1, lg, f in sorted(cands, key=lambda c: -c[0]):
+            if any(min(t1, b1) - max(t0, b0) > 0.3 * min(t1 - t0, b1 - b0) for _s, b0, b1, _l, _f in taken):
+                continue
+            taken.append((sc, t0, t1, lg, f))
+        segs = []                                           # (начало, слова, сведения) по времени
+        for sc, t0, t1, lg, f in taken:
+            segs.append((t0, streams[lg][f["i"]:f["j"]], {"unit": f["unit"], "score": f["score"], "status": f["status"]}))
+        base_lg = max(streams, key=lambda lg: len(streams[lg]))    # неузнанная речь — по более полному потоку
+        base = streams[base_lg]
+        covered = lambda w: any(b0 - 0.05 <= (w[1] + w[2]) / 2 <= b1 + 0.05 for _s, b0, b1, _l, _f in taken)
+        x = 0
+        while x < len(base):
+            if covered(base[x]):
+                x += 1
+                continue
+            y = x
+            while y < len(base) and not covered(base[y]) and base[y][3] == base[x][3]:
+                y += 1
+            if y - x >= 4:
+                segs.append((base[x][1], base[x:y], {"unit": None, "score": 0.0, "status": "none"}))
+            x = max(y, x + 1)
+        segs.sort(key=lambda sg: sg[0])
+        merged, spans = [], []
+        for _t, ws, info in segs:
+            i0 = len(merged)
+            merged += ws
+            spans.append((i0, len(merged), info))
+        return self._tts_cut_spans(audio, 0, merged, spans, raw_path, chunks_dir, 1)
 
     @staticmethod
     def _tts_spans(stream, found):
@@ -1649,7 +1714,7 @@ class TtsFlowMixin:
                 state["done"] += 1
                 d = state["done"]
             if d % 5 == 0 or d == total:
-                self._tts_push({"stage": "asr", "done": d, "total": total})
+                self._tts_push({"stage": "asr", "done": d, "total": total, "pass": getattr(self, '_tts_pass', None)})
 
         items = []
         for k, seg in enumerate(segs):

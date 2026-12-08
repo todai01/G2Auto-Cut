@@ -96,3 +96,29 @@ def test_audacity_round_trip_twice_wave_follows(studio, monkeypatch):
         raws.append(clips[0]["raw"])
         assert abs(len(AudioSegment.from_file(os.path.join(wd, st["takes"][i]["file"]))) - cut_to) <= 5
     assert raws[0] != raws[1] and all(os.path.exists(r) for r in raws)
+
+
+def test_mixed_ru_kz_recording_each_phrase_from_its_language(studio, tmp_path):
+    """Запись RU и KZ вперемешку: распознана двумя моделями; русская фраза берётся из русского потока, казахская — из казахского,
+    на одно место записи — одна находка; неузнанная речь — дублем без фразы."""
+    from pydub import AudioSegment
+    a, st, U, wd = studio
+    st["units"] = [{"id": 0, "text": "Ваша заявка принята в обработку", "name": "ru_1", "lang": "ru"},
+                   {"id": 1, "text": "Сіздің өтінішіңіз қабылданды", "name": "kz_1", "lang": "kz"}]
+    audio = AudioSegment.silent(8000, frame_rate=16000)
+    raw = tmp_path / 'mix.wav'
+    audio.export(str(raw), format='wav')
+    pieces = [("0001", audio[0:3000], 0), ("0002", audio[3000:6000], 3000)]
+    ru = [[("Ваша", 0.2, 0.5), (" заявка", 0.5, 0.9), (" принята", 0.9, 1.3), (" в", 1.3, 1.4), (" обработку", 1.4, 2.0)],
+          [("Сезден", 0.2, 0.6), (" отениш", 0.6, 1.0), (" кабылданды", 1.0, 1.6)]]
+    kz = [[("Ваша", 0.2, 0.5), (" заявка", 0.5, 0.9), (" қабылдады", 0.9, 1.3)],
+          [("Сіздің", 0.2, 0.6), (" өтінішіңіз", 0.6, 1.0), (" қабылданды", 1.0, 1.6)]]
+    chunks = tmp_path / 'Чанки'
+    chunks.mkdir()
+    takes = a._tts_build_takes_multi(audio, pieces, {"ru": ru, "kz": kz}, st["units"], str(chunks), str(raw))
+    got = [(t["unit"], round(t["start_ms"] / 1000)) for t in takes if t["unit"] is not None]
+    assert sorted(u for u, _ in got) == [0, 1]                                    # обе фразы найдены, каждая один раз
+    by = {t["unit"]: t for t in takes if t["unit"] is not None}
+    assert by[0]["start_ms"] < 2500 <= by[1]["start_ms"]                          # русская — в первом куске, казахская — во втором
+    assert 'өтініш' in by[1]["heard"] and 'заявка' in by[0]["heard"]
+    assert all(os.path.exists(os.path.join(str(tmp_path), t["file"])) for t in takes)
