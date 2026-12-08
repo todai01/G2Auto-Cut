@@ -8177,6 +8177,42 @@ let isProcessing = false;
             return t.status === 'ok' ? 'is-ok' : (t.status === 'manual' ? 'is-manual' : 'is-doubt');
         }
 
+        // ----- выпадающие меню Студии («Проект ▾», «Режим ▾») -----
+        function ttsDd(btn, e) {
+            if (e) e.stopPropagation();
+            let dd = btn.closest('.tts-dd');
+            let open = !dd.classList.contains('is-open');
+            ttsDdClose();
+            if (open) dd.classList.add('is-open');
+        }
+        function ttsDdClose() { document.querySelectorAll('.tts-dd.is-open').forEach(d => d.classList.remove('is-open')); }
+        document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('.tts-dd__menu')) ttsDdClose(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.tts-dd.is-open')) { ttsDdClose(); e.stopPropagation(); } }, true);
+        // Сколько режимов записи включено — числом на «Режим ▾».
+        function ttsDdModeCount() {
+            let n = [...document.querySelectorAll('#ttsDdMode .tts-dd__menu .is-on')].filter(b => getComputedStyle(b).display !== 'none').length;
+            let el = document.getElementById('ttsDdModeN');
+            if (el) el.textContent = n ? String(n) : '';
+        }
+        (() => {
+            let m = document.querySelector('#ttsDdMode .tts-dd__menu');
+            if (m && window.MutationObserver) new MutationObserver(ttsDdModeCount).observe(m, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        })();
+
+        // Лента по языку (таблица на двух языках): RU / KZ / все. Дубли без фразы — в любом.
+        let ttsRailLg = (() => { try { return localStorage.getItem('gvox_tts_raillg') || 'all'; } catch (e) { return 'all'; } })();
+        const ttsTwoLangs = () => tts && new Set(tts.units.filter(u => u.kind !== 'value').map(u => u.lg)).size > 1;
+        function ttsLgOk(unitId) {
+            if (ttsRailLg === 'all' || !ttsTwoLangs()) return true;
+            let u = ttsUnit(unitId);
+            return !u || u.lg === ttsRailLg;
+        }
+        function ttsRailLang(lg) {
+            ttsRailLg = lg;
+            try { localStorage.setItem('gvox_tts_raillg', lg); } catch (e) {}
+            ttsRenderRail();
+        }
+
         // Лента: по умолчанию только дубли с найденной фразой; без фразы и отброшенные — фильтром.
         let ttsRailF = (() => { try { return localStorage.getItem('gvox_tts_railf') || 'found'; } catch (e) { return 'found'; } })();
         const ttsTakeLoose = t => !!t.rejected || (t.unit === null && !t.ready);
@@ -8198,10 +8234,12 @@ let isProcessing = false;
             let cur = ttsCurTake();
             let txt = cur ? `<span class="tts-railbar__num">${String(cur.chunk || cur.i + 1).padStart(3, '0')}</span>
                 ${cur.name ? `<b>${escapeHtml(cur.name)}</b> — ` : ''}<span class="${cur.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(cur))}</span>` : '';
-            let tbl = tts.units.filter(ttsIsTableUnit);
+            let tbl = tts.units.filter(u => ttsIsTableUnit(u) && ttsLgOk(u.id));
             let have = new Set(tts.takes.filter(t => !ttsTakeLoose(t)).map(t => t.unit));
+            let lgSeg = ttsTwoLangs() ? `<div class="tts-lang tts-railbar__lang">${[['all', 'Все языки'], ['ru', 'RU'], ['kz', 'KZ']].map(([k, l]) =>
+                `<button type="button" class="${ttsRailLg === k ? 'is-on' : ''}" onclick="ttsRailLang('${k}')">${l}</button>`).join('')}</div>` : '';
             let miss = tbl.filter(u => !have.has(u.id) && !u.saved).length;
-            bar.innerHTML = `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', tbl.length)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.length)}</div>
+            bar.innerHTML = lgSeg + `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', tbl.length)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.filter(t => ttsLgOk(t.unit)).length)}</div>
                 <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportRaw()"
                     title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз, по языкам (ru / kz); повторы одной фразы — в папку «_повторы»">Выгрузить</button>
                 ${miss ? `<span class="tts-railbar__miss" title="Фразы таблицы, которых нет в записи (красные карточки)">нет записи: ${miss}</span>` : ''}
@@ -8231,7 +8269,7 @@ let isProcessing = false;
                 g.get(t.unit).push(t);
             }
             for (let u of tts.units) if (ttsIsTableUnit(u) && !g.has(u.id)) g.set(u.id, []);
-            return [...g.entries()].sort((a, b) => a[0] - b[0]).map(([u, takes]) => ({ unit: u, takes }));
+            return [...g.entries()].filter(([u]) => ttsLgOk(u)).sort((a, b) => a[0] - b[0]).map(([u, takes]) => ({ unit: u, takes }));
         }
         function ttsGroupRep(takes) {
             let cur = takes.find(t => t.i === tts.index);
@@ -8315,7 +8353,7 @@ let isProcessing = false;
             ttsRenderRailBar();
             let f = ttsRailF;
             if (f === 'found') { ttsRenderRailTable(rail); return; }
-            let shown = tts.takes.filter(t => t.i === tts.index || f === 'all' || (f === 'none') === ttsTakeLoose(t));
+            let shown = tts.takes.filter(t => t.i === tts.index || ((f === 'all' || (f === 'none') === ttsTakeLoose(t)) && ttsLgOk(t.unit)));
             rail.innerHTML = (shown.length > (shown.includes(ttsCurTake()) && f !== 'all' ? 1 : 0) || f === 'all' ? '' :
                 `<div class="tts-rail__empty">${f === 'found' ? 'Найденных фраз нет' : 'Дублей без фразы нет'}</div>`) + shown.map(t => `
                 <button type="button" class="tts-take ${ttsTakeClass(t)} ${t.i === tts.index ? 'is-current' : ''} ${t.kind === 'piece' ? 'is-chain' : ''} ${t.raw_var && !t.raw_var_rail ? 'is-rawvar' : ''}"

@@ -6,7 +6,7 @@
 <title>GVox | Студийный монтаж</title>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
-    <link rel="stylesheet" href="gtime.css?v=21">
+    <link rel="stylesheet" href="gtime.css?v=22">
 
 </head>
 <body>
@@ -1710,12 +1710,19 @@
         <header class="workspace-header tts-header">
             <div class="header-actions">
                 <button class="btn-ghost" onclick="showMenu()">&#8592;&nbsp; Главное меню</button>
-                <button class="btn-ghost" onclick="ttsResetProject()" title="Закрыть текущий проект студии (он сохранён на диске) и начать новый — без перезапуска программы">Новый проект</button>
-                <button class="btn-ghost btn-ghost--info" onclick="ttsLoadExcel()" title="Таблица с фразами (лист с колонкой &lt;phrase&gt;) и листами переменных">Таблица</button>
-                <button class="btn-ghost btn-ghost--info" onclick="ttsImportExisting()" title="Папка с уже записанным: найду там фразы и значения по таблице (все листы, все вложенные папки) и положу копии на свои места в проекте — суфлёр будет считать их записанными">Готовые записи</button>
-                <button class="btn-ghost btn-ghost--info" onclick="ttsImportVars()" title="Папка с готовыми значениями переменных (файл на значение, внутри могут быть ru и kz): положу в «Значения» и выведу строки на ленту — править вместе с началом и концом фразы">Папка переменных</button>
+                <div class="tts-dd" id="ttsDdProject">
+                    <button class="btn-ghost tts-dd__btn" onclick="ttsDd(this, event)">Проект &#9662;</button>
+                    <div class="tts-dd__menu">
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsLoadExcel()" title="Таблица с фразами (лист с колонкой &lt;phrase&gt;) и листами переменных">Таблица…</button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsLoadRecording()" title="Готовый сырой WAV: нарежу на дубли и сверю каждый с таблицей">Запись из файла…</button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsImportExisting()" title="Папка с уже записанным: найду там фразы и значения по таблице (все листы, все вложенные папки) и положу копии на свои места в проекте — суфлёр будет считать их записанными">Готовые записи…</button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsImportVars()" title="Папка с готовыми значениями переменных (файл на значение, внутри могут быть ru и kz): положу в «Значения» и выведу строки на ленту — править вместе с началом и концом фразы">Папка переменных…</button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsOpenVars()" title="Фразы с переменными (папка «Фразы_Переменные»): кусочки, сырые файлы, «Сборка переменной»">Фразы с переменными</button>
+                        <hr>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsResetProject()" title="Закрыть текущий проект студии (он сохранён на диске) и начать новый — без перезапуска программы">Новый проект</button>
+                    </div>
+                </div>
                 <button class="btn-ghost btn-ghost--rec" id="ttsRecBtn" onclick="ttsToggleRec()" title="Записывать с микрофона: готовые фразы появляются на ленте прямо во время записи">● Записывать <kbd>R</kbd></button>
-                <button class="btn-ghost btn-ghost--info" onclick="ttsLoadRecording()" title="Готовый сырой WAV: нарежу на дубли и сверю каждый с таблицей">Из файла</button>
                 <button class="btn-ghost btn-ghost--info" onclick="ttsOpenUnits()">Все фразы <kbd>F</kbd></button>
                 <button class="btn-ghost btn-ghost--compact tts-fs-btn" onclick="toggleFullscreen()" title="Полный экран (F11)">&#x26F6; <kbd>F11</kbd></button>
                 <button class="btn-ghost btn-ghost--compact tut-q" onclick="openTutorial(ttsTutTopic())" title="Обучение: ролики по Студии записи">?</button>
@@ -1750,11 +1757,16 @@
                     <button class="tts-rbtn tts-rbtn--hold" id="ttsHoldBtn" title="Держите — идёт запись фразы; отпустите — распознаю (то же — Space или зажать текст)">&#9679; Запись <kbd>Space</kbd></button>
                     <button class="tts-rbtn tts-rbtn--live tts-rbtn--go" onclick="ttsLiveAction('commit')" title="Зафиксировать последний кусок как эту фразу — даже если распознавание его не поняло или ещё думает">&#10003; Зафиксировать <kbd>Enter</kbd></button>
                     <button class="tts-rbtn tts-rbtn--live" onclick="ttsLiveAction('redo')" title="Отменить сразу (даже пока держите Space или идёт распознавание) — фраза с начала; иначе удалить последнюю запись">&#8634; Заново <kbd>Backspace</kbd></button>
+                    <div class="tts-dd tts-dd--rec" id="ttsDdMode">
+                        <button class="tts-rbtn tts-dd__btn" onclick="ttsDd(this, event)" title="Режим записи: без распознавания, не ждать, проверять сразу, устройства, синтез">&#9881; Режим <span class="tts-dd__n" id="ttsDdModeN"></span> &#9662;</button>
+                        <div class="tts-dd__menu">
                     <button class="tts-rbtn tts-rbtn--fast" id="ttsNoAsrBtn" onclick="ttsNoAsrToggle()" title="Без распознавания: вы читаете фразу с суфлёра — отпустили Space, дубль сразу привязан к ней (без ожидания, без модели). Оговорки ловите на слух в «Сборке» или аудитом в конце">Без распознавания</button>
                     <button class="tts-rbtn tts-rbtn--fast" id="ttsFastBtn" onclick="ttsFastToggle()" title="Не ждать распознавания: отпустили Space — суфлёр сразу на следующей фразе, распознавание идёт в фоне; что не распозналось — сохранится жёлтым (сомнительный)">&#9889; Не ждать</button>
                     <button class="tts-rbtn tts-rbtn--mon" id="ttsMonBtn" onclick="ttsMonitorPick()" title="Микрофон диктора и ваши наушники">&#127911; Устройства</button>
                     <button class="tts-rbtn tts-rbtn--fast" id="ttsAutoAsmBtn" onclick="ttsAutoAsmToggle()" title="Записали фразу (отпустили Space) — «Сборка» открывается сама: дубль звучит, подрезаете, Enter — сохранить и читать дальше">&#9986; Проверять сразу</button>
                     <button class="tts-rbtn" onclick="ttsPromptSynth()" title="Фразу на суфлёре целиком — синтезом. Образец голоса — ваша прошлая записанная фраза (её звук и текст), иначе эталон «Синтеза сумм». В конце — слово-запас: сервис срезает конец, вы срезаете запас">&#10022; Синтез фразы</button>
+                    </div>
+                    </div>
                     <button class="tts-rbtn" onclick="ttsShowAssembly()" title="Сборка последнего/выбранного дубля — обрезка и вырезы, не останавливая запись (клик по ячейке внизу — тоже)">&#9986; Сборка</button>
                     <button class="tts-rbtn tts-rbtn--live" onclick="ttsLiveAction('play')" title="Прослушать то, что только что записалось">&#9654; Прослушать <kbd>P</kbd></button>
                     <button class="tts-rbtn" onclick="ttsPromptMove(-1)" title="Предыдущая фраза (↑ или колёсико мыши над текстом)">&#8593;</button>
@@ -1881,7 +1893,7 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=58"></script>
+    <script src="script.js?v=59"></script>
     <script src="tutorial.js?v=17"></script>
     <script src="listen.js?v=33"></script>
 </body>

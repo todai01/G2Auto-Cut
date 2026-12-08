@@ -1014,7 +1014,8 @@ class TtsFlowMixin:
             "excel_name": os.path.basename(st["excel_path"] or ''), "sheet": st.get("sheet"),
             "lang": st.get("lang", "ru"), "lang_auto": bool(units) and len(self._tts_langs()) > 1,
             "project": os.path.basename(wd) if wd else '',
-            "units": [{**u, "saved": saved[u["id"]], "takes": takes_by_unit.get(u["id"], [])} for u in units],
+            "units": [{**u, "saved": saved[u["id"]], "takes": takes_by_unit.get(u["id"], []), "lg": self._tts_unit_lang(u["id"])}
+                      for u in units],
             "chains": st.get("chains", []),
             "var_cols": [{"key": k, "label": var_label(k)} for k in (st.get("var_cols") or [])],
             "marks_pending": len(st.get("marks_dirty") or []),

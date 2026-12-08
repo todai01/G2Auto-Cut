@@ -412,3 +412,17 @@ button:active{ transform: scale(0.98); }
 .tts-take.is-missing .tts-take__meta{ color: #e5484d; }
 .tts-take.is-nofile{ opacity: .7; }
 .tts-railbar__miss{ flex: none; padding: 4px 9px; border-radius: 8px; background: rgba(229, 72, 77, 0.15); color: #e5484d; font-size: 12px; font-weight: 600; }
+
+/* Студия: меньше кнопок — «Проект ▾» в шапке, «Режим ▾» в строке записи; карточка «Переменные» убрана (есть «Сборка» с переменной) */
+#ttsVarCard{ display: none !important; }
+.tts-dd{ position: relative; order: 6; display: inline-flex; }
+.tts-dd__menu{ display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; min-width: 220px; padding: 6px;
+    flex-direction: column; gap: 2px; background: #1d222b; border-radius: 13px; box-shadow: 0 12px 32px rgba(0,0,0,.55), inset 0 0 0 1px var(--line); }
+.tts-dd.is-open .tts-dd__menu{ display: flex; }
+.tts-dd__menu > button{ justify-content: flex-start; text-align: left; width: 100%; background: transparent; box-shadow: none; white-space: nowrap; }
+.tts-dd__menu > button:hover{ background: var(--panel-raised); }
+.tts-dd__menu hr{ border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.tts-dd__n:empty{ display: none; }
+.tts-dd__n{ min-width: 16px; padding: 0 5px; border-radius: 8px; background: rgba(251, 191, 36, .2); color: #fbbf24; font-size: 11px; }
+.tts-dd.is-open .tts-dd__btn{ background: var(--panel-raised); }
+.tts-railbar__lang{ flex: none; }
