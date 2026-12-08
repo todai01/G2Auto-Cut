@@ -8177,9 +8177,35 @@ let isProcessing = false;
             return t.status === 'ok' ? 'is-ok' : (t.status === 'manual' ? 'is-manual' : 'is-doubt');
         }
 
+        // Лента: по умолчанию только дубли с найденной фразой; без фразы и отброшенные — фильтром.
+        let ttsRailF = (() => { try { return localStorage.getItem('gvox_tts_railf') || 'found'; } catch (e) { return 'found'; } })();
+        const ttsTakeLoose = t => !!t.rejected || (t.unit === null && !t.ready);
+        function ttsTakeText(t) {
+            let u = ttsUnit(t.unit);
+            return u ? (u.text || '') : (t.heard || 'тишина / шум');
+        }
+        function ttsRailFilter(f) {
+            ttsRailF = f;
+            try { localStorage.setItem('gvox_tts_railf', f); } catch (e) {}
+            ttsRenderRail();
+        }
+        function ttsRenderRailBar() {
+            let bar = document.getElementById('ttsRailBar');
+            if (!bar) return;
+            if (!tts || !tts.takes.length) { bar.innerHTML = ''; return; }
+            let loose = tts.takes.filter(ttsTakeLoose).length, found = tts.takes.length - loose;
+            let seg = (k, label, n) => `<button type="button" class="${ttsRailF === k ? 'is-on' : ''}" onclick="ttsRailFilter('${k}')">${label} <b>${n}</b></button>`;
+            let cur = ttsCurTake();
+            let txt = cur ? `<span class="tts-railbar__num">${String(cur.chunk || cur.i + 1).padStart(3, '0')}</span>
+                ${cur.name ? `<b>${escapeHtml(cur.name)}</b> — ` : ''}<span class="${cur.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(cur))}</span>` : '';
+            bar.innerHTML = `<div class="tts-lang tts-railbar__seg">${seg('found', 'Найденные', found)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.length)}</div>
+                <div class="tts-railbar__text" title="${cur ? escapeHtml((cur.name ? cur.name + ' — ' : '') + ttsTakeText(cur)) : ''}">${txt}</div>`;
+        }
+
         function ttsRenderRail() {
             let rail = document.getElementById('ttsRail');
             if (!tts.takes.length) {
+                ttsRenderRailBar();
                 // Готовые файлы (импорт, прошлые проекты) — не дубли: на ленте только новые записи.
                 let ready = tts.loaded && tts.stats ? tts.stats.saved : 0;
                 let msg = !tts.loaded ? 'Загрузите таблицу и запись'
@@ -8193,12 +8219,17 @@ let isProcessing = false;
                     title="Готовые фразы с переменными — дублями на ленту: править в «Сборке» вместе со значениями и сохранять поверх">Фразы с переменными — на ленту</button>` : ''}</div>`;
                 return;
             }
-            rail.innerHTML = tts.takes.map(t => `
+            ttsRenderRailBar();
+            let f = ttsRailF;
+            let shown = tts.takes.filter(t => t.i === tts.index || f === 'all' || (f === 'none') === ttsTakeLoose(t));
+            rail.innerHTML = (shown.length > (shown.includes(ttsCurTake()) && f !== 'all' ? 1 : 0) || f === 'all' ? '' :
+                `<div class="tts-rail__empty">${f === 'found' ? 'Найденных фраз нет' : 'Дублей без фразы нет'}</div>`) + shown.map(t => `
                 <button type="button" class="tts-take ${ttsTakeClass(t)} ${t.i === tts.index ? 'is-current' : ''} ${t.kind === 'piece' ? 'is-chain' : ''} ${t.raw_var && !t.raw_var_rail ? 'is-rawvar' : ''}"
                         data-i="${t.i}" onclick="ttsRailClick(${t.i})" draggable="true"
                         ondragstart="ttsTakeDragStart(event, ${t.i})" ondragend="ttsTakeDragEnd()" data-tip="${escapeHtml(t.name || '—')}" data-tip2="${escapeHtml((t.heard || 'тишина / шум') + (t.raw_var && !t.raw_var_rail ? ' · в «Переменных»: ' + t.raw_var : ''))}">
                     <span class="tts-take__num">${String(t.chunk || t.i + 1).padStart(3, '0')}${t.split ? '<span class="tts-take__cut">✂</span>' : ''}</span>
                     <span class="tts-take__name">${t.name ? escapeHtml(t.name) : '—'}</span>
+                    <span class="tts-take__text ${t.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(t))}</span>
                     <span class="tts-take__meta">${t.raw_var && !t.raw_var_rail ? '<span class="tts-take__rv" title="Перенесён в «Переменные» (Фразы_Переменные/' + escapeHtml(t.raw_var) + ')">→ Перем.</span> ' : ''}${t.ready ? 'готовый' : t.status === 'manual' && t.unit !== null ? 'вручную' : (t.unit !== null ? Math.round(t.score * 100) + '%' : '')}${t.take_total > 1 ? ` · ${t.take_no}/${t.take_total}` : ''}</span>
                 </button>`).join('');
             // Готовые фразы с переменными, которых нет на ленте, — добавить для правки.

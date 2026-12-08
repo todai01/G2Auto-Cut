@@ -6,7 +6,7 @@
 <title>GVox | Студийный монтаж</title>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
-    <link rel="stylesheet" href="gtime.css?v=15">
+    <link rel="stylesheet" href="gtime.css?v=16">
 
 </head>
 <body>
@@ -1773,7 +1773,10 @@
         </div>
 
         <div class="tts-rail-wrap">
-            <div class="tts-rail" id="ttsRail"></div>
+            <div class="tts-rail-col">
+                <div class="tts-railbar" id="ttsRailBar"></div>
+                <div class="tts-rail" id="ttsRail"></div>
+            </div>
             <button class="tts-varcard" id="ttsVarCard" ondragover="ttsVarDragOver(event)" ondragleave="this.classList.remove('is-drop')" ondrop="ttsVarDrop(event)" onclick="ttsOpenVars()" title="Фразы с переменными (папка «Фразы_Переменные»). Перетащите сюда карточку дубля: кусочек фразы с переменной сохранится как кусочек, любой другой — сырым файлом в эту папку (без вопросов)">
                 <span class="tts-varcard__icon"><svg class="icon"><use href="#icon-folder"></use></svg></span>
                 <span class="tts-varcard__text">
@@ -1878,7 +1881,7 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=48"></script>
+    <script src="script.js?v=49"></script>
     <script src="tutorial.js?v=17"></script>
     <script src="listen.js?v=33"></script>
 </body>
