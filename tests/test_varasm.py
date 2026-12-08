@@ -115,3 +115,35 @@ def test_to_audacity_three_clips(studio, tmp_path, monkeypatch):
     imports = [c for c in cmds if c.startswith('Import2:')]
     assert len(imports) == 3 and 'RemoveTracks:' in cmds
     assert imports[0].index('1_') < len(imports[0]) and '3_конец' in imports[2]
+
+
+def test_from_audacity_takes_start_and_end(studio, monkeypatch):
+    """«Из Audacity» / «Сохранить из Audacity»: клип «начало» — в дубль начала, «конец» — в дубль конца, переменная — мимо."""
+    import json
+    from pydub import AudioSegment
+    a, st, U, wd = studio
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    sel = {}
+
+    class Aud:
+        def send_command(self, cmd, auto_start=False, timeout=20):
+            if cmd.startswith('GetInfo: Type=Tracks'):
+                return json.dumps([{"name": "Фраза с переменной", "kind": "wave"}])
+            if cmd.startswith('GetInfo: Type=Clips'):
+                return json.dumps([{"track": 0, "start": 0.0, "end": 1.0, "name": "1_начало"},
+                                   {"track": 0, "start": 1.3, "end": 2.0, "name": "2_1 101 101 ₸"},
+                                   {"track": 0, "start": 2.3, "end": 3.5, "name": "3_конец"}])
+            if cmd.startswith('SelectTime:'):
+                sel["len"] = float(cmd.split('End=')[1].split()[0]) - float(cmd.split('Start=')[1].split()[0])
+            if cmd.startswith('Export2:'):
+                AudioSegment.silent(int(sel["len"] * 1000), frame_rate=16000).export(
+                    cmd.split('Filename="', 1)[1].split('"', 1)[0], format='wav')
+            return 'OK'
+    a.audacity = Aud()
+    takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
+    a.tts_varasm_set({"start": takes[0], "end": takes[1]})
+    r = a.tts_varasm_from_audacity(False)
+    assert r["taken"] == ['начало', 'конец']
+    assert abs(st["takes"][takes[0]]["ms"] - 1000) < 30 and abs(st["takes"][takes[1]]["ms"] - 1200) < 30
+    r = a.tts_varasm_from_audacity(True)
+    assert len(r["saved"]) == 2

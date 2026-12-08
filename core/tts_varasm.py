@@ -31,6 +31,7 @@ VARSVC_LANG = {'ru': 'RUS', 'kz': 'KAZ'}
 VARSVC_TIMEOUT_S = 120
 VAR_KINDS = ('name', 'sum', 'date')
 VAR_GAP_MS = 60                                       # пауза между кусками при прослушке
+VA_TRACK = 'Фраза с переменной'                     # дорожка в Audacity
 VAR_CACHE = os.path.join(os.path.expanduser('~'), '.gvox', 'var_cache')
 
 _JS_B64 = """async (src) => {
@@ -475,6 +476,7 @@ class TtsVarAsmMixin:
         a.send_command('SelectAll:')
         a.send_command('RemoveTracks:')
         a.send_command('NewMonoTrack:')
+        a.send_command(f'SetTrack: Track=0 Name="{VA_TRACK}"')
         pos = 0.0
         for f in files:
             ln = self._import_clip_to_track0(f, pos)
@@ -484,6 +486,56 @@ class TtsVarAsmMixin:
         a.send_command('ZoomSel:')
         a.send_command('SelectNone:')
         return {"status": "ok", "clips": [os.path.basename(f)[2:-4] for f in files]}
+
+    def tts_varasm_from_audacity(self, save=False):
+        """Забрать правку из Audacity: на дорожке «Фраза с переменной» клип «начало» (или первый) —
+        в дубль начала, «конец» (или последний) — в дубль конца; переменная не берётся.
+        save=True — сразу «Сохранить начало и конец»."""
+        va = self._va()
+        st = self._tts()
+        info = self._aud_info('Tracks') or []
+        names = [str(x.get("name", '')) for x in info if isinstance(x, dict)]
+        ti = names.index(VA_TRACK) if VA_TRACK in names else (0 if names else None)
+        if ti is None:
+            return {"error": "В Audacity нет открытого проекта со сборкой — сначала «В Audacity»."}
+        clips = []
+        for c in self._aud_info('Clips') or []:
+            try:
+                if int(c.get("track", -1)) == ti:
+                    clips.append((float(c["start"]), float(c["end"]), str(c.get("name") or '')))
+            except (TypeError, ValueError, KeyError, AttributeError):
+                continue
+        clips.sort()
+        if len(clips) < 2:
+            return {"error": f"На дорожке клипов: {len(clips)}. Нужны отдельные клипы «начало» и «конец» — не склеивайте их с переменной."}
+        def find(word, default):
+            hit = [c for c in clips if word in c[2].lower()]
+            return hit[0] if hit else default
+        want = {"start": find('начало', clips[0]), "end": find('конец', clips[-1])}
+        tmpd = tempfile.mkdtemp(prefix='gvox_varasm_back_')
+        a, got = self.audacity, []
+        for key, (c0, c1, _n) in want.items():
+            t = self._va_take(va.get(key))
+            if not t:
+                continue
+            tmp = os.path.join(tmpd, f"{key}.wav")
+            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+            a.send_command(f'SelectTime: Start={c0:.3f} End={c1:.3f} RelativeTo=ProjectStart')
+            a.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')
+            for _ in range(50):
+                if os.path.exists(tmp) and os.path.getsize(tmp) > 44:
+                    break
+                time.sleep(0.1)
+            else:
+                return {"error": f"Audacity не сохранил клип «{'начало' if key == 'start' else 'конец'}»."}
+            time.sleep(0.2)
+            self._tts_take_apply_audio(st["takes"].index(t), tmp)
+            got.append('начало' if key == 'start' else 'конец')
+        a.send_command('SelectNone:')
+        if save:
+            r = self.tts_varasm_save()
+            return {**r, "taken": got} if not r.get("error") else r
+        return {**self.tts_varasm_state(), "taken": got, "state": self.tts_state()}
 
     def tts_varasm_save(self):
         """Сохранить начало и конец в «Фразы_Переменные» (прежний файл с тем же именем — в корзину)."""

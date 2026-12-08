@@ -2595,6 +2595,11 @@ class TtsFlowMixin:
         else:
             return {"error": "Audacity не сохранил файл."}
         time.sleep(0.2)
+        return self._tts_take_apply_audio(i, tmp)
+
+    def _tts_take_apply_audio(self, i, tmp):
+        """Звук из Audacity (файл tmp) — в дубль i: файл дубля и его новый исходник."""
+        st = self._tts()
         t = st["takes"][i]
         dst = os.path.join(st["work_dir"], t["file"])
         seg = AudioSegment.from_file(tmp)

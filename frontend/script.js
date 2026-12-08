@@ -8456,6 +8456,8 @@ let isProcessing = false;
                 ${needBase || v.base ? `<input class="tts-va__input tts-va__base" placeholder="Название фразы (дубли без фразы)" value="${escapeHtml(v.base)}" onchange="ttsVaSet({base: this.value})">` : ''}
                 <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPlay()" ${v.start || v.end ? '' : 'disabled'}>▶ Слушать фразу</button>
                 <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaToAudacity()" ${v.start || v.end ? '' : 'disabled'} title="Начало · переменная · конец — клипами на одной дорожке в новом проекте Audacity">В Audacity</button>
+                <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaFromAudacity(false)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity поправленные «начало» и «конец» в их дубли (переменная не берётся)">Из Audacity</button>
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaFromAudacity(true)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity и сразу сохранить начало и конец в «Фразы_Переменные»">Сохранить из Audacity</button>
                 <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — в «Фразы_Переменные»; переменная не сохраняется">Сохранить начало и конец</button>
             </div>`;
         }
@@ -8500,6 +8502,16 @@ let isProcessing = false;
             try { r = await pywebview.api.tts_varasm_to_audacity(); } catch (e) { r = { error: String(e && e.message || e) }; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
             showToast('В Audacity: ' + r.clips.join(' · '), 3000);
+        }
+        async function ttsVaFromAudacity(save) {
+            let r;
+            try { r = await pywebview.api.tts_varasm_from_audacity(save); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (r && r.error === 'need_base') { showToast('Впишите название фразы — дубли без фразы'); return; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            tts = await pywebview.api.tts_state();
+            ttsRender();
+            ttsVa = await pywebview.api.tts_varasm_state(); ttsVaRender();
+            showToast(save ? 'Из Audacity и сохранено: ' + (r.saved || []).join(', ') : 'Забрано из Audacity: ' + r.taken.join(', '), 3500);
         }
         async function ttsVaSave() {
             let r = await pywebview.api.tts_varasm_save();
