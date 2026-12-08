@@ -436,6 +436,55 @@ class TtsVarAsmMixin:
         self.player.play(dst)
         return {"playing": True, "ms": len(out), "var": bool(va.get("file"))}
 
+    def tts_varasm_to_audacity(self):
+        """Сборка — в Audacity: чистый проект, одна дорожка, три клипа по порядку с паузой —
+        «начало», значение переменной (клип назван значением), «конец». Нет переменной — без неё."""
+        va = self._va()
+        st = self._tts()
+        if not (self._va_take(va.get("start")) or self._va_take(va.get("end"))):
+            return {"error": "Поставьте дубли в «Начало» и «Конец»."}
+        if not self._ensure_audacity_ready():
+            return {"error": "Audacity не отвечает. Откройте его вручную и нажмите ещё раз."}
+        import shutil
+        tmpd = os.path.join(tempfile.gettempdir(), f"gvox_varasm_aud_{os.getpid()}")
+        shutil.rmtree(tmpd, ignore_errors=True)
+        os.makedirs(tmpd, exist_ok=True)
+        files = []
+        for key, label in (("start", "начало"), ("var", None), ("end", "конец")):
+            if key == "var":
+                if va.get("file") and os.path.exists(va["file"]):
+                    name = clean_name(var_pretty(va["kind"], va["value"], self._va_lang())[0]) or 'переменная'
+                    dst = os.path.join(tmpd, f"2_{name}.wav")
+                    AudioSegment.from_file(va["file"]).export(dst, format="wav")
+                    files.append(dst)
+                continue
+            t = self._va_take(va.get(key))
+            if not t:
+                continue
+            src = os.path.join(st["work_dir"], t["file"])
+            if not os.path.exists(src):
+                continue
+            try:
+                src = self._tts_preview(src, *self._tts_sound(t))
+            except Exception:
+                pass
+            dst = os.path.join(tmpd, f"{1 if key == 'start' else 3}_{label}.wav")
+            shutil.copy(src, dst)
+            files.append(dst)
+        a = self.audacity
+        a.send_command('SelectAll:')
+        a.send_command('RemoveTracks:')
+        a.send_command('NewMonoTrack:')
+        pos = 0.0
+        for f in files:
+            ln = self._import_clip_to_track0(f, pos)
+            pos += (ln or 0) + self.AUD_FRAG_GAP
+        a.send_command('SelectTracks: Track=0 Mode=Set')
+        a.send_command(f'SelectTime: Start=0 End={pos + 0.5} RelativeTo=ProjectStart')
+        a.send_command('ZoomSel:')
+        a.send_command('SelectNone:')
+        return {"status": "ok", "clips": [os.path.basename(f)[2:-4] for f in files]}
+
     def tts_varasm_save(self):
         """Сохранить начало и конец в «Фразы_Переменные» (прежний файл с тем же именем — в корзину)."""
         st = self._tts()

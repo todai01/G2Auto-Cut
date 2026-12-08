@@ -91,3 +91,27 @@ def test_pretty_values():
     assert var_pretty('sum', '1101101', 'ru')[1].startswith('один миллион сто одна тысяча')
     assert var_pretty('date', '05.03.2020', 'ru')[0] == '5 марта 2020 г.'
     assert var_pretty('date', '05.03.2020', 'kz')[0] == '2020 ж. 5 наурыз'
+
+
+def test_to_audacity_three_clips(studio, tmp_path, monkeypatch):
+    """«В Audacity»: чистый проект, начало · значение · конец — клипами на одной дорожке по порядку."""
+    a, st, U, wd = studio
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    cmds = []
+
+    class Aud:
+        def send_command(self, cmd, auto_start=False, timeout=20):
+            cmds.append(cmd)
+            return '[]' if cmd.startswith('GetInfo') else 'OK'
+    a.audacity = Aud()
+    takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
+    a.tts_varasm_set({"start": takes[0], "end": takes[1], "kind": "sum"})
+    own = tmp_path / 'v.wav'
+    shutil.copy(os.path.join(wd, st["takes"][takes[0]]["file"]), own)
+    a.tts_varasm_pick_file(str(own))
+    st["varasm"]["value"] = '1101101'
+    r = a.tts_varasm_to_audacity()
+    assert r["status"] == 'ok' and r["clips"] == ['начало', '1 101 101 ₸', 'конец']
+    imports = [c for c in cmds if c.startswith('Import2:')]
+    assert len(imports) == 3 and 'RemoveTracks:' in cmds
+    assert imports[0].index('1_') < len(imports[0]) and '3_конец' in imports[2]

@@ -8431,6 +8431,7 @@ let isProcessing = false;
             <div class="tts-va__bar">
                 ${needBase || v.base ? `<input class="tts-va__input tts-va__base" placeholder="Название фразы (дубли без фразы)" value="${escapeHtml(v.base)}" onchange="ttsVaSet({base: this.value})">` : ''}
                 <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPlay()" ${v.start || v.end ? '' : 'disabled'}>▶ Слушать фразу</button>
+                <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaToAudacity()" ${v.start || v.end ? '' : 'disabled'} title="Начало · переменная · конец — клипами на одной дорожке в новом проекте Audacity">В Audacity</button>
                 <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — в «Фразы_Переменные»; переменная не сохраняется">Сохранить начало и конец</button>
             </div>`;
         }
@@ -8468,6 +8469,13 @@ let isProcessing = false;
             await ttsStopPlay();
             let r = await pywebview.api.tts_varasm_play();
             if (r && r.error) showToast(r.error);
+        }
+        async function ttsVaToAudacity() {
+            showToast('Отправляю в Audacity…', 2000);
+            let r;
+            try { r = await pywebview.api.tts_varasm_to_audacity(); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            showToast('В Audacity: ' + r.clips.join(' · '), 3000);
         }
         async function ttsVaSave() {
             let r = await pywebview.api.tts_varasm_save();
