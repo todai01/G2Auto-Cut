@@ -378,3 +378,10 @@ button:active{ transform: scale(0.98); }
 .tts-meter[data-lvl="hot"] b{ color: var(--accent-trash); }
 .tts-snd__spacer{ flex: 1; }
 .tts-snd .tts-meter{ margin-left: auto; }
+.tts-take__reps{ margin-left: 6px; padding: 0 5px; border-radius: 6px; background: rgba(91, 140, 255, 0.18); color: #5b8cff; font-size: 10.5px; }
+.tts-railbar__reps{ flex: none; display: flex; align-items: center; gap: 4px; padding-top: 2px; font-size: 12px; }
+.tts-railbar__reps button{ min-width: 26px; padding: 3px 7px; border-radius: 8px; border: 0; background: var(--panel-raised); color: var(--text-dim);
+    font: 600 12px var(--font-mono); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
+.tts-railbar__reps button:hover{ color: var(--text); }
+.tts-railbar__reps button.is-saved{ color: #34d399; }
+.tts-railbar__reps button.is-on{ background: #5b8cff; color: #fff; box-shadow: none; }

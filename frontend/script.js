@@ -8198,9 +8198,11 @@ let isProcessing = false;
             let cur = ttsCurTake();
             let txt = cur ? `<span class="tts-railbar__num">${String(cur.chunk || cur.i + 1).padStart(3, '0')}</span>
                 ${cur.name ? `<b>${escapeHtml(cur.name)}</b> — ` : ''}<span class="${cur.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(cur))}</span>` : '';
-            bar.innerHTML = `<div class="tts-lang tts-railbar__seg">${seg('found', 'Найденные', found)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.length)}</div>
+            let phrases = new Set(tts.takes.filter(t => !ttsTakeLoose(t)).map(t => t.unit)).size;
+            bar.innerHTML = `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', phrases)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.length)}</div>
                 <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportRaw()"
                     title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз, по языкам (ru / kz); повторы одной фразы — в папку «_повторы»">Выгрузить</button>
+                ${ttsRailRepeats(cur)}
                 <div class="tts-railbar__text" title="${cur ? escapeHtml((cur.name ? cur.name + ' — ' : '') + ttsTakeText(cur)) : ''}">${txt}</div>`;
         }
 
@@ -8212,6 +8214,61 @@ let isProcessing = false;
                 с запасом ${r.pad / 1000} с слева и справа${r.flat.length ? `<br>без запаса (нет исходной записи): ${r.flat.length}` : ''}<br><br>
                 <span class="tts-dim">${escapeHtml(r.dir)}</span><br><br>
                 <button type="button" class="custom-alert-btn" onclick="pywebview.api.audit_open_folder(${escapeHtml(JSON.stringify(r.dir))}); closeCustomAlert()">Открыть папку</button>`);
+        }
+
+        // «По таблице»: одна карточка на фразу, в порядке строк Excel (номер фразы — id в таблице);
+        // повторы фразы — в строке над лентой (ttsRailRepeats), открыть любой — клик.
+        function ttsTableGroups() {
+            let g = new Map();
+            for (let t of tts.takes) {
+                if (ttsTakeLoose(t)) continue;
+                if (!g.has(t.unit)) g.set(t.unit, []);
+                g.get(t.unit).push(t);
+            }
+            return [...g.entries()].sort((a, b) => a[0] - b[0]).map(([u, takes]) => ({ unit: u, takes }));
+        }
+        function ttsGroupRep(takes) {
+            let cur = takes.find(t => t.i === tts.index);
+            if (cur) return cur;
+            let saved = takes.find(t => t.unit_saved && t.approved) || takes.find(t => t.unit_saved);
+            if (saved) return saved;
+            return takes.reduce((b, t) => ((t.score || 0) > (b.score || 0) ? t : b), takes[0]);
+        }
+        function ttsRenderRailTable(rail) {
+            let groups = ttsTableGroups();
+            let cur = ttsCurTake();
+            let html = groups.map(gr => {
+                let t = ttsGroupRep(gr.takes), u = ttsUnit(gr.unit) || {};
+                let here = gr.takes.some(x => x.i === tts.index);
+                let saved = gr.takes.some(x => x.unit_saved);
+                let n = gr.takes.length;
+                let row = typeof u.row === 'number' ? u.row : gr.unit + 1;
+                return `<button type="button" class="tts-take ${saved ? (gr.takes.some(x => x.approved && x.unit_saved) ? 'is-saved' : 'is-done') : ttsTakeClass(t)} ${here ? 'is-current' : ''} ${u.kind === 'piece' ? 'is-chain' : ''}"
+                        data-i="${t.i}" onclick="ttsRailClick(${t.i})" draggable="true"
+                        ondragstart="ttsTakeDragStart(event, ${t.i})" ondragend="ttsTakeDragEnd()" data-tip="${escapeHtml(u.name || '—')}" data-tip2="${escapeHtml(n > 1 ? `повторов: ${n}` : 'один дубль')}">
+                    <span class="tts-take__num">${row}${n > 1 ? `<span class="tts-take__reps">×${n}</span>` : ''}</span>
+                    <span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
+                    <span class="tts-take__text">${escapeHtml(u.text || '')}</span>
+                    <span class="tts-take__meta">${saved ? 'сохранено' : Math.round((t.score || 0) * 100) + '%'}</span>
+                </button>`;
+            }).join('');
+            // Текущий дубль без фразы — тоже виден (в конце), чтобы не потерять, что открыто.
+            if (cur && ttsTakeLoose(cur)) html += `<button type="button" class="tts-take ${ttsTakeClass(cur)} is-current" data-i="${cur.i}" onclick="ttsRailClick(${cur.i})">
+                <span class="tts-take__num">${String(cur.chunk || cur.i + 1).padStart(3, '0')}</span><span class="tts-take__name">—</span>
+                <span class="tts-take__text is-heard">${escapeHtml(ttsTakeText(cur))}</span><span class="tts-take__meta"></span></button>`;
+            rail.innerHTML = html || '<div class="tts-rail__empty">Найденных фраз нет</div>';
+            rail.classList.toggle('is-playing', ttsPlayingIdx === tts.index);
+            let c = rail.querySelector('.is-current');
+            if (c) c.scrollIntoView({ block: 'nearest', inline: 'center', behavior: motionOK() ? 'smooth' : 'auto' });
+        }
+        // Повторы фразы текущего дубля — номерами: какой открыт, какой сохранён.
+        function ttsRailRepeats(cur) {
+            if (!cur || cur.unit === null || cur.unit === undefined) return '';
+            let takes = tts.takes.filter(t => t.unit === cur.unit && !t.rejected);
+            if (takes.length < 2) return '';
+            return `<div class="tts-railbar__reps"><span class="tts-dim">повторы:</span>${takes.map((t, k) =>
+                `<button type="button" class="${t.i === cur.i ? 'is-on' : ''} ${t.unit_saved ? 'is-saved' : ''}" onclick="ttsRailClick(${t.i})"
+                    title="Дубль ${String(t.chunk || t.i + 1).padStart(3, '0')} · ${Math.round((t.score || 0) * 100)}%${t.unit_saved ? ' · сохранён' : ''}">${k + 1}${t.unit_saved ? ' ✓' : ''}</button>`).join('')}</div>`;
         }
 
         function ttsRenderRail() {
@@ -8233,6 +8290,7 @@ let isProcessing = false;
             }
             ttsRenderRailBar();
             let f = ttsRailF;
+            if (f === 'found') { ttsRenderRailTable(rail); return; }
             let shown = tts.takes.filter(t => t.i === tts.index || f === 'all' || (f === 'none') === ttsTakeLoose(t));
             rail.innerHTML = (shown.length > (shown.includes(ttsCurTake()) && f !== 'all' ? 1 : 0) || f === 'all' ? '' :
                 `<div class="tts-rail__empty">${f === 'found' ? 'Найденных фраз нет' : 'Дублей без фразы нет'}</div>`) + shown.map(t => `
