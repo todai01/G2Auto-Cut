@@ -60,9 +60,9 @@ def test_slots_fetch_play_save(studio, tmp_path, monkeypatch):
     r = a.tts_varasm_play()
     assert r["playing"] and r["var"] and played
 
-    # сохранение: начало и конец — в Фразы_Переменные под названиями фраз дублей, старое — в корзину
+    # сохранение: начало и конец — в Проверенные под названиями фраз дублей, старое — в корзину
     names = a.tts_varasm_state()["names"]
-    d = os.path.join(wd, 'Фразы_Переменные')
+    d = os.path.join(wd, 'Проверенные')
     os.makedirs(d, exist_ok=True)
     old = os.path.join(d, names["start"] + '.wav')
     with open(old, 'wb') as f:

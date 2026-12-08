@@ -8495,8 +8495,8 @@ let isProcessing = false;
                 <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPlay()" ${v.start || v.end ? '' : 'disabled'}>▶ Слушать фразу</button>
                 <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaToAudacity()" ${v.start || v.end ? '' : 'disabled'} title="Начало · переменная · конец — клипами на одной дорожке в новом проекте Audacity">В Audacity</button>
                 <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaFromAudacity(false)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity поправленные «начало» и «конец» в их дубли (переменная не берётся)">Из Audacity</button>
-                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaFromAudacity(true)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity и сразу сохранить начало и конец в «Фразы_Переменные»">Сохранить из Audacity</button>
-                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — в «Фразы_Переменные»; переменная не сохраняется">Сохранить начало и конец</button>
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaFromAudacity(true)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity и сразу сохранить начало и конец в «Проверенные»">Сохранить из Audacity</button>
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — финальными файлами в «Проверенные»; переменная не сохраняется">Сохранить начало и конец</button>
             </div>`;
         }
         async function ttsVaPut(key) {
@@ -8556,7 +8556,7 @@ let isProcessing = false;
             if (r && r.error === 'need_base') { showToast('Впишите название фразы — дубли без фразы'); ttsVaRender(); let i = document.querySelector('.tts-va__base'); if (i) i.focus(); return; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
             ttsVa = r; ttsVaRender();
-            showToast('Сохранено в «Фразы_Переменные»: ' + r.saved.join(', '));
+            showToast('Сохранено в «Проверенные»: ' + r.saved.join(', '));
         }
 
         function ttsRenderAssembly(force) {

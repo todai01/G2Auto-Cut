@@ -4,7 +4,7 @@
 её значение выгружается из сервиса переменных (отдельный сайт — база имён, сумм и дат,
 страница Gradio) через Playwright: голос → текст → язык → эмоция → «Generate Audio» →
 <audio>. Нет значения в сервисе / сервис недоступен — файл переменной выбирают сами.
-Сохраняются только начало и конец — в «Фразы_Переменные» (прежний файл — в корзину)."""
+Сохраняются только начало и конец — финальными файлами в «Проверенные» (прежний файл — в корзину)."""
 import os
 import random
 import tempfile
@@ -14,7 +14,7 @@ import time
 import webview
 from pydub import AudioSegment
 
-from core.tts_flow import TTS_VAR_DIR, clean_name
+from core.tts_flow import TTS_DONE_DIR, clean_name
 
 VARSVC_URL = os.environ.get('GVOX_VARSVC_URL', 'http://ia-app5-lp3:5678')
 VARSVC_VOICES = ['kamila_r']                          # голоса сервиса переменных (первый — по умолчанию)
@@ -538,7 +538,7 @@ class TtsVarAsmMixin:
         return {**self.tts_varasm_state(), "taken": got, "state": self.tts_state()}
 
     def tts_varasm_save(self):
-        """Сохранить начало и конец в «Фразы_Переменные» (прежний файл с тем же именем — в корзину)."""
+        """Сохранить начало и конец финальными файлами в «Проверенные» (прежний файл с тем же именем — в корзину)."""
         st = self._tts()
         wd = st.get("work_dir")
         if not wd:
@@ -550,7 +550,7 @@ class TtsVarAsmMixin:
         miss = [k for k in todo if not names[k]]
         if miss:
             return {"error": "need_base"}
-        d = os.path.join(wd, TTS_VAR_DIR)
+        d = os.path.join(wd, TTS_DONE_DIR)
         os.makedirs(d, exist_ok=True)
         saved = []
         for k in todo:
@@ -565,4 +565,4 @@ class TtsVarAsmMixin:
             t["varasm_saved"] = os.path.basename(dst)
             saved.append(os.path.basename(dst))
         self._tts_save()
-        return {**self.tts_varasm_state(), "saved": saved, "dir": TTS_VAR_DIR}
+        return {**self.tts_varasm_state(), "saved": saved, "dir": TTS_DONE_DIR}
