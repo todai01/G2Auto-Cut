@@ -408,3 +408,7 @@ button:active{ transform: scale(0.98); }
 .tts-va__base{ flex: 1; max-width: 340px; }
 .tts-va__value{ font-family: inherit; font-size: 20px; font-weight: 700; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
 .tts-va__words{ display: block; font-size: 12px; font-weight: 500; color: var(--text-dim); margin-top: 2px; }
+.tts-take.is-missing{ --tk: #e5484d; background: rgba(229, 72, 77, 0.12); opacity: 1; }
+.tts-take.is-missing .tts-take__meta{ color: #e5484d; }
+.tts-take.is-nofile{ opacity: .7; }
+.tts-railbar__miss{ flex: none; padding: 4px 9px; border-radius: 8px; background: rgba(229, 72, 77, 0.15); color: #e5484d; font-size: 12px; font-weight: 600; }

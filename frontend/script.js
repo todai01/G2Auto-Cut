@@ -8198,10 +8198,13 @@ let isProcessing = false;
             let cur = ttsCurTake();
             let txt = cur ? `<span class="tts-railbar__num">${String(cur.chunk || cur.i + 1).padStart(3, '0')}</span>
                 ${cur.name ? `<b>${escapeHtml(cur.name)}</b> — ` : ''}<span class="${cur.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(cur))}</span>` : '';
-            let phrases = new Set(tts.takes.filter(t => !ttsTakeLoose(t)).map(t => t.unit)).size;
-            bar.innerHTML = `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', phrases)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.length)}</div>
+            let tbl = tts.units.filter(ttsIsTableUnit);
+            let have = new Set(tts.takes.filter(t => !ttsTakeLoose(t)).map(t => t.unit));
+            let miss = tbl.filter(u => !have.has(u.id) && !u.saved).length;
+            bar.innerHTML = `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', tbl.length)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.length)}</div>
                 <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportRaw()"
                     title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз, по языкам (ru / kz); повторы одной фразы — в папку «_повторы»">Выгрузить</button>
+                ${miss ? `<span class="tts-railbar__miss" title="Фразы таблицы, которых нет в записи (красные карточки)">нет записи: ${miss}</span>` : ''}
                 ${ttsRailRepeats(cur)}
                 <div class="tts-railbar__text" title="${cur ? escapeHtml((cur.name ? cur.name + ' — ' : '') + ttsTakeText(cur)) : ''}">${txt}</div>`;
         }
@@ -8218,6 +8221,8 @@ let isProcessing = false;
 
         // «По таблице»: одна карточка на фразу, в порядке строк Excel (номер фразы — id в таблице);
         // повторы фразы — в строке над лентой (ttsRailRepeats), открыть любой — клик.
+        // Фразы таблицы — строки листа фраз (без значений переменных): все, и без дублей тоже.
+        const ttsIsTableUnit = u => u && u.kind !== 'value' && u.role !== 'var';
         function ttsTableGroups() {
             let g = new Map();
             for (let t of tts.takes) {
@@ -8225,6 +8230,7 @@ let isProcessing = false;
                 if (!g.has(t.unit)) g.set(t.unit, []);
                 g.get(t.unit).push(t);
             }
+            for (let u of tts.units) if (ttsIsTableUnit(u) && !g.has(u.id)) g.set(u.id, []);
             return [...g.entries()].sort((a, b) => a[0] - b[0]).map(([u, takes]) => ({ unit: u, takes }));
         }
         function ttsGroupRep(takes) {
@@ -8238,11 +8244,22 @@ let isProcessing = false;
             let groups = ttsTableGroups();
             let cur = ttsCurTake();
             let html = groups.map(gr => {
-                let t = ttsGroupRep(gr.takes), u = ttsUnit(gr.unit) || {};
+                let u = ttsUnit(gr.unit) || {};
+                let row = typeof u.row === 'number' ? u.row : gr.unit + 1;
+                if (!gr.takes.length) {
+                    // Нет дубля: сохранённая раньше — зелёная (послушать), не найденная — красная (суфлёр на неё).
+                    return u.saved
+                        ? `<button type="button" class="tts-take is-saved is-nofile" onclick="ttsPlayUnit(${u.id})" data-tip="${escapeHtml(u.name || '—')}" data-tip2="сохранена раньше, дубля на ленте нет — клик: послушать">
+                            <span class="tts-take__num">${row}</span><span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
+                            <span class="tts-take__text">${escapeHtml(u.text || '')}</span><span class="tts-take__meta">сохранено · без дубля</span></button>`
+                        : `<button type="button" class="tts-take is-missing" onclick="ttsGotoUnit(${u.id})" data-tip="${escapeHtml(u.name || '—')}" data-tip2="в записи не найдена — клик: суфлёр на эту фразу">
+                            <span class="tts-take__num">${row}</span><span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
+                            <span class="tts-take__text">${escapeHtml(u.text || '')}</span><span class="tts-take__meta">нет записи</span></button>`;
+                }
+                let t = ttsGroupRep(gr.takes);
                 let here = gr.takes.some(x => x.i === tts.index);
                 let saved = gr.takes.some(x => x.unit_saved);
                 let n = gr.takes.length;
-                let row = typeof u.row === 'number' ? u.row : gr.unit + 1;
                 return `<button type="button" class="tts-take ${saved ? (gr.takes.some(x => x.approved && x.unit_saved) ? 'is-saved' : 'is-done') : ttsTakeClass(t)} ${here ? 'is-current' : ''} ${u.kind === 'piece' ? 'is-chain' : ''}"
                         data-i="${t.i}" onclick="ttsRailClick(${t.i})" draggable="true"
                         ondragstart="ttsTakeDragStart(event, ${t.i})" ondragend="ttsTakeDragEnd()" data-tip="${escapeHtml(u.name || '—')}" data-tip2="${escapeHtml(n > 1 ? `повторов: ${n}` : 'один дубль')}">
@@ -8260,6 +8277,13 @@ let isProcessing = false;
             rail.classList.toggle('is-playing', ttsPlayingIdx === tts.index);
             let c = rail.querySelector('.is-current');
             if (c) c.scrollIntoView({ block: 'nearest', inline: 'center', behavior: motionOK() ? 'smooth' : 'auto' });
+        }
+        async function ttsGotoUnit(uid) {
+            let pr = await pywebview.api.tts_prompt_goto_unit(uid);
+            if (!pr) { showToast('Этой фразы нет в суфлёре'); return; }
+            if (document.getElementById('stage4-tts').classList.contains('show-assembly')) ttsShowAssembly(false);
+            ttsPromptKey = null; ttsRenderPrompt(pr, 'next');
+            showToast('Суфлёр на этой фразе — нажмите R и читайте');
         }
         // Повторы фразы текущего дубля — номерами: какой открыт, какой сохранён.
         function ttsRailRepeats(cur) {

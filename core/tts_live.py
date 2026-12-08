@@ -1227,6 +1227,16 @@ class TtsLiveMixin:
         vals = st["chains"][u["chain"]]["values"]
         return {"k": vals.index(u["id"]) + 1, "n": len(vals)}
 
+    def tts_prompt_goto_unit(self, uid):
+        """Суфлёр — на фразу таблицы (красная карточка «нет записи» на ленте)."""
+        st = self._tts()
+        if st.get("prompt_mode", "phrases") != "phrases":
+            st["prompt_mode"] = "phrases"
+        for pos, ids in enumerate(self._tts_prompt_items()):
+            if uid in ids:
+                return self.tts_prompt_goto(pos)
+        return None
+
     def tts_prompt_goto(self, pos):
         """Суфлёр — на эту фразу (из списка «к перезаписи»)."""
         st = self._tts()
