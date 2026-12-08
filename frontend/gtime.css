@@ -410,7 +410,7 @@ button:active{ transform: scale(0.98); }
 .tts-va__words{ display: block; font-size: 12px; font-weight: 500; color: var(--text-dim); margin-top: 2px; }
 .tts-take.is-missing{ --tk: #e5484d; background: rgba(229, 72, 77, 0.12); opacity: 1; }
 .tts-take.is-missing .tts-take__meta{ color: #e5484d; }
-.tts-take.is-nofile{ opacity: .7; }
+.tts-take.is-nofile{ opacity: 1; }
 .tts-railbar__miss{ flex: none; padding: 4px 9px; border-radius: 8px; background: rgba(229, 72, 77, 0.15); color: #e5484d; font-size: 12px; font-weight: 600; }
 
 /* Студия: меньше кнопок — «Проект ▾» в шапке, «Режим ▾» в строке записи; карточка «Переменные» убрана (есть «Сборка» с переменной) */
@@ -436,3 +436,6 @@ button:active{ transform: scale(0.98); }
 .tts-va__slot.is-flash{ animation: ttsVaFlash 1.3s ease-out; }
 @keyframes ttsVaFlash{ 0%{ background: rgba(52, 211, 153, .55); box-shadow: inset 0 0 0 2px #34d399, 0 0 24px rgba(52, 211, 153, .7); }
     100%{ background: rgba(52, 211, 153, .10); box-shadow: inset 0 0 0 2px #34d399; } }
+/* «По таблице»: сохранённая фраза — всегда ярко-зелёная (не бледная «is-done») */
+#ttsRail .tts-take.is-saved{ opacity: 1; --tk: #34d399; background: rgba(52, 211, 153, .16); }
+#ttsRail .tts-take.is-saved .tts-take__meta{ color: #34d399; }

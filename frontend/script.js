@@ -8296,9 +8296,9 @@ let isProcessing = false;
                 }
                 let t = ttsGroupRep(gr.takes);
                 let here = gr.takes.some(x => x.i === tts.index);
-                let saved = gr.takes.some(x => x.unit_saved);
+                let saved = gr.takes.some(x => x.unit_saved) || !!u.saved;
                 let n = gr.takes.length;
-                return `<button type="button" class="tts-take ${saved ? (gr.takes.some(x => x.approved && x.unit_saved) ? 'is-saved' : 'is-done') : ttsTakeClass(t)} ${here ? 'is-current' : ''} ${u.kind === 'piece' ? 'is-chain' : ''}"
+                return `<button type="button" class="tts-take ${saved || u.saved ? 'is-saved' : ttsTakeClass(t)} ${here ? 'is-current' : ''} ${u.kind === 'piece' ? 'is-chain' : ''}"
                         data-i="${t.i}" onclick="ttsRailClick(${t.i})" draggable="true"
                         ondragstart="ttsTakeDragStart(event, ${t.i})" ondragend="ttsTakeDragEnd()" data-tip="${escapeHtml(u.name || '—')}" data-tip2="${escapeHtml(n > 1 ? `повторов: ${n}` : 'один дубль')}">
                     <span class="tts-take__num">${row}${n > 1 ? `<span class="tts-take__reps">×${n}</span>` : ''}</span>
