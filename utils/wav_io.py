@@ -57,6 +57,73 @@ def _write_wav(dst, fmt, data):
         f.write(b'RIFF' + struct.pack('<I', len(body)) + body)
 
 
+def wav_channels(path):
+    """Число каналов WAV (по fmt) или None — не WAV."""
+    lay = wav_layout(path)
+    return struct.unpack('<H', lay[0][2:4])[0] if lay else None
+
+
+def wav_to_mono(src, dst, block_frames=1 << 18):
+    """Стерео (и больше каналов) WAV → моно тем же форматом (частота, разрядность, int / float):
+    каналы усредняются, по кускам — длинная запись не грузится в память целиком.
+    False — не WAV или формат не тот (тогда — запасной путь через pydub у вызывающего)."""
+    import numpy as np
+    lay = wav_layout(src)
+    kind = wav_kind(src)
+    if not lay or not kind:
+        return False
+    fmt, data_pos, data_size, block, rate = lay
+    ch = struct.unpack('<H', fmt[2:4])[0]
+    bits = kind[1]
+    if ch < 2 or bits not in (16, 24, 32) or block != ch * bits // 8:
+        return False
+    width = bits // 8
+    out_fmt = bytearray(fmt)
+    out_fmt[2:4] = struct.pack('<H', 1)
+    out_fmt[8:12] = struct.pack('<I', rate * width)          # байт в секунду
+    out_fmt[12:14] = struct.pack('<H', width)                # байт на кадр
+    if len(out_fmt) >= 24 and struct.unpack('<H', fmt[0:2])[0] == WAVE_EXT:
+        out_fmt[20:24] = struct.pack('<I', 0x4)              # маска каналов: центр
+    tmp = dst + '.part'
+    frames = data_size // block
+    with open(src, 'rb') as f, open(tmp, 'wb') as o:
+        o.write(b'RIFF' + b'\0' * 4 + b'WAVE')
+        o.write(b'fmt ' + struct.pack('<I', len(out_fmt)) + bytes(out_fmt) + (b'\0' if len(out_fmt) & 1 else b''))
+        o.write(b'data' + struct.pack('<I', frames * width))
+        f.seek(data_pos)
+        left = frames
+        while left > 0:
+            n = min(block_frames, left)
+            raw = f.read(n * block)
+            n = len(raw) // block
+            if n <= 0:
+                break
+            if kind[0] == 'float' and bits == 32:
+                x = np.frombuffer(raw[:n * block], '<f4').reshape(n, ch).mean(axis=1).astype('<f4')
+                o.write(x.tobytes())
+            elif bits == 24:
+                b = np.frombuffer(raw[:n * block], np.uint8).reshape(n, ch, 3).astype(np.int32)
+                v = b[..., 0] | (b[..., 1] << 8) | (b[..., 2] << 16)
+                v = np.where(v >= 1 << 23, v - (1 << 24), v)
+                m = np.round(v.mean(axis=1)).astype(np.int32)
+                m = np.clip(m, -(1 << 23), (1 << 23) - 1) & 0xFFFFFF
+                out = np.stack([m & 0xFF, (m >> 8) & 0xFF, (m >> 16) & 0xFF], axis=1).astype(np.uint8)
+                o.write(out.tobytes())
+            else:
+                dt = '<i2' if bits == 16 else '<i4'
+                x = np.frombuffer(raw[:n * block], dt).reshape(n, ch).astype(np.int64).mean(axis=1)
+                lim = (1 << (bits - 1))
+                o.write(np.clip(np.round(x), -lim, lim - 1).astype(dt).tobytes())
+            left -= n
+        if (frames * width) & 1:
+            o.write(b'\0')
+        size = o.tell()
+        o.seek(4)
+        o.write(struct.pack('<I', size - 8))
+    os.replace(tmp, dst)
+    return True
+
+
 def wav_slice(src, dst, start_ms, end_ms):
     """Вырезает кусок WAV без перекодирования — те же байты и тот же
     fmt-блок (частота, разрядность, каналы). False — исходник не WAV."""

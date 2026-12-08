@@ -1429,6 +1429,29 @@ class TtsFlowMixin:
 
     # ---------------- нарезка + распознавание ----------------
 
+    def _tts_mono_source(self, path):
+        """Стерео-запись → моно-копия рядом («<имя>_моно.wav», в «Записи» проекта, если он есть): дубли режутся из неё,
+        поэтому и прослушка в «Сборке», и Audacity, и сохранение — моно. Исходник не трогается. Моно — как есть."""
+        from utils.wav_io import wav_channels, wav_to_mono
+        ch = wav_channels(path)
+        if ch is None:
+            try:
+                ch = AudioSegment.from_file(path).channels
+            except Exception:
+                return path
+        if not ch or ch < 2:
+            return path
+        wd = self._tts().get("work_dir")
+        folder = os.path.join(wd, TTS_RECORDS_DIR) if wd else os.path.dirname(path)
+        os.makedirs(folder, exist_ok=True)
+        dst = os.path.join(folder, os.path.splitext(os.path.basename(path))[0] + '_моно.wav')
+        if os.path.exists(dst) and os.path.getmtime(dst) >= os.path.getmtime(path):
+            return dst
+        self._tts_push({"stage": "cut", "done": 0, "total": 0, "text": "Стерео → моно…"})
+        if not wav_to_mono(path, dst):
+            AudioSegment.from_file(path).set_channels(1).export(dst, format="wav")
+        return dst
+
     def _tts_process(self, path):
         lock = getattr(self, '_auto_check_lock', None)
         if lock is None:
@@ -1438,6 +1461,7 @@ class TtsFlowMixin:
             return
         try:
             self._auto_check_stop = False
+            path = self._tts_mono_source(path)
             res = self._tts_cut_and_check(path)
         except Exception as e:
             res = {"error": f"Не удалось обработать запись: {e}"}
