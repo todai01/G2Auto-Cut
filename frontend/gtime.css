@@ -439,3 +439,5 @@ button:active{ transform: scale(0.98); }
 /* «По таблице»: сохранённая фраза — всегда ярко-зелёная (не бледная «is-done») */
 #ttsRail .tts-take.is-saved{ opacity: 1; --tk: #34d399; background: rgba(52, 211, 153, .16); }
 #ttsRail .tts-take.is-saved .tts-take__meta{ color: #34d399; }
+.tts-dd--up .tts-dd__menu{ top: auto; bottom: calc(100% + 6px); }
+.tts-dd__head{ padding: 4px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }

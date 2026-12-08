@@ -8477,6 +8477,7 @@ let isProcessing = false;
             let v = ttsVa;
             let kinds = [['name', 'Имя'], ['sum', 'Сумма'], ['date', 'Дата']];
             let needBase = (v.start && !v.names.start) || (v.end && !v.names.end);
+            setTimeout(ttsVaSaveLabel, 0);
             el.innerHTML = `<div class="tts-va__grid">
                 ${ttsVaSlot('start', 'Начало')}
                 <div class="tts-va__slot tts-va__slot--var">
@@ -8498,11 +8499,13 @@ let isProcessing = false;
             <div class="tts-va__bar">
                 ${needBase || v.base ? `<input class="tts-va__input tts-va__base" placeholder="Название фразы (дубли без фразы)" value="${escapeHtml(v.base)}" onchange="ttsVaSet({base: this.value})">` : ''}
                 <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPlay()" ${v.start || v.end ? '' : 'disabled'}>▶ Слушать фразу</button>
-                <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaToAudacity()" ${v.start || v.end ? '' : 'disabled'} title="Начало · переменная · конец — клипами на одной дорожке в новом проекте Audacity">В Audacity</button>
-                <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsVaFromAudacity(false)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity поправленные «начало» и «конец» в их дубли (переменная не берётся)">Из Audacity</button>
-                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaFromAudacity(true)" ${v.start || v.end ? '' : 'disabled'} title="Забрать из Audacity и сразу сохранить начало и конец в «Проверенные»">Сохранить из Audacity</button>
-                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsVaSave()" ${v.start || v.end ? '' : 'disabled'} title="Начало и конец — финальными файлами в «Проверенные» (общий конец — один раз); переменная не сохраняется">${v.end_shared && v.end_done ? 'Сохранить начало' : 'Сохранить начало и конец'}</button>
             </div>`;
+        }
+        function ttsVaSaveLabel() {
+            let b = document.getElementById('ttsAsmSaveBtn');
+            if (!b || ttsAsmMode !== 'var' || !ttsVa) return;
+            b.innerHTML = `${ttsVa.end_shared && ttsVa.end_done || !ttsVa.end ? 'Сохранить начало' : (!ttsVa.start ? 'Сохранить конец' : 'Сохранить начало и конец')} <kbd>Enter</kbd>`;
+            b.title = 'Финальными файлами в «Проверенные» (общий конец — один раз); переменная не сохраняется';
         }
         async function ttsVaPut(key) {
             let cur = ttsCurTake();
@@ -8639,15 +8642,25 @@ let isProcessing = false;
                             <button class="btn-ghost btn-ghost--compact" onclick="ttsEdFit(); ttsEditorDraw()" title="Вся дорожка в окне">Вписать</button>
                         </span>
                         <span class="tts-ed__spacer"></span>
-                        <button class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsSendToAudacity()" title="Открыть дубль в Audacity">В Audacity</button>
-                        <button class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsTakeFromAudacity()" title="Забрать правку из Audacity в этот дубль">Забрать из Audacity</button>
-                        <button class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsSaveFromAudacity()" title="Забрать дорожку из Audacity (как склеили там) и сразу сохранить фразу">Сохранить из Audacity</button>
+                        <div class="tts-dd tts-dd--up">
+                            <button class="btn-ghost btn-ghost--info btn-ghost--compact tts-dd__btn" onclick="ttsDd(this, event)">Audacity &#9662;</button>
+                            <div class="tts-dd__menu">
+                                ${ttsAsmMode === 'var' ? `<div class="tts-dd__head">Фраза с переменной</div>
+                                <button class="btn-ghost" onclick="ttsDdClose(); ttsVaToAudacity()" title="Начало · переменная · конец — клипами на одной дорожке">Сборку → в Audacity</button>
+                                <button class="btn-ghost" onclick="ttsDdClose(); ttsVaFromAudacity(false)" title="Поправленные «начало» и «конец» — в их дубли (переменная не берётся)">Забрать начало и конец</button>
+                                <button class="btn-ghost" onclick="ttsDdClose(); ttsVaFromAudacity(true)" title="Забрать и сразу сохранить в «Проверенные»">Забрать и сохранить</button>
+                                <hr><div class="tts-dd__head">Этот дубль</div>` : ''}
+                                <button class="btn-ghost" onclick="ttsDdClose(); ttsSendToAudacity()" title="Открыть дубль в Audacity">Дубль → в Audacity</button>
+                                <button class="btn-ghost" onclick="ttsDdClose(); ttsTakeFromAudacity()" title="Забрать правку из Audacity в этот дубль">Забрать в дубль</button>
+                                ${ttsAsmMode === 'var' ? '' : `<button class="btn-ghost" onclick="ttsDdClose(); ttsSaveFromAudacity()" title="Забрать дорожку из Audacity (как склеили там) и сразу сохранить фразу">Забрать и сохранить</button>`}
+                            </div>
+                        </div>
                     </div>
                     ${ttsSoundBarHTML(t)}
                 </div>
                 <div class="tts-asm-actions">
                     <button class="btn-tile tts-asm-play ${ttsPlayingIdx === t.i ? 'is-active' : ''}" onclick="ttsTogglePlay()">${ttsPlayingIdx === t.i ? 'Стоп' : 'Слушать'} <kbd>Space</kbd></button>
-                    <button class="btn-tile btn-tile--good" onclick="ttsApprove()">Сохранить <kbd>Enter</kbd></button>
+                    <button class="btn-tile btn-tile--good" id="ttsAsmSaveBtn" onclick="ttsApprove()">${ttsAsmMode === 'var' ? 'Сохранить начало и конец' : 'Сохранить'} <kbd>Enter</kbd></button>
                     <button class="btn-tile" onclick="ttsOpenUnits('assign')">Другая фраза <kbd>F</kbd></button>
                     <button class="btn-tile btn-tile--sub" onclick="ttsReject()" title="Убрать дубль и записать фразу заново. Ctrl+Z — вернуть">Удалить дубль <kbd>Del</kbd></button>
                 </div>`;
@@ -9889,6 +9902,8 @@ let isProcessing = false;
 
         let ttsApproving = false;
         async function ttsApprove() {
+            // «Фраза с переменной»: Enter / «Сохранить» — сохранить начало (и конец) из слотов.
+            if (ttsAsmMode === 'var' && document.getElementById('ttsVa') && ttsVa && (ttsVa.start || ttsVa.end)) { await ttsVaSave(); return; }
             let t = ttsCurTake();
             if (!t || ttsApproving) return;
             if (t.unit === null) { ttsOpenUnits('assign'); return; }
