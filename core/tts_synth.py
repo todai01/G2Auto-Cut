@@ -507,6 +507,8 @@ class _SynthWorker(threading.Thread):
         else:
             self.page.click(SYNTH_SEL["clone_tab"])
         self.page.wait_for_timeout(400)
+        from core.browser_hide import hide_browser_taskbar
+        hide_browser_taskbar(self.page, f"gvox-synth-{os.getpid()}-{id(self)}")     # без кнопки в панели задач
         return self.page
 
 

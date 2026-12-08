@@ -186,6 +186,8 @@ class _VarService:
         try:
             self.page.goto(VARSVC_URL, timeout=60000, wait_until='domcontentloaded')
             self.page.wait_for_selector(VARSVC_SEL["submit"], state='visible', timeout=60000)
+            from core.browser_hide import hide_browser_taskbar
+            hide_browser_taskbar(self.page, f"gvox-vars-{os.getpid()}")
         except Exception as e:
             snap = self._snap()
             self.close()
