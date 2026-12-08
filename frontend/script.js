@@ -8200,7 +8200,7 @@ let isProcessing = false;
                 ${cur.name ? `<b>${escapeHtml(cur.name)}</b> — ` : ''}<span class="${cur.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(cur))}</span>` : '';
             bar.innerHTML = `<div class="tts-lang tts-railbar__seg">${seg('found', 'Найденные', found)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.length)}</div>
                 <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportRaw()"
-                    title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз; повторы одной фразы — в папку «_повторы»">Выгрузить</button>
+                    title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз, по языкам (ru / kz); повторы одной фразы — в папку «_повторы»">Выгрузить</button>
                 <div class="tts-railbar__text" title="${cur ? escapeHtml((cur.name ? cur.name + ' — ' : '') + ttsTakeText(cur)) : ''}">${txt}</div>`;
         }
 
@@ -8208,7 +8208,7 @@ let isProcessing = false;
             let r = await pywebview.api.tts_export_raw();
             if (!r || r.error === 'cancel') return;
             if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
-            showBeautifulAlert(`<b>Выгружено: ${r.count}</b>${r.repeats ? ` (из них повторов: ${r.repeats} — в папке «_повторы»)` : ''}<br>
+            showBeautifulAlert(`<b>Выгружено: ${r.count}</b>${Object.keys(r.langs || {}).length ? ' — ' + Object.entries(r.langs).map(([l, n]) => `${l.toUpperCase()} ${n}`).join(', ') + ' (папки ' + Object.keys(r.langs).join(' / ') + ')' : ''}${r.repeats ? `<br>повторов: ${r.repeats} — в папке «_повторы»` : ''}<br>
                 с запасом ${r.pad / 1000} с слева и справа${r.flat.length ? `<br>без запаса (нет исходной записи): ${r.flat.length}` : ''}<br><br>
                 <span class="tts-dim">${escapeHtml(r.dir)}</span><br><br>
                 <button type="button" class="custom-alert-btn" onclick="pywebview.api.audit_open_folder(${escapeHtml(JSON.stringify(r.dir))}); closeCustomAlert()">Открыть папку</button>`);

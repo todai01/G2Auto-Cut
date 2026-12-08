@@ -177,3 +177,22 @@ def test_take_play_returns_level_env(studio):
     assert all(-90 <= v <= 0 for pair in r["env"] for v in pair)
     part = a.tts_play(0, 200, 600)
     assert part["playing"] and abs(len(part["env"]) * 25 - 400) <= 50
+
+
+def test_export_raw_by_language(studio, tmp_path, monkeypatch):
+    """Фразы на двух языках — выгрузка по папкам ru / kz, повторы — внутри папки языка."""
+    a, st, U, wd = studio
+    found = [t for t in st["takes"] if t.get("unit") is not None and not t.get("rejected")]
+    kz = {found[1]["unit"]}
+    monkeypatch.setattr(type(a), '_tts_unit_lang', lambda self, uid: 'kz' if uid in kz else 'ru')
+    dup = dict(found[1]); dup["chunk"] = 998
+    st["takes"].append(dup)
+    from core.tts_flow import clean_name
+    r = a.tts_export_raw(str(tmp_path))
+    out = r["dir"]
+    assert r["langs"] == {'ru': len(found) - 1, 'kz': 2}
+    kname = clean_name(U[found[1]["unit"]]["name"])
+    assert os.path.exists(os.path.join(out, 'kz', kname + '.wav'))
+    assert os.path.exists(os.path.join(out, 'kz', '_повторы', kname + '_2.wav'))
+    assert os.path.exists(os.path.join(out, 'ru', clean_name(U[found[0]["unit"]]["name"]) + '.wav'))
+    assert not [f for f in os.listdir(out) if f.endswith('.wav')]

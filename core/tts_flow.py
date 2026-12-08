@@ -1924,22 +1924,29 @@ class TtsFlowMixin:
             key = (t.get("unit_saved") or t.get("approved"), t.get("score") or 0)
             if t["unit"] not in best or key > best[t["unit"]][0]:
                 best[t["unit"]] = (key, t)
-        used, done, rep, flat = set(), 0, 0, []
+        # Фразы на двух языках — по папкам языка: ru/, kz/ (повторы — ru/_повторы/…).
+        lang_of = {t["unit"]: self._tts_unit_lang(t["unit"]) for t in takes}
+        split = len(set(lang_of.values())) > 1
+        used, done, rep, flat, by_lang = set(), 0, 0, [], {}
         lines = ["файл\tдубль\tначало, с\tконец, с\tтекст"]
         for t in takes:
             u = st["units"][t["unit"]]
             base = clean_name(u.get("name") or '') or f"дубль_{t.get('chunk', 0):04d}"
             main = best[t["unit"]][1] is t
-            sub = '' if main else "_повторы"
+            lg = lang_of[t["unit"]]
+            sub = os.path.join(lg if split else '', '' if main else "_повторы").strip(os.sep)
             name, n = (base, 2) if main else (f"{base}_2", 3)
             while (sub + '/' + name).lower() in used:
                 name, n = f"{base}_{n}", n + 1
             used.add((sub + '/' + name).lower())
-            if sub:
+            if not main:
                 os.makedirs(os.path.join(out, sub), exist_ok=True)
                 rep += 1
+            if not sub.endswith("_повторы") and sub:
+                os.makedirs(os.path.join(out, sub), exist_ok=True)
             dst = os.path.join(out, sub, name + '.wav')
-            name = (sub + '/' if sub else '') + name
+            name = (sub.replace(os.sep, '/') + '/' if sub else '') + name
+            by_lang[lg] = by_lang.get(lg, 0) + 1
             raw = self._tts_raw(t)
             rng = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
             lo, hi = min(r[0] for r in rng), max(r[1] for r in rng)
@@ -1966,7 +1973,8 @@ class TtsFlowMixin:
                          f"\t{'' if hi is None else round((hi + pad) / 1000, 2)}\t{u.get('text', '')}")
         with open(os.path.join(out, "_список.txt"), 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
-        return {"ok": True, "dir": out, "count": done, "repeats": rep, "flat": flat, "pad": pad}
+        return {"ok": True, "dir": out, "count": done, "repeats": rep, "flat": flat, "pad": pad,
+                "langs": by_lang if split else {}}
 
     def tts_reject(self, i):
         """Прежняя «Плохой дубль» — теперь удаление (Ctrl+Z возвращает)."""
