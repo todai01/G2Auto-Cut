@@ -41,4 +41,19 @@ def test_find_missing_and_take(studio, monkeypatch):
     assert len(st["takes"]) == n0 + 1 and t["unit"] == uid and abs(t["ms"] - 1500) < 30
     assert os.path.exists(os.path.join(wd, t["file"])) and os.path.exists(t["raw"])
     assert os.path.exists(raw)                                          # исходник не тронут
-    assert a.tts_find_take(uid + 1)["error"]                            # другая фраза — сначала «Найти»
+    aud.next = sent[5000:6200]                                          # другая фраза — из той же записи, без повторной отправки
+    n1 = len(st["takes"])
+    imports = sum(c.startswith('Import2:') for c in aud.cmds)
+    r2 = a.tts_find_take(found[0])
+    assert len(st["takes"]) == n1 + 1 and st["takes"][r2["index"]]["unit"] == found[0]
+    assert sum(c.startswith('Import2:') for c in aud.cmds) == imports
+    a._tts_find = None                                                  # после перезапуска — из состояния проекта
+    aud.next = sent[7000:8000]
+    assert "index" in a.tts_find_take(found[1])
+
+
+def test_find_take_needs_source_once(studio, monkeypatch):
+    a, st, U, wd = studio
+    a._tts_find = None
+    st.pop("find_src", None)
+    assert 'Найти в записи' in a.tts_find_take(0)["error"]

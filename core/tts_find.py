@@ -47,14 +47,19 @@ class TtsFindMixin:
         aud.send_command(f'Import2: Filename="{dst.replace(chr(92), "/")}"')
         aud.send_command('SelectNone:')
         self._tts_find = {"uid": uid, "raw": src, "sent": sent, "file": dst, "cut": 0}
+        st["find_src"] = dict(self._tts_find)               # переживает перезапуск: запись в Audacity та же
+        self._tts_save()
         return {"status": "ok", "name": name, "whole_s": round(sent / 1000.0, 1)}
 
     def tts_find_take(self, uid):
         """«Забрать из Audacity»: выделенное (или всё, что осталось на дорожке) — новым дублем фразы uid на ленте."""
         st = self._tts()
-        f = getattr(self, '_tts_find', None) or {}
-        if f.get("uid") != uid:
-            return {"error": "В Audacity сейчас не эта фраза — сначала «Найти в записи»."}
+        # исходник отправляется в Audacity один раз — дальше любую фразу «нет записи» выделяют там же и забирают
+        f = getattr(self, '_tts_find', None) or st.get("find_src") or {}
+        if not f.get("raw"):
+            return {"error": "Сначала «Найти в записи» — исходная запись откроется в Audacity (один раз для всех фраз)."}
+        if not (0 <= uid < len(st["units"])):
+            return {"error": "Нет такой фразы."}
         tmp = os.path.join(tempfile.gettempdir(), f"gvox_find_take_{os.getpid()}.wav")
         if os.path.exists(tmp):
             os.remove(tmp)

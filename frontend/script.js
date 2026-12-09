@@ -8353,8 +8353,8 @@ let isProcessing = false;
             if (!u || ttsRailF !== 'found' || tts.takes.some(t => t.unit === u.id && !t.rejected)) { ttsMissSel = null; return ''; }
             return `<div class="tts-miss">
                 <span class="tts-miss__name">нет записи: <b>${escapeHtml(u.name)}</b></span>
-                <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsFindMissing(${u.id})" title="Исходная запись с конца предыдущей найденной фразы — в Audacity; участок до следующей найденной выделен">🔍 Найти в записи → Audacity</button>
-                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsFindTake(${u.id})" title="Выделите в Audacity фразу (или удалите лишнее) — станет дублем этой фразы и откроется в «Сборке»">Забрать из Audacity</button>
+                <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsFindMissing(${u.id})" title="Вся исходная запись (моно) — в Audacity. Нужно один раз: дальше все фразы «нет записи» выделяйте в ней же">🔍 Исходник → Audacity</button>
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsFindTake(${u.id})" title="Выделите эту фразу на дорожке Audacity — выделенное станет её дублем (исходник заново отправлять не нужно)">Забрать выделенное</button>
                 <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsGotoUnit(${u.id})" title="Записать заново: суфлёр на эту фразу">Суфлёр</button>
                 <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsMissPick(${u.id})" title="Закрыть">✕</button>
             </div>`;
@@ -8365,7 +8365,7 @@ let isProcessing = false;
             try { r = await pywebview.api.tts_find_missing(uid); } catch (e) { r = { error: String(e && e.message || e) }; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
             showBeautifulAlert(`🔍 <b>${escapeHtml(r.name)}</b><br><br>В Audacity — вся исходная запись (моно, ${r.whole_s} с).<br><br>
-                Выделите фразу на дорожке и нажмите <b>«Забрать из Audacity»</b> — она станет дублем и откроется в «Сборке».`);
+                Дальше для каждой фразы «нет записи»: кликните красную карточку → выделите фразу на дорожке → <b>«Забрать выделенное»</b>. Исходник отправляется один раз.`);
         }
         async function ttsFindTake(uid) {
             let r;
