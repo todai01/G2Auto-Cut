@@ -14,7 +14,7 @@ import time
 import webview
 from pydub import AudioSegment
 
-from core.tts_flow import TTS_DONE_DIR, clean_name
+from core.tts_flow import TTS_CHUNKS_DIR, TTS_DONE_DIR, TTS_RECORDS_DIR, clean_name
 
 VARSVC_URL = os.environ.get('GVOX_VARSVC_URL', 'http://ia-app5-lp3:5678')
 VARSVC_VOICES = ['kamila_r']                          # голоса сервиса переменных (первый — по умолчанию)
@@ -316,7 +316,8 @@ class TtsVarAsmMixin:
                 return None
             u = st["units"][t["unit"]] if t.get("unit") is not None and t["unit"] < len(st["units"]) else None
             return {"i": self._va_idx(va[key]), "chunk": t.get("chunk"), "name": u["name"] if u else '',
-                    "text": (u or {}).get("text") or t.get("heard") or '', "ms": t.get("ms", 0)}
+                    "text": (u or {}).get("text") or t.get("heard") or '', "ms": t.get("ms", 0),
+                    "synth": bool(t.get("synth")), "live_i": self._va_idx(t.get("synth_of"))}
         return {"start": slot("start"), "end": slot("end"), "kind": va["kind"], "lang": self._va_lang(),
                 "voice": va["voice"], "voices": list(VARSVC_VOICES), "name": va["name"], "base": va["base"],
                 "value": va["value"], "pretty": var_pretty(va["kind"], va["value"], self._va_lang()), "synth": bool(va.get("synth")), "file": va["file"] if va["file"] and os.path.exists(va["file"]) else '',
@@ -444,6 +445,67 @@ class TtsVarAsmMixin:
         va["value"], va["file"], va["synth"] = value, dst, True
         self._tts_save()
         return {**self.tts_varasm_state(), "fetched": True, "synth_text": text}
+
+    def tts_varasm_synth_piece(self, key):
+        """«✦ Синтез» в слоте «Начало» / «Конец»: фраза дубля синтезом её же голосом — образец — живой дубль
+        (его звук и текст фразы), синтезируется тот же текст. Результат — НОВЫЙ дубль этой фразы (повтор на ленте,
+        `synth`, `synth_of` — живой), он встаёт в слот; живой остаётся на ленте («↶ живой» возвращает его)."""
+        if key not in ('start', 'end'):
+            return {"error": "Нет такого слота."}
+        va = self._va()
+        st = self._tts()
+        t = self._va_take(va.get(key))
+        if not t:
+            return {"error": "Поставьте дубль в слот — его голос и текст станут образцом."}
+        live = self._va_take(t.get("synth_of")) or t          # образец — всегда живая запись, не синтез из синтеза
+        u = st["units"][live["unit"]] if live.get("unit") is not None and live["unit"] < len(st["units"]) else None
+        text = ((u or {}).get("text") or live.get("heard") or '').strip()
+        if not text:
+            return {"error": "У дубля нет текста (транскрипта) — привяжите его к фразе."}
+        src = os.path.join(st["work_dir"], live["file"])
+        if not os.path.exists(src):
+            return {"error": "Файл дубля пропал."}
+        lang = self._tts_unit_lang(live["unit"]) if live.get("unit") is not None else self._va_lang()
+        ref = os.path.join(tempfile.gettempdir(), f"gvox_varasm_pref_{os.getpid()}_{key}.wav")
+        AudioSegment.from_file(src).export(ref, format="wav")
+        out = os.path.join(tempfile.gettempdir(), f"gvox_varasm_piece_{os.getpid()}_{key}_{time.time_ns()}.wav")
+        done, box = threading.Event(), {}
+
+        def job(worker):
+            try:
+                self._synth_request(worker, ref, text, lang, text, out)
+            except Exception as e:                    # noqa: BLE001
+                worker._close()
+                box["error"] = str(e)
+            finally:
+                done.set()
+        self._synth_worker_get().add(job, front=True)
+        if not done.wait(240):
+            return {"error": "Сервис синтеза не ответил за 4 минуты."}
+        if box.get("error") or not os.path.exists(out):
+            return {"error": "Синтез не удался: " + (box.get("error") or "нет файла")}
+        from utils.wav_io import export_like
+        import shutil
+        seg = AudioSegment.from_file(out)
+        wd = st["work_dir"]
+        n = max([x.get("chunk", 0) for x in st["takes"]] + [0]) + 1
+        os.makedirs(os.path.join(wd, TTS_CHUNKS_DIR), exist_ok=True)
+        rel = os.path.join(TTS_CHUNKS_DIR, f"{n:04d}.wav")
+        export_like(seg, os.path.join(wd, rel), src)          # формат — как у живого дубля
+        raw = os.path.join(wd, TTS_RECORDS_DIR, f"Синтез_{n:04d}_{time.time_ns()}.wav")
+        os.makedirs(os.path.dirname(raw), exist_ok=True)
+        shutil.copy2(os.path.join(wd, rel), raw)
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        ms = len(AudioSegment.from_file(os.path.join(wd, rel)))
+        st["takes"].append({"file": rel, "start_ms": 0, "ms": ms, "orig": [0, ms], "raw": raw, "heard": '',
+                            "listened": False, "chunk": n, "unit": live.get("unit"), "score": 1.0, "status": "manual",
+                            "synth": True, "synth_of": live["file"]})
+        va[key] = rel
+        self._tts_save()
+        return {**self.tts_varasm_state(), "index": len(st["takes"]) - 1}
 
     def tts_varasm_pick_file(self, path=None):
         """Свой файл переменной (нет в сервисе / сервис недоступен)."""

@@ -194,3 +194,36 @@ def test_synth_value_with_start_as_sample(studio, tmp_path, monkeypatch):
     assert r["synth"] and r["file"] and got["text"].startswith('пятнадцать миллионов сто десять тысяч')
     assert got["ref_text"] == U[st["takes"][takes[0]]["unit"]]["text"]
     assert a.tts_varasm_synth()["synth"]                               # второй раз — из кэша
+
+
+def test_synth_piece_from_itself(studio, monkeypatch):
+    """«✦ Синтез» в слоте: образец и текст — сам дубль; результат — новый дубль той же фразы в слоте, живой цел."""
+    a, st, U, wd = studio
+    takes = [k for k, t in enumerate(st["takes"]) if t.get("unit") is not None]
+    a.tts_varasm_set({"start": takes[0]})
+    live = dict(st["takes"][takes[0]])
+    live_bytes = open(os.path.join(wd, live["file"]), 'rb').read()
+    got = []
+
+    class W:
+        def add(self, job, front=False):
+            job(self)
+        def _close(self):
+            pass
+    a._synth_worker_get = lambda: W()
+
+    def fake_request(worker, ref, ref_text, lang, text, dst):
+        got.append((ref_text, text))
+        shutil.copy(ref, dst)
+    a._synth_request = fake_request
+    n0 = len(st["takes"])
+    r = a.tts_varasm_synth_piece('start')
+    t = st["takes"][r["index"]]
+    txt = U[live["unit"]]["text"]
+    assert got[-1] == (txt, txt)                                        # образец и синтез — текст самой фразы
+    assert len(st["takes"]) == n0 + 1 and t["synth"] and t["unit"] == live["unit"] and t["synth_of"] == live["file"]
+    assert r["start"]["synth"] and r["start"]["live_i"] == takes[0]
+    assert open(os.path.join(wd, live["file"]), 'rb').read() == live_bytes  # живой не тронут
+    r2 = a.tts_varasm_synth_piece('start')                              # синтез из синтеза — образец снова живой
+    assert len(st["takes"]) == n0 + 2 and st["takes"][r2["index"]]["synth_of"] == live["file"]
+    assert a.tts_varasm_set({"start": takes[0]})["start"]["synth"] is False   # «↶ живой»

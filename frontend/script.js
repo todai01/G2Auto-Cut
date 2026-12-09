@@ -8519,11 +8519,13 @@ let isProcessing = false;
             return `<div class="tts-va__slot ${s ? '' : 'is-empty'} ${isCur ? 'is-current' : ''} ${done ? 'is-saved' : ''} ${(ttsVaFlash || []).includes(key) ? 'is-flash' : ''}" data-slot="${key}" ondragover="ttsVaDragOver(event)" ondragleave="this.classList.remove('is-drop')" ondrop="ttsVaDrop(event, '${key}')" title="Перетащите сюда карточку с ленты">
                 <div class="tts-va__role">${title}${done ? ' <span class="tts-va__ok">✓ в «Проверенных»</span>' : ''}</div>
                 ${s ? `<button type="button" class="tts-va__take" onclick="ttsVaOpen('${key}')" title="Открыть этот дубль в «Сборке» (волна внизу)">
-                        <b>${String(s.chunk || s.i + 1).padStart(3, '0')}</b> ${escapeHtml(s.name || '—')}
+                        <b>${String(s.chunk || s.i + 1).padStart(3, '0')}</b> ${escapeHtml(s.name || '—')}${s.synth ? ' <span class="tts-va__tag">синтез</span>' : ''}
                         <span class="tts-va__text">${escapeHtml(s.text)}</span></button>`
                       : '<div class="tts-va__text tts-dim">дубль не выбран</div>'}
                 <div class="tts-va__row">
                     <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPut('${key}')" ${cur ? '' : 'disabled'}>← текущий дубль</button>
+                    ${s ? `<button type="button" class="btn-ghost btn-ghost--compact" id="ttsVaSynth_${key}" onclick="ttsVaSynthPiece('${key}')" title="Синтезировать эту фразу её же голосом: образец — живой дубль и его текст. Результат — новый дубль (повтор), живой остаётся на ленте">✦ Синтез</button>` : ''}
+                    ${s && s.synth && s.live_i !== null && s.live_i !== undefined ? `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaSet({${key}: ${s.live_i}})" title="Вернуть в слот живую запись">↶ живой</button>` : ''}
                     ${s ? `<button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaSet({${key}: null})">✕</button>` : ''}
                 </div>
                 ${s ? `<div class="tts-va__file tts-dim">${file ? '→ ' + escapeHtml(file) + '.wav' : 'нужно название'}</div>` : ''}
@@ -8605,6 +8607,18 @@ let isProcessing = false;
             if (r && r.error === 'need_name') { showToast('Впишите имя для синтеза'); ttsVaRender(); return; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); ttsVaRender(); return; }
             ttsVa = r; ttsVaRender();
+            ttsVaPlay();
+        }
+        async function ttsVaSynthPiece(key) {
+            let b = document.getElementById('ttsVaSynth_' + key);
+            if (b) { b.disabled = true; b.textContent = 'Синтезирую…'; }
+            showToast('Синтез фразы — до пары минут…', 3000);
+            let r;
+            try { r = await pywebview.api.tts_varasm_synth_piece(key); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); ttsVaRender(); return; }
+            ttsVa = r;
+            tts = await pywebview.api.tts_state(); ttsRender();
+            ttsVaRender();
             ttsVaPlay();
         }
         async function ttsVaPickFile() {
