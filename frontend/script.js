@@ -8340,8 +8340,8 @@ let isProcessing = false;
             let r;
             try { r = await pywebview.api.tts_find_missing(uid); } catch (e) { r = { error: String(e && e.message || e) }; }
             if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
-            showBeautifulAlert(`🔍 <b>${escapeHtml(r.name)}</b><br><br>В Audacity — исходная запись ${r.prev ? `после фразы «${escapeHtml(r.prev)}»` : 'с начала'}
-                (с ${(r.from_ms / 1000).toFixed(1)} с исходника, всего ${r.whole_s} с). Приближен участок ${r.gap_s} с${r.next ? ` — до следующей найденной «${escapeHtml(r.next)}»` : ''}: фраза почти наверняка там.<br><br>
+            showBeautifulAlert(`🔍 <b>${escapeHtml(r.name)}</b><br><br>В Audacity — вся исходная запись (моно, ${r.whole_s} с).
+                Выделен и приближен участок ${(r.from_ms / 1000).toFixed(1)}–${(r.to_ms / 1000).toFixed(1)} с: ${r.prev ? `после «${escapeHtml(r.prev)}»` : 'с начала'}${r.next ? `, до «${escapeHtml(r.next)}»` : ''} — фраза почти наверняка там.<br><br>
                 Выделите фразу (или удалите всё лишнее) и нажмите <b>«Забрать из Audacity»</b> — она станет дублем и откроется в «Сборке».`);
         }
         async function ttsFindTake(uid) {

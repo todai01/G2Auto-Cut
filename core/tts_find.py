@@ -1,8 +1,8 @@
 """Студия: фраза таблицы, которую распознавание не нашло («нет записи»), — найти руками в исходной записи.
 
 Диктор читает по порядку, поэтому искать надо после предыдущей найденной фразы. «Найти в записи» кладёт в Audacity
-исходную запись с конца предыдущей найденной фразы (минус `FIND_PAD_MS`) и до конца записи; участок до следующей
-найденной фразы выделен и приближен — там и искать. В Audacity выделяете фразу (или удаляете всё лишнее) →
+ВСЮ исходную запись (моно); участок от конца предыдущей найденной фразы (минус `FIND_PAD_MS`) до начала следующей
+(плюс запас) выделен и приближен — там и искать. Выделение можно поправить. В Audacity выделяете фразу (или удаляете всё лишнее) →
 «Забрать из Audacity»: выделенное (или вся дорожка) становится новым дублем этой фразы на ленте и открывается в «Сборке»."""
 import os
 import shutil
@@ -13,7 +13,7 @@ from collections import Counter
 from pydub import AudioSegment
 
 from core.tts_flow import TTS_CHUNKS_DIR, TTS_RECORDS_DIR
-from utils.wav_io import export_like, wav_slice
+from utils.wav_io import export_like
 
 FIND_PAD_MS = 2000          # запас до конца предыдущей фразы
 FIND_FULL_TOL_MS = 150      # забрали столько же, сколько отправили, — значит, ничего не выделили и не вырезали
@@ -56,29 +56,22 @@ class TtsFindMixin:
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает. Откройте его вручную и нажмите ещё раз."}
         prev_end, next_start, prev_name, next_name = self._find_bounds(uid, raw)
-        a = max(0, (prev_end or 0) - FIND_PAD_MS)
-        total = len(AudioSegment.from_file(raw)) if not raw.lower().endswith('.wav') else None
-        tmpd = os.path.join(tempfile.gettempdir(), f"gvox_find_{os.getpid()}")
-        shutil.rmtree(tmpd, ignore_errors=True)
-        os.makedirs(tmpd, exist_ok=True)
+        src = self._tts_mono_source(raw)                     # в Audacity — моно (стерео-исходник → «<имя>_моно.wav»)
+        sent = len(AudioSegment.from_file(src))
         name = st["units"][uid]["name"]
-        dst = os.path.join(tmpd, f"искать_{name}.wav")
-        if not wav_slice(raw, dst, a, 10 ** 10):
-            AudioSegment.from_file(raw)[a:total].export(dst, format="wav")
-        sent = len(AudioSegment.from_file(dst))
         aud = self.audacity
         aud.send_command('SelectAll:')
         aud.send_command('RemoveTracks:')
-        aud.send_command(f'Import2: Filename="{os.path.abspath(dst).replace(chr(92), "/")}"')
-        # участок поиска — до следующей найденной фразы (+ запас): выделен и приближен
-        gap_end = ((next_start - a + FIND_PAD_MS) / 1000.0) if next_start is not None else min(sent / 1000.0, 60.0)
+        aud.send_command(f'Import2: Filename="{os.path.abspath(src).replace(chr(92), "/")}"')
+        # вся запись целиком; участок поиска — от конца предыдущей найденной до начала следующей (± запас): выделен и приближен
+        a = max(0, (prev_end or 0) - FIND_PAD_MS)
+        b = min(sent, (next_start + FIND_PAD_MS) if next_start is not None else a + 60000)
         aud.send_command('SelectTracks: Track=0 Mode=Set')
-        aud.send_command(f'SelectTime: Start=0 End={max(1.0, gap_end):.3f} RelativeTo=ProjectStart')
+        aud.send_command(f'SelectTime: Start={a / 1000.0:.3f} End={max(a + 1000, b) / 1000.0:.3f} RelativeTo=ProjectStart')
         aud.send_command('ZoomSel:')
-        aud.send_command('SelectNone:')
-        self._tts_find = {"uid": uid, "raw": raw, "a": a, "sent": sent}
-        return {"status": "ok", "from_ms": a, "prev": prev_name, "next": next_name,
-                "gap_s": round(gap_end, 1), "whole_s": round(sent / 1000.0, 1), "name": name}
+        self._tts_find = {"uid": uid, "raw": src, "a": a, "sent": sent, "sel": max(a + 1000, b) - a}
+        return {"status": "ok", "from_ms": a, "to_ms": b, "prev": prev_name, "next": next_name,
+                "gap_s": round((b - a) / 1000.0, 1), "whole_s": round(sent / 1000.0, 1), "name": name}
 
     def tts_find_take(self, uid):
         """«Забрать из Audacity»: выделенное (или всё, что осталось на дорожке) — новым дублем фразы uid на ленте."""
@@ -103,6 +96,8 @@ class TtsFindMixin:
             return {"error": "Забралось слишком мало — выделите фразу в Audacity."}
         if abs(len(seg) - f.get("sent", -10 ** 9)) <= FIND_FULL_TOL_MS:
             return {"error": "Забралась вся запись. Выделите в Audacity только фразу (или удалите всё лишнее) и нажмите ещё раз."}
+        if abs(len(seg) - f.get("sel", -10 ** 9)) <= FIND_FULL_TOL_MS:
+            return {"error": "Забрался весь участок поиска. Выделите в Audacity только саму фразу и нажмите ещё раз."}
         wd = st["work_dir"]
         n = max([t.get("chunk", 0) for t in st["takes"]] + [0]) + 1
         os.makedirs(os.path.join(wd, TTS_CHUNKS_DIR), exist_ok=True)
