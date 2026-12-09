@@ -2638,13 +2638,6 @@ class TtsFlowMixin:
         src = os.path.join(st["work_dir"], TTS_RECORDS_DIR, f"Audacity_{t.get('chunk', i)}_{time.time_ns()}.wav")
         os.makedirs(os.path.dirname(src), exist_ok=True)
         shutil.copy2(dst, src)
-        if not t.get("src") and t.get("raw") and not t.get("audacity"):
-            # где дубль лежал в исходной записи — нужно «Найти в записи» (ищет после предыдущей фразы)
-            try:
-                rg = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
-                t["src"] = [t["raw"], min(r[0] for r in rg), max(r[1] for r in rg)]
-            except Exception:
-                pass
         for k in ("clips", "clips_orig", "stitched", "edit"):
             t.pop(k, None)
         t["raw"], t["orig"], t["start_ms"] = src, [0, len(seg)], 0
