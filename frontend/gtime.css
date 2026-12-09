@@ -442,3 +442,8 @@ button:active{ transform: scale(0.98); }
 .tts-dd--up .tts-dd__menu{ top: auto; bottom: calc(100% + 6px); }
 .tts-dd__head{ padding: 4px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
 .tts-va__tag{ display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(91, 140, 255, .18); color: #5b8cff; font-size: 11px; font-weight: 600; vertical-align: middle; }
+.tts-miss{ flex: none; display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border-radius: 10px;
+    background: rgba(229, 72, 77, .12); box-shadow: inset 0 0 0 1px rgba(229, 72, 77, .45); }
+.tts-miss__name{ font-size: 12px; color: var(--text-dim); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.tts-miss__name b{ color: var(--text); }
+.tts-take.is-missing.is-current{ box-shadow: 0 0 0 2px #e5484d; }

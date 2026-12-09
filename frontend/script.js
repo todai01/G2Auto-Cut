@@ -8242,6 +8242,7 @@ let isProcessing = false;
             bar.innerHTML = lgSeg + `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', tbl.length)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.filter(t => ttsLgOk(t.unit)).length)}</div>
                 <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportRaw()"
                     title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз, по языкам (ru / kz); повторы одной фразы — в папку «_повторы»">Выгрузить</button>
+                ${ttsMissPanel()}
                 ${miss ? `<span class="tts-railbar__miss" title="Фразы таблицы, которых нет в записи (красные карточки)">нет записи: ${miss}</span>` : ''}
                 ${ttsRailRepeats(cur)}
                 <div class="tts-railbar__text" title="${cur ? escapeHtml((cur.name ? cur.name + ' — ' : '') + ttsTakeText(cur)) : ''}">${txt}</div>`;
@@ -8290,7 +8291,7 @@ let isProcessing = false;
                         ? `<button type="button" class="tts-take is-saved is-nofile" onclick="ttsPlayUnit(${u.id})" data-tip="${escapeHtml(u.name || '—')}" data-tip2="сохранена раньше, дубля на ленте нет — клик: послушать">
                             <span class="tts-take__num">${row}</span><span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
                             <span class="tts-take__text">${escapeHtml(u.text || '')}</span><span class="tts-take__meta">сохранено · без дубля</span></button>`
-                        : `<button type="button" class="tts-take is-missing" onclick="ttsGotoUnit(${u.id})" data-tip="${escapeHtml(u.name || '—')}" data-tip2="в записи не найдена — клик: суфлёр на эту фразу">
+                        : `<button type="button" class="tts-take is-missing ${ttsMissSel === u.id ? 'is-current' : ''}" onclick="ttsMissPick(${u.id})" data-tip="${escapeHtml(u.name || '—')}" data-tip2="в записи не найдена — клик: найти в исходной записи (Audacity) или записать заново">
                             <span class="tts-take__num">${row}</span><span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
                             <span class="tts-take__text">${escapeHtml(u.text || '')}</span><span class="tts-take__meta">нет записи</span></button>`;
                 }
@@ -8315,6 +8316,43 @@ let isProcessing = false;
             rail.classList.toggle('is-playing', ttsPlayingIdx === tts.index);
             let c = rail.querySelector('.is-current');
             if (c) c.scrollIntoView({ block: 'nearest', inline: 'center', behavior: motionOK() ? 'smooth' : 'auto' });
+        }
+        // ----- «нет записи»: найти в исходнике после предыдущей найденной фразы (Audacity) и забрать дублем -----
+        let ttsMissSel = null;
+        function ttsMissPick(uid) {
+            ttsMissSel = ttsMissSel === uid ? null : uid;
+            ttsRenderRail();
+        }
+        function ttsMissPanel() {
+            if (ttsMissSel === null) return '';
+            let u = ttsUnit(ttsMissSel);
+            if (!u || ttsRailF !== 'found' || tts.takes.some(t => t.unit === u.id && !t.rejected)) { ttsMissSel = null; return ''; }
+            return `<div class="tts-miss">
+                <span class="tts-miss__name">нет записи: <b>${escapeHtml(u.name)}</b></span>
+                <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsFindMissing(${u.id})" title="Исходная запись с конца предыдущей найденной фразы — в Audacity; участок до следующей найденной выделен">🔍 Найти в записи → Audacity</button>
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsFindTake(${u.id})" title="Выделите в Audacity фразу (или удалите лишнее) — станет дублем этой фразы и откроется в «Сборке»">Забрать из Audacity</button>
+                <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsGotoUnit(${u.id})" title="Записать заново: суфлёр на эту фразу">Суфлёр</button>
+                <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsMissPick(${u.id})" title="Закрыть">✕</button>
+            </div>`;
+        }
+        async function ttsFindMissing(uid) {
+            showToast('Отправляю запись в Audacity…', 2000);
+            let r;
+            try { r = await pywebview.api.tts_find_missing(uid); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            showBeautifulAlert(`🔍 <b>${escapeHtml(r.name)}</b><br><br>В Audacity — исходная запись ${r.prev ? `после фразы «${escapeHtml(r.prev)}»` : 'с начала'}
+                (с ${(r.from_ms / 1000).toFixed(1)} с исходника, всего ${r.whole_s} с). Приближен участок ${r.gap_s} с${r.next ? ` — до следующей найденной «${escapeHtml(r.next)}»` : ''}: фраза почти наверняка там.<br><br>
+                Выделите фразу (или удалите всё лишнее) и нажмите <b>«Забрать из Audacity»</b> — она станет дублем и откроется в «Сборке».`);
+        }
+        async function ttsFindTake(uid) {
+            let r;
+            try { r = await pywebview.api.tts_find_take(uid); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            ttsMissSel = null;
+            tts = r; ttsRender();
+            await ttsSelect(r.index);
+            ttsShowAssembly(true);
+            showToast(`Дубль из Audacity: ${(r.ms / 1000).toFixed(1)} с — подрежьте и сохраните (Enter)`, 3500);
         }
         async function ttsGotoUnit(uid) {
             let pr = await pywebview.api.tts_prompt_goto_unit(uid);
