@@ -4,9 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GVox | Студийный монтаж</title>
+<script>try { if (localStorage.getItem('gvox_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
     <link rel="stylesheet" href="gtime.css?v=29">
+    <link rel="stylesheet" href="light.css?v=1">
 
 </head>
 <body>
@@ -1094,6 +1096,7 @@
                     &#8592;&nbsp; Вернуться к работе
                 </button>
                 <div class="setup-status" id="setupStatus">Шаг 1 · Подключите таблицу с текстом</div>
+                <button class="theme-btn" id="themeBtn" onclick="themeToggle()" title="Светлая / тёмная тема"></button>
                 <button class="btn-help" onclick="openTutorial()" title="Обучение: короткие ролики по каждому процессу и утилите"><span class="btn-help__icon">?</span>Обучение</button>
             </div>
         </header>
@@ -1893,7 +1896,7 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=70"></script>
+    <script src="script.js?v=71"></script>
     <script src="tutorial.js?v=17"></script>
     <script src="listen.js?v=33"></script>
 </body>

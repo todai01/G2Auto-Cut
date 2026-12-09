@@ -1100,6 +1100,28 @@ let isProcessing = false;
             if (cat === 'recent') return radialRecentItems();
             return (RADIAL_ITEMS[cat] || []).map(it => ({ ...it, node: it.src ? document.querySelector('.menu-grid ' + it.src) : null }));
         }
+        // Светлая / тёмная тема: html[data-theme="light"] + light.css (генерируется tools/make_light_css.py).
+        function themeLight() { return document.documentElement.getAttribute('data-theme') === 'light'; }
+        // Цвета для canvas: «белая краска» тёмной темы становится тёмной в светлой.
+        function ink(a) { return themeLight() ? `rgba(22,27,36,${a})` : `rgba(255,255,255,${a})`; }
+        function shade(a) { return themeLight() ? `rgba(238,240,244,${a})` : `rgba(8,10,14,${a})`; }
+        function inkSolid() { return themeLight() ? '#161b24' : '#eef1f6'; }
+        function themeBtnRender() {
+            let b = document.getElementById('themeBtn');
+            if (b) b.innerHTML = themeLight() ? '&#9790; Тёмная' : '&#9788; Светлая';
+        }
+        function themeToggle() {
+            let light = !themeLight();
+            if (light) document.documentElement.setAttribute('data-theme', 'light');
+            else document.documentElement.removeAttribute('data-theme');
+            try { localStorage.setItem('gvox_theme', light ? 'light' : 'dark'); } catch (e) {}
+            themeBtnRender();
+            window.dispatchEvent(new Event('resize'));          // волны и дорожки перерисовываются своими цветами
+            try { if (typeof ttsEditorDraw === 'function' && typeof ttsEd !== 'undefined' && ttsEd) ttsEditorDraw(); } catch (e) {}
+        }
+        document.addEventListener('DOMContentLoaded', themeBtnRender);
+        if (document.readyState !== 'loading') setTimeout(themeBtnRender, 0);
+
         function homeRender() {
             let root = radialEl('home');
             if (!root) return;
@@ -1180,6 +1202,8 @@ let isProcessing = false;
             acts.className = 'radial__actions';
             let resume = radialEl('btnResume'), help = document.querySelector('#stage1-loading .btn-help');
             if (resume) acts.appendChild(resume);
+            let themeB = document.getElementById('themeBtn');
+            if (themeB) acts.appendChild(themeB);
             if (help) acts.appendChild(help);
             radialEl('radialExtra').after(acts);
             radialEl('radialInfo').insertAdjacentHTML('afterend', `<button type="button" class="radial__continue" id="radialContinue" onclick="radialContinue()" style="display:none"></button>`);
@@ -3395,7 +3419,7 @@ let isProcessing = false;
                     ctx.restore();
                     return;
                 }
-                ctx.fillStyle = seg.connector ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.06)';
+                ctx.fillStyle = seg.connector ? ink(0.03) : ink(0.06);
                 ctx.fillRect(x0, top, x1 - x0, h);
                 let gainK = Math.pow(10, (sumEd.gains[i] || 0) / 20);
 
@@ -3410,13 +3434,13 @@ let isProcessing = false;
                 ctx.stroke();
 
                 let [a, b] = sumEd.trims[i];
-                ctx.fillStyle = 'rgba(8,10,14,0.72)';
+                ctx.fillStyle = shade(0.72);
                 if (a > 0) ctx.fillRect(x0, top, edX(canvas, s0 + a) - x0, h);
                 if (b < seg.duration_ms) { let xb = edX(canvas, s0 + b); ctx.fillRect(xb, top, x1 - xb, h); }
                 // Вырезанное из середины — затемнено со штриховкой, клик возвращает.
                 (sumEd.cuts[i] || []).forEach(([c0, c1]) => {
                     let cx0 = edX(canvas, s0 + c0), cx1 = edX(canvas, s0 + c1);
-                    ctx.fillStyle = 'rgba(8,10,14,0.78)';
+                    ctx.fillStyle = shade(0.78);
                     ctx.fillRect(cx0, top, cx1 - cx0, h);
                     ctx.save();
                     ctx.beginPath(); ctx.rect(cx0, top, cx1 - cx0, h); ctx.clip();
@@ -3434,7 +3458,7 @@ let isProcessing = false;
                     ctx.fillRect(sx0, top, 1, h); ctx.fillRect(sx1 - 1, top, 1, h);
                 }
 
-                ctx.fillStyle = 'rgba(255,255,255,0.18)';
+                ctx.fillStyle = ink(0.18);
                 ctx.fillRect(x1 - 0.5, top, 1, h);
 
                 let g = sumEd.gains[i] || 0;
@@ -3453,9 +3477,9 @@ let isProcessing = false;
                     seg.speech_groups.forEach((g, k) => {
                         let gx0 = edX(canvas, s0 + g[0]), gx1 = edX(canvas, s0 + g[1]);
                         let picked = a === g[0] && b === g[1];
-                        ctx.fillStyle = picked ? color : 'rgba(255,255,255,0.10)';
+                        ctx.fillStyle = picked ? color : ink(0.10);
                         ctx.fillRect(gx0, top + h - 3, Math.max(2, gx1 - gx0), 3);
-                        ctx.fillStyle = picked ? '#111' : 'rgba(255,255,255,0.85)';
+                        ctx.fillStyle = picked ? '#111' : ink(0.85);
                         let tx = (gx0 + gx1) / 2;
                         ctx.beginPath(); ctx.arc(tx, top + 10, 8, 0, Math.PI * 2);
                         ctx.fillStyle = picked ? color : 'rgba(0,0,0,0.65)'; ctx.fill();
@@ -9441,15 +9465,15 @@ let isProcessing = false;
             ctx.font = '600 9.5px ui-monospace, monospace'; ctx.textBaseline = 'top';
             for (let tt = Math.ceil(tlT(0) / stepMs) * stepMs; tt < tlT(W); tt += stepMs) {
                 let x = tlX(tt);
-                ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x, 0, 1, TTS_ED_RULER - 4);
+                ctx.fillStyle = ink(0.12); ctx.fillRect(x, 0, 1, TTS_ED_RULER - 4);
                 ctx.fillStyle = 'rgba(146,154,171,0.7)'; ctx.fillText(((tt - base) / 1000).toFixed(stepMs < 1000 ? 2 : 1), x + 3, 1);
             }
             let colors = ['#5b8cff', '#2dd4b0', '#7d7aff', '#fbbf24'];
             if (tlMultiLane()) ttsEd.lanes.forEach((ln, l) => {                 // полосы дорожек
                 let { top, h } = tlLaneRect(l);
-                ctx.fillStyle = l === ttsEd.cur.lane ? 'rgba(91, 140, 255,0.06)' : (l % 2 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0)');
+                ctx.fillStyle = l === ttsEd.cur.lane ? 'rgba(91, 140, 255,0.06)' : (l % 2 ? ink(0.018) : 'rgba(0,0,0,0)');
                 ctx.fillRect(0, top, W, h);
-                ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(0, top + h - 1, W, 1);
+                ctx.fillStyle = ink(0.07); ctx.fillRect(0, top + h - 1, W, 1);
             });
             tlOrder().forEach((k, j) => {
                 let c = ttsEd.clips[k], len = tlLen(c), limit = tlLimit(k);
@@ -9458,7 +9482,7 @@ let isProcessing = false;
                 let muted = lanes && (ttsEd.lanes[c.lane || 0] || {}).mute;
                 if (muted) ctx.globalAlpha = 0.35;
                 // тело и полоска для перетаскивания
-                ctx.fillStyle = 'rgba(255,255,255,0.045)'; ctx.fillRect(x0, top, x1 - x0, laneH);
+                ctx.fillStyle = ink(0.045); ctx.fillRect(x0, top, x1 - x0, laneH);
                 if (multi) {
                     ctx.fillStyle = col; ctx.globalAlpha = (muted ? 0.35 : 1) * 0.55; ctx.fillRect(x0, top, x1 - x0, TTS_ED_HEAD); ctx.globalAlpha = muted ? 0.35 : 1;
                     ctx.fillStyle = '#fff'; ctx.font = '700 10px system-ui, sans-serif'; ctx.textBaseline = 'middle';
@@ -9480,7 +9504,7 @@ let isProcessing = false;
                     off += r1 - r0;
                 }
                 // хвост под следующим клипом — не звучит
-                if (limit < c.pos + len) { let xl = tlX(limit); ctx.fillStyle = 'rgba(8,10,14,0.6)'; ctx.fillRect(xl, wTop, x1 - xl, bot - wTop); }
+                if (limit < c.pos + len) { let xl = tlX(limit); ctx.fillStyle = shade(0.6); ctx.fillRect(xl, wTop, x1 - xl, bot - wTop); }
                 // метки вырезов (клик — вернуть)
                 (c.cuts || []).forEach(([c0]) => {
                     let x = tlX(tlTimeOfRaw(c, c0));
@@ -9488,7 +9512,7 @@ let isProcessing = false;
                     ctx.beginPath(); ctx.moveTo(x - 5, wTop); ctx.lineTo(x + 5, wTop); ctx.lineTo(x, wTop + 7); ctx.fill();
                 });
                 // ручки краёв
-                ctx.fillStyle = '#eef1f6';
+                ctx.fillStyle = inkSolid();
                 [x0, x1].forEach((x, side) => { ctx.fillRect(x - 1, top, 2, laneH); ctx.fillRect(side ? x - 7 : x, bot - 12, 7, 12); });
                 ctx.globalAlpha = 1;
             });

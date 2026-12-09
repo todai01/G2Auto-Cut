@@ -396,7 +396,7 @@ function listenEdSkeleton(g, w, h, now, color, k = 1) {
         g.fillRect(i * (w / n) + 1.5, mid - y, bw, y * 2);
     }
     let sx = ((now / 1400) % 1.4 - 0.2) * w, grad = g.createLinearGradient(sx - 80, 0, sx + 80, 0);  // блик бежит слева направо
-    grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(.5, 'rgba(255,255,255,.10)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    grad.addColorStop(0, ink(0)); grad.addColorStop(.5, ink(.10)); grad.addColorStop(1, ink(0));
     g.globalAlpha = k; g.fillStyle = grad; g.fillRect(sx - 80, 0, 160, h);
     g.globalAlpha = 1;
 }
@@ -440,12 +440,12 @@ function listenEdDraw() {
     let x = ms => ms / lEd.dur * w, rul = 16, H = h - rul, mid = H / 2;
     let kept = t => lEd.ranges.some(([a, b]) => t >= a && t < b);
     let bar = (x0, y0, bw, bh) => { if (g.roundRect && bw >= 2) { g.beginPath(); g.roundRect(x0, y0, bw, bh, Math.min(1.5, bw / 2)); g.fill(); } else g.fillRect(x0, y0, bw, bh); };
-    g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(0, mid, w, 1);                      // нулевая линия
+    g.fillStyle = ink(.05); g.fillRect(0, mid, w, 1);                      // нулевая линия
     let bw = w * lEd.bucket / lEd.dur, gap = bw > 3 ? 1 : 0;
     for (let t = 0; t < lEd.dur; t += lEd.bucket) {
         if (x(t) > ease * w * 1.05) break;
         let p = lEd.peaks[Math.floor(t / lEd.bucket)] || 0, y = Math.max(1, p * (mid - 6) * Math.min(1, ease * 1.3));
-        g.fillStyle = kept(t) ? varColor : 'rgba(255,255,255,.16)';
+        g.fillStyle = kept(t) ? varColor : ink(.16);
         bar(x(t), mid - y, Math.max(1, bw - gap), y * 2);
     }
     let a0 = lEd.ranges[0][0], b1 = lEd.ranges[lEd.ranges.length - 1][1];
@@ -471,7 +471,7 @@ function listenEdDraw() {
             g.save(); g.font = '600 10.5px ' + (css.getPropertyValue('--font-ui').trim() || 'sans-serif'); g.textBaseline = 'top'; g.textAlign = i ? 'right' : 'left';
             g.fillStyle = ec; g.fillText(i ? 'правый край  ◂ 4 · 6 ▸' : 'левый край  ◂ 4 · 6 ▸', i ? px - 8 : px + 8, 4); g.restore();
         } else {
-            g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(px - 1, 0, 2, H);
+            g.fillStyle = ink(.9); g.fillRect(px - 1, 0, 2, H);
             g.fillStyle = '#fff'; bar(px - 4, mid - 11, 8, 22);
             g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(px - 1, mid - 5, 2, 10);
         }
@@ -483,13 +483,13 @@ function listenEdDraw() {
     }
     // шкала времени
     let step = lEd.dur > 6000 ? 1000 : lEd.dur > 2500 ? 500 : lEd.dur > 1000 ? 250 : 100;
-    g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(0, H, w, 1);
+    g.fillStyle = ink(.06); g.fillRect(0, H, w, 1);
     g.font = '10px ' + (css.getPropertyValue('--font-mono').trim() || 'monospace'); g.textBaseline = 'top';
     for (let t = 0, k = 0; t <= lEd.dur; t += step, k++) {
         let px = Math.round(x(t)), major = k % 2 === 0;
-        g.fillStyle = major ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.12)';
+        g.fillStyle = major ? ink(.28) : ink(.12);
         g.fillRect(px, H + 1, 1, major ? 5 : 3);
-        if (major && px < w - 24) { g.fillStyle = 'rgba(255,255,255,.32)'; g.fillText((t / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }), px + 3, H + 3); }
+        if (major && px < w - 24) { g.fillStyle = ink(.32); g.fillText((t / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }), px + 3, H + 3); }
     }
 }
 function listenEdHit(cx) {
@@ -1212,8 +1212,8 @@ function listenAsmDraw() {
     segs.forEach(sg => {
         let sw = Math.max(46, W * Math.max(sg.ms, 400) / total), c = col[sg.t], on = lTarget === sg.t;
         lAsmHit.push({ t: sg.t, x0, x1: x0 + sw, ok: !sg.miss });
-        g.fillStyle = on ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.025)'; g.fillRect(x0, 0, sw, h);
-        g.strokeStyle = on ? c : 'rgba(255,255,255,.1)'; g.lineWidth = on ? 1.5 : 1; g.strokeRect(x0 + .5, .5, sw - 1, h - 1);
+        g.fillStyle = on ? ink(.06) : ink(.025); g.fillRect(x0, 0, sw, h);
+        g.strokeStyle = on ? c : ink(.1); g.lineWidth = on ? 1.5 : 1; g.strokeRect(x0 + .5, .5, sw - 1, h - 1);
         let mid = (h + 12) / 2, n = sg.peaks.length;
         if (n) {
             let bw = sw / n;
@@ -1222,8 +1222,8 @@ function listenAsmDraw() {
                 let y = Math.max(1, sg.peaks[i] * (h - 22) / 2);
                 g.fillRect(x0 + i * bw, mid - y, Math.max(1, bw - (bw > 3 ? 1 : 0)), y * 2);
             }
-        } else if (sg.miss) { g.fillStyle = 'rgba(255,255,255,.25)'; g.font = '11px ' + mono; g.fillText('нет записи', x0 + 10, mid + 4); }
-        g.font = '10px ' + mono; g.textBaseline = 'top'; g.fillStyle = on ? c : 'rgba(255,255,255,.4)';
+        } else if (sg.miss) { g.fillStyle = ink(.25); g.font = '11px ' + mono; g.fillText('нет записи', x0 + 10, mid + 4); }
+        g.font = '10px ' + mono; g.textBaseline = 'top'; g.fillStyle = on ? c : ink(.4);
         g.fillText(label[sg.t] + (sg.ms ? '  ' + (sg.ms / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' с' : ''), x0 + 7, 4);
         x0 += sw + gap;
     });
