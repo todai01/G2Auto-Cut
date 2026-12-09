@@ -31,13 +31,16 @@ def test_find_missing_and_take(studio, monkeypatch):
     assert r["status"] == 'ok' and r["from_ms"] == max(0, prev_end - 2000) and r["prev"]
     imp = next(c for c in aud.cmds if c.startswith('Import2:'))
     sent = AudioSegment.from_file(imp.split('Filename="', 1)[1].split('"', 1)[0])
-    assert abs(len(sent) - len(AudioSegment.from_file(raw))) < 30 and sent.channels == 1   # вся запись, моно
+    prev_start = a._find_prev_start
+    assert r["cut_ms"] == max(0, prev_start - 500)                      # слева — с начала предыдущей найденной фразы
+    assert abs(len(sent) - (len(AudioSegment.from_file(raw)) - r["cut_ms"])) < 30 and sent.channels == 1   # до конца, моно
     sel = next(c for c in aud.cmds if c.startswith('SelectTime:'))
-    assert abs(float(sel.split('Start=')[1].split()[0]) * 1000 - r["from_ms"]) < 2
+    assert abs(float(sel.split('Start=')[1].split()[0]) * 1000 - (r["from_ms"] - r["cut_ms"])) < 2
 
-    aud.next = sent                                                     # ничего не выделили — вся запись
+    aud.next = sent                                                     # ничего не выделили — всё отправленное
     assert 'вся запись' in a.tts_find_take(uid)["error"]
-    aud.next = sent[r["from_ms"]:r["from_ms"] + (max(r["from_ms"] + 1000, r["to_ms"]) - r["from_ms"])]
+    s0 = r["from_ms"] - r["cut_ms"]
+    aud.next = sent[s0:s0 + (max(r["from_ms"] + 1000, r["to_ms"]) - r["from_ms"])]
     assert 'участок' in a.tts_find_take(uid)["error"]                  # весь участок поиска — тоже нет
     aud.next = sent[2000:3500]
     n0 = len(st["takes"])
