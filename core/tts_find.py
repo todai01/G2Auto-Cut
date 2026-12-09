@@ -29,18 +29,52 @@ class TtsFindMixin:
                        if t.get("raw") and not t.get("rejected") and os.path.exists(t["raw"]))
         return raws.most_common(1)[0][0] if raws else None
 
+    def _find_coords(self, t, same):
+        """(начало, конец) дубля в исходной записи, мс; дубль поправлен в Audacity / найден руками — по сохранённым `src`."""
+        norm = lambda p: os.path.normcase(os.path.abspath(p)) if p else ''
+        if t.get("src"):
+            r, a, b = t["src"]
+            return (a, b) if norm(r) in same else None
+        if norm(t.get("raw")) not in same:
+            return None
+        ranges = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
+        return min(r[0] for r in ranges), max(r[1] for r in ranges)
+
+    def _find_locate(self, f, seg):
+        """Где забранный из Audacity кусок лежит в исходнике (мс) — по корреляции около участка поиска; не нашли — None."""
+        try:
+            import numpy as np
+            from core.rsum_style import locate
+            from utils.wav_io import segment_to
+            rate = 8000
+            w0 = max(0, f["a"] - 120000)
+            w1 = min(f["sent"], f["a"] + f["sel"] + 120000)
+            win = AudioSegment.from_file(f["file"])[w0:w1]
+            arr = lambda sg: np.array(segment_to(sg.set_sample_width(2).set_channels(1), rate, 1)
+                                      .get_array_of_samples(), dtype=np.float64) / 32768.0
+            hit = locate(arr(win), arr(seg))
+            if not hit or hit[1] < 0.6:
+                return None
+            a = f["cut"] + w0 + int(hit[0] * 1000 / rate)
+            return a, a + len(seg)
+        except Exception:
+            return None
+
     def _find_bounds(self, uid, raw):
         """(конец предыдущей найденной фразы, начало следующей, их названия) в мс исходника."""
         st = self._tts()
         prev_end = next_start = None
         self._find_prev_start = None
         prev_name = next_name = ''
+        same = {os.path.normcase(os.path.abspath(p)) for p in (raw, self._tts_mono_source(raw)) if p}
         for t in st["takes"]:
             u = t.get("unit")
-            if u is None or t.get("rejected") or t.get("raw") != raw:
+            if u is None or t.get("rejected"):
                 continue
-            ranges = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
-            a, b = min(r[0] for r in ranges), max(r[1] for r in ranges)
+            c = self._find_coords(t, same)
+            if not c:
+                continue
+            a, b = c
             if u < uid and (prev_end is None or b > prev_end):
                 prev_end, prev_name = b, st["units"][u]["name"]
                 self._find_prev_start = a                  # начало предыдущей найденной — отсюда режем слева
@@ -82,7 +116,8 @@ class TtsFindMixin:
         aud.send_command('SelectTracks: Track=0 Mode=Set')
         aud.send_command(f'SelectTime: Start={a / 1000.0:.3f} End={max(a + 1000, b) / 1000.0:.3f} RelativeTo=ProjectStart')
         aud.send_command('ZoomSel:')
-        self._tts_find = {"uid": uid, "raw": src, "a": a, "sent": sent, "sel": max(a + 1000, b) - a}
+        self._tts_find = {"uid": uid, "raw": src, "a": a, "sent": sent, "sel": max(a + 1000, b) - a,
+                          "file": dst, "cut": cut}
         return {"status": "ok", "from_ms": a + cut, "to_ms": b + cut, "cut_ms": cut, "total_s": round(total / 1000.0, 1), "prev": prev_name, "next": next_name,
                 "gap_s": round((b - a) / 1000.0, 1), "whole_s": round(sent / 1000.0, 1), "name": name}
 
@@ -120,7 +155,8 @@ class TtsFindMixin:
         os.makedirs(os.path.dirname(src), exist_ok=True)
         shutil.copy2(os.path.join(wd, rel), src)
         ms = len(seg)
-        st["takes"].append({"file": rel, "start_ms": 0, "ms": ms, "orig": [0, ms], "raw": src, "heard": '',
+        pos = self._find_locate(f, seg)                       # координаты в исходнике — для поиска следующих «нет записи»
+        st["takes"].append({**({"src": [f["raw"], pos[0], pos[1]]} if pos else {}),"file": rel, "start_ms": 0, "ms": ms, "orig": [0, ms], "raw": src, "heard": '',
                             "listened": False, "chunk": n, "unit": uid, "score": 1.0, "status": "manual",
                             "found_manual": True})
         st["index"] = len(st["takes"]) - 1
