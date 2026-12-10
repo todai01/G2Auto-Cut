@@ -5743,18 +5743,28 @@ let isProcessing = false;
             document.querySelectorAll('#rsumLaneX .rsum-chip').forEach(el => el.classList.add('is-out'));
         }
         // ---- конструктор сумм: любые числа по слотам · кубик · слушать · на «Обмен» (правка в Audacity, «Сохранить сборку») ----
-        let rsumCtorOpts = null;
-        async function rsumCtorInit() {
-            let r; try { r = await pywebview.api.rsum_ctor_options(); } catch (e) { return; }
+        let rsumCtorOpts = null, rsumCtorKind = 'sum', rsumCtorGroup = null;
+        async function rsumCtorInit(group) {
+            let r; try { r = await pywebview.api.rsum_ctor_options(group || null); } catch (e) { return; }
             if (!r) return;
-            let keep = rsumCtorVals();
-            rsumCtorOpts = r.slots;
+            let keep = group && group !== rsumCtorGroup ? [] : rsumCtorVals();
+            rsumCtorOpts = r.slots; rsumCtorKind = r.kind; rsumCtorGroup = r.group;
             let none = r.slots.every(o => !o.nums.length);
             document.getElementById('rsumCtor').classList.toggle('is-empty', none);
-            document.getElementById('rsumCtorSum').innerText = none ? 'Пока пусто — здесь будут суммы из поправленных и сохранённых сборок' : '—';
-            document.getElementById('rsumCtorSlots').innerHTML = r.slots.map((o, k) =>
-                `<label class="rsum-ctor__slot rsum-chip--${o.cat}"><i>${escapeHtml(o.label)}</i><select data-k="${k}" onchange="rsumCtorSum()">`
-                + `<option value="">—</option>${o.nums.map(n => `<option value="${n}">${n}</option>`).join('')}</select></label>`).join('');
+            let what = r.kind === 'date' ? 'даты' : 'суммы';
+            document.getElementById('rsumCtorSum').innerText = none ? `Пока пусто — здесь будут ${what} из поправленных и сохранённых сборок` : '—';
+            // даты: переключатель блока таблицы (DATE_FIRST / DATE_END) — у блоков разная интонация и свои куски
+            let gEl = document.getElementById('rsumCtorGroups');
+            if (!gEl) { gEl = document.createElement('div'); gEl.id = 'rsumCtorGroups'; gEl.className = 'rsum-ctor__groups';
+                        document.getElementById('rsumCtorSlots').before(gEl); }
+            gEl.innerHTML = r.kind === 'date' && r.groups.length > 1
+                ? `<span class="tts-lang">${r.groups.map(g => `<button type="button" class="${g === r.group ? 'is-on' : ''}" onclick="rsumCtorInit('${escapeHtml(g)}')" title="Блок таблицы: свои куски и интонация">${escapeHtml(g)}</button>`).join('')}</span>` : '';
+            let slotsEl = document.getElementById('rsumCtorSlots');
+            slotsEl.classList.toggle('is-date', r.kind === 'date');
+            // в списке: день и год — числом, месяц — названием («февраля»)
+            slotsEl.innerHTML = r.slots.map((o, k) =>
+                `<label class="rsum-ctor__slot rsum-chip--${String(o.cat).split('|').pop()}"><i>${escapeHtml(o.label)}</i><select data-k="${k}" onchange="rsumCtorSum()">`
+                + `<option value="">—</option>${o.nums.map(n => `<option value="${n}">${String(o.cat).endsWith('|month') && o.words ? escapeHtml(o.words[String(n)] || String(n)) : n}</option>`).join('')}</select></label>`).join('');
             rsumCtorSet(keep, keep.some(v => v != null));                  // числа играемой сборки (и сырые) не теряются при обновлении
         }
         function rsumCtorVals() { return [...document.querySelectorAll('#rsumCtorSlots select')].map(x => x.value === '' ? null : Number(x.value)); }
@@ -5771,6 +5781,12 @@ let isProcessing = false;
             rsumCtorSum();
         }
         function rsumCtorSum() {
+            if (rsumCtorKind === 'date') {                // дата — словами: «первого января две тысячи двадцать шестого года»
+                let el = document.getElementById('rsumCtorSum'); if (!el) return;
+                let vals = rsumCtorVals(), w = vals.map((n, k) => n == null ? '' : ((rsumCtorOpts[k] || {}).words || {})[String(n)] || String(n)).filter(Boolean);
+                el.innerText = w.length ? w.join(' ') : '—';
+                return;
+            }
             let v = rsumCtorVals().map(x => x || 0);
             let total = (v[0] || 0) * 1e6 + ((v[1] || 0) + (v[2] || 0)) * 1000 + (v[3] || 0) + (v[4] || 0);
             let el = document.getElementById('rsumCtorSum'); if (el) el.innerText = rsumCtorVals().some(x => x != null) ? rsumNum(total) : '—';
@@ -5803,6 +5819,7 @@ let isProcessing = false;
             }
             now.innerHTML = `№ ${r.row + 1} из ${r.of}<b>${rsumSum(r)}</b><span class="tts-dim">${escapeHtml(r.text || '')}${r.raw ? ` · сырых кусков: ${r.raw}` : ''}</span>`;
             rsumRows.row = r.row; rsumRows.parts = r.parts;
+            if (r.group && r.group !== rsumCtorGroup) await rsumCtorInit(r.group);     // дата из другого блока — слоты этого блока
             rsumCtorSet(r.parts, true);                     // числа сборки — в слоты конструктора: «На «Обмен»» отправит эту сборку
             rsumRows.t = setTimeout(() => {
                 if (tok !== rsumRows.tok) return;

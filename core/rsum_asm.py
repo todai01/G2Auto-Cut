@@ -1262,23 +1262,69 @@ def ctor_total(parts):
 
 
 class RsumCtorMixin:
-    """Конструктор сумм в «Разборе записи сумм»: любая сумма из нарезанных кусков — послушать, кубик (случайная), на «Обмен» в Audacity
+    """Конструктор в «Разборе записи переменных»: суммы — млн · сотни · тыс · сотни · тенге; даты — день · месяц · год выбранного блока
+    таблицы (DATE_FIRST / DATE_END). Любая комбинация из поправленных кусков — послушать, кубик (случайная), на «Обмен» в Audacity
     и «Сохранить сборку» оттуда (как обычная сборка, только строка таблицы не отмечается)."""
+
+    DATE_SLOTS = (('day', 'день'), ('month', 'месяц'), ('year', 'год'))
 
     def _ctor_files(self):
         """Только поправленные куски — из «Финала» (то, что сохранено через «Сохранить сборку»): {класс: {число: путь}}."""
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_final_migrate, rs_sum_files
+        from core.raw_sums import rs_final_dirs, rs_final_migrate, rs_sum_files
         out = self._asm_st().get("out")
         if not out or not os.path.isdir(out):
             return {}
         rs_final_migrate(out)
-        return rs_sum_files({c: os.path.join(rs_final_dir(out), sub) for c, sub in RS_CAT_DIRS.items()})
+        return rs_sum_files(rs_final_dirs(out))
+
+    def _ctor_is_date(self):
+        return self._rsum().get("kind") == 'date'
+
+    def _ctor_groups(self):
+        """Блоки дат: из таблицы (по порядку) и из «Финала»."""
+        from core.raw_sums import RS_DATE_CATS, rs_safe_name
+        tbl = self._asm_st().get("tdata") or {}
+        groups = []
+        for ph in tbl.get("phrases", []):
+            for c in ph.get("cells", []):
+                if c.get("cat") and c["cat"][0] in RS_DATE_CATS:
+                    g = rs_safe_name(c.get("group") or 'Даты')
+                    if g not in groups:
+                        groups.append(g)
+        for k in self._ctor_files():
+            if '|' in k and k.split('|')[0] not in groups:
+                groups.append(k.split('|')[0])
+        return groups
+
+    def _ctor_slots(self):
+        """[(класс, подпись)] слотов конструктора: суммы — CTOR_SLOTS; даты — день · месяц (· год, если у блока есть годы)."""
+        if not self._ctor_is_date():
+            return list(CTOR_SLOTS)
+        groups = self._ctor_groups()
+        g = getattr(self, '_ctor_group', None)
+        if g not in groups:
+            g = self._ctor_group = groups[0] if groups else 'Даты'
+        files = self._ctor_files()
+        tbl = self._asm_st().get("tdata") or {}
+        has_year = bool(files.get(f'{g}|year')) or any(
+            c.get("cat") and c["cat"][0] == 'year' and (c.get("group") or 'Даты') == g
+            for ph in tbl.get("phrases", []) for c in ph.get("cells", []))
+        return [(f'{g}|{cl}', lab) for cl, lab in self.DATE_SLOTS if cl != 'year' or has_year]
+
+    def _ctor_total(self, got):
+        """Сумма (число) или для дат — None и текст словами («первого января две тысячи двадцать шестого года»)."""
+        items = [x for x in got if x]
+        if any('|' in x[0] for x in items):
+            from core.rsum_audit import aud_words
+            return None, ' '.join(aud_words(x[0], x[1]) for x in items)
+        vals = [(x[0], x[1]) if x else None for x in got]
+        return ctor_total(vals), None
 
     def _ctor_parts(self, parts):
         files = self._ctor_files()
         out, miss = [], []
-        for k, (cat, _lab) in enumerate(CTOR_SLOTS):
-            v = (parts or [None] * 5)[k] if k < len(parts or []) else None
+        for k, (cat, _lab) in enumerate(self._ctor_slots()):
+            v = (parts or [])[k] if k < len(parts or []) else None
             if v in (None, '', '—'):
                 out.append(None)
                 continue
@@ -1289,18 +1335,31 @@ class RsumCtorMixin:
             out.append((cat, n, p))
         return out, miss
 
-    def rsum_ctor_options(self):
+    def rsum_ctor_options(self, group=None):
+        from core.rsum_audit import aud_words
+        if group:
+            self._ctor_group = str(group)
         files = self._ctor_files()
-        return {"slots": [{"cat": c, "label": l, "nums": sorted(files.get(c) or {}, key=lambda n: (n == 0, n))} for c, l in CTOR_SLOTS]}
+        slots = []
+        for c, l in self._ctor_slots():
+            nums = sorted(files.get(c) or {}, key=lambda n: (n == 0, n))
+            slot = {"cat": c, "label": l, "nums": nums}
+            if '|' in c:
+                slot["words"] = {str(n): aud_words(c, n) for n in nums}
+            slots.append(slot)
+        date = self._ctor_is_date()
+        return {"kind": 'date' if date else 'sum', "groups": self._ctor_groups() if date else [],
+                "group": getattr(self, '_ctor_group', None) if date else None, "slots": slots}
 
     def rsum_ctor_random(self):
-        """Случайная сумма из того, что нарезано (у каждого слота — любое число своего класса)."""
+        """Случайная сумма / дата из того, что поправлено (у каждого слота — любое число своего класса)."""
         import random
         opts = self.rsum_ctor_options()["slots"]
         parts = [random.choice(o["nums"]) if o["nums"] else None for o in opts]
         if not any(p is not None for p in parts):
             return {"error": "Поправленных кусков ещё нет — конструктор работает с тем, что сохранено через «Сохранить сборку»."}
-        return {"parts": parts, "total": ctor_total([(o["cat"], p) if p is not None else None for o, p in zip(opts, parts)])}
+        total, text = self._ctor_total([(o["cat"], p) if p is not None else None for o, p in zip(opts, parts)])
+        return {"parts": parts, "total": total, "text": text}
 
     def rsum_ctor_play(self, parts, start_ms=-1, end_ms=-1):
         """Послушать сумму: start · куски · end (короткие паузы), частота — как у первого куска."""
@@ -1328,7 +1387,8 @@ class RsumCtorMixin:
         audio.export(tmp, format='wav')
         self.player.stop()
         self.player.play(tmp)
-        return {"ok": True, "total": ctor_total([(x[0], x[1]) if x else None for x in got]), "dur": len(audio) / 1000.0}
+        total, text = self._ctor_total(got)
+        return {"ok": True, "total": total, "text": text, "dur": len(audio) / 1000.0}
 
     @staticmethod
     def _ctx_cut(seg, ms, tail):
@@ -1380,7 +1440,13 @@ class RsumCtorMixin:
         self.player.play(tmp)
         text = ' '.join(c["text"] for c in tbl["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
         by = {cl: n for cl, n, _p in pieces}
-        parts = [by.get('million'), by.get('hundred'), by.get('thousand'), by.get('hundred') if 'thousand' in by else None, by.get('tenge')]
+        dg = next((cl.split('|')[0] for cl in by if '|' in cl), None)
+        if dg:                                            # дата: слоты конструктора — блок этой строки
+            self._ctor_group = dg
+            parts = [by.get(c) for c, _l in self._ctor_slots()]
+            out["group"] = dg
+        else:
+            parts = [by.get('million'), by.get('hundred'), by.get('thousand'), by.get('hundred') if 'thousand' in by else None, by.get('tenge')]
         out.update({"ok": True, "total": asm_total(pieces), "text": text, "dur": len(audio) / 1000.0, "raw": raw_n, "parts": parts})
         return out
 
@@ -1432,7 +1498,7 @@ class RsumCtorMixin:
         self._loop_lay(self._asm_items(seq), ti, TRACK_XCHG, LOOP_GAP)
         self._loop_desk()
         state = self._loop_load()
-        total = ctor_total([(x[0], x[1]) if x else None for x in full])
-        state.update({"custom": True, "seq": seq, "total": total, "text": 'конструктор'})
+        total, text = self._ctor_total(full)
+        state.update({"custom": True, "seq": seq, "total": total, "text": text or 'конструктор'})
         self._loop_save(state)
-        return {"ok": True, "total": total, "order": [f'{x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}
+        return {"ok": True, "total": total, "text": text, "order": [f'{x["n"]}' + (' (дубль)' if x["role"] == 'dup' else '') for x in seq]}

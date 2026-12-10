@@ -264,6 +264,10 @@ button:active{ transform: scale(0.98); }
 .rsum-chip.is-saved{ box-shadow: 0 0 0 2px rgba(52,211,153,.55); }
 .rsum-chip.is-saved b::after{ content: ' ✓'; font-size: 10px; color: #b7f5d9; }
 @media (max-width: 720px){ .rsum-ctor__slots{ grid-template-columns: repeat(3, 1fr); } }
+.rsum-ctor__slots.is-date{ grid-template-columns: repeat(3, minmax(0, 1fr)); }        /* даты: день · месяц · год */
+.rsum-ctor__groups:empty{ display: none; }
+.rsum-ctor__groups{ margin: 0 0 8px; }
+.rsum-chip--day{ background: var(--tint-primary); } .rsum-chip--month{ background: var(--tint-info); } .rsum-chip--year{ background: var(--tint-var); }
 .rsum-ctor.is-empty .rsum-ctor__slots, .rsum-ctor.is-empty .rsum-ctor__btns{ opacity: .35; pointer-events: none; }
 .rsum-ctor.is-empty .rsum-ctor__sum{ font-size: 13px; font-weight: 500; color: #7d8898; }
 .rsum-undo{ display: block; padding: 8px 2px 0 120px; font-size: 11.5px; color: #7d8898; text-decoration: none; }     /* своей строкой — раньше лежала поверх «выкл» стиля правок */

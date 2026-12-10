@@ -1399,6 +1399,9 @@
 :where(html[data-theme="light"]) .rsum-dice svg circle{ fill: currentColor; stroke: none; }
 :where(html[data-theme="light"]) .rsum-chip.is-saved{ box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.55); }
 :where(html[data-theme="light"]) .rsum-chip.is-saved b::after{ color: #3fe99c; }
+:where(html[data-theme="light"]) .rsum-chip--day{ background: var(--tint-primary); }
+:where(html[data-theme="light"]) .rsum-chip--month{ background: var(--tint-info); }
+:where(html[data-theme="light"]) .rsum-chip--year{ background: var(--tint-var); }
 :where(html[data-theme="light"]) .rsum-ctor.is-empty .rsum-ctor__sum{ color: #717882; }
 :where(html[data-theme="light"]) .rsum-undo{ color: #717882; }
 :where(html[data-theme="light"]) .rsum-undo:hover{ color: #9a6f00; }

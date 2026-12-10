@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 
+import shutil
+
 import pytest
 
 from core.raw_sums import rs_read_grid
@@ -823,3 +825,39 @@ def test_dates_assembly_and_audit(tmp_path, monkeypatch):
     assert st2["done"] == 1 and st2["rows"] == 6
     aud2 = {c["cat"]: c for c in a.rsum_audit()["classes"]}
     assert aud2['DATE_END|year']["final"] == 1
+
+
+def test_dates_constructor(tmp_path, monkeypatch):
+    """Конструктор дат: слоты день · месяц · год блока, только поправленные куски; кубик и «Слушать» — текст словами; блок переключается."""
+    from harness import Api
+    from core.raw_sums import rs_out_dir, rs_run
+    grid = [['<DATE_FIRST>', None, None, '<DATE_END>', None, None],
+            ['первого', 'января', None, 'первого', 'января', 'две тысячи двадцать шестого года']]
+    table = rs_read_grid(grid)
+    rec, words_t, t = [], [], 0.5
+    for p in table["phrases"]:
+        for w in p["words"]:
+            rec.append((w, t, t + 0.35, 1.0))
+            words_t.append((t, t + 0.35))
+            t += 0.55
+        t += 1.0
+    wav = tmp_path / 'даты.wav'
+    write_wav16(str(wav), tone_track(words_t))
+    a = Api()
+    st = a._rsum()
+    st["audio"], st["out"], st["tdata"], st["kind"] = str(wav), rs_out_dir(str(wav)), table, 'date'
+    rs_run(None, str(wav), table, st["out"], rec_words=rec)
+    o = a.rsum_ctor_options()
+    assert o["kind"] == 'date' and o["groups"] == ['DATE_FIRST', 'DATE_END'] and o["group"] == 'DATE_FIRST'
+    assert [x["label"] for x in o["slots"]] == ['день', 'месяц'] and all(not x["nums"] for x in o["slots"])   # «Финал» пуст
+    assert a.rsum_ctor_random().get("error")
+    fin = os.path.join(st["out"], 'Финал', 'DATE_END')
+    for sub, n in (('Дни', 1), ('Месяцы', 1), ('Годы', 2026)):
+        os.makedirs(os.path.join(fin, sub), exist_ok=True)
+        shutil.copy(os.path.join(st["out"], 'DATE_END', sub, f'{n}.wav'), os.path.join(fin, sub, f'{n}.wav'))
+    o = a.rsum_ctor_options('DATE_END')
+    assert [x["label"] for x in o["slots"]] == ['день', 'месяц', 'год'] and o["slots"][2]["words"]['2026'] == 'две тысячи двадцать шестого года'
+    r = a.rsum_ctor_random()
+    assert r["parts"] == [1, 1, 2026] and r["total"] is None and r["text"] == 'первого января две тысячи двадцать шестого года'
+    a.player = type('P', (), {'play': lambda self, p: None, 'stop': lambda self: None})()
+    assert a.rsum_ctor_play([1, 1, 2026])["text"].startswith('первого января')
