@@ -2010,6 +2010,12 @@ class RawSumsMixin:
                                   "need_model": False, "started": None, "stage_t": None, "ended": None, "info": {}}
         return st
 
+    def rsum_set_kind(self, kind):
+        """С чем работаем: 'sum' — суммы (нет таблицы — создаётся стандартная), 'date' — даты (таблицу дат выбирают сами)."""
+        st = self._rsum()
+        st["kind"] = 'date' if kind == 'date' else 'sum'
+        return self.rsum_state()
+
     def rsum_state(self):
         st = self._rsum()
         t = st["tdata"]
@@ -2049,7 +2055,7 @@ class RawSumsMixin:
             if c["n"] >= 3:
                 eta = round(spent * (c["of"] - c["n"]) / c["n"])
         info.pop("asr_t0", None)
-        return {"audio": st["audio"], "table": table, "run": st["run"], "stage": st["stage"], "pct": st["pct"],
+        return {"kind": st.get("kind") or 'sum', "audio": st["audio"], "table": table, "run": st["run"], "stage": st["stage"], "pct": st["pct"],
                 "msg": st["msg"], "out": st["out"], "summary": summary, "need_model": st.get("need_model", False),
                 "elapsed": elapsed, "eta": eta, "stopping": bool(st["run"] and st["stop"]), "info": info, "paused": None if st["run"] else st.get("paused"), "portion": st.get("portion", 0),
                 "cats": {c: len(v) for c, v in self._rsum_cat_files().items()} if st["out"] else {},
@@ -2063,7 +2069,7 @@ class RawSumsMixin:
     def _rsum_auto_table(self):
         """Таблицы нет — создать стандартную рядом с записью (нет прав — в ~/.gvox) и прикрепить. Готовую не перезаписываем."""
         st = self._rsum()
-        if st.get("tdata") or not st.get("audio"):
+        if st.get("tdata") or not st.get("audio") or st.get("kind") == 'date':      # стандартная таблица — только сумм
             return None
         stem = os.path.splitext(os.path.basename(st["audio"]))[0]
         for folder in (os.path.dirname(os.path.abspath(st["audio"])), os.path.join(os.path.expanduser('~'), '.gvox', 'rsum_tables')):
@@ -2163,7 +2169,7 @@ class RawSumsMixin:
         if not st["tdata"]:
             self._rsum_auto_table()
         if not st["tdata"]:
-            return {"error": "Выберите таблицу."}
+            return {"error": "Выберите таблицу дат." if st.get("kind") == 'date' else "Выберите таблицу."}
         # модель грузится в потоке (первый раз — десятки секунд): окно сразу видит «Загрузка модели»
         if only_phrases and not (st.get("phr_audio") and st.get("out") and os.path.isdir(st["out"])):
             return {"error": "Нужны готовые куски сумм и запись фраз."}

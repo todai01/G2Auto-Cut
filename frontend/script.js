@@ -5413,7 +5413,18 @@ let isProcessing = false;
         let rsumSt = null, rsumTimer = null, rsumBusy = false;
         const RSUM_STAGE = { start: 'Запуск', model: 'Загрузка модели', prep: 'Подготовка', asr: 'Распознавание и нарезка', align: 'Выравнивание', cut: 'Нарезка', check: 'Проверка', phr: 'Фразы для переменных', done: 'Готово' };
         let rsumWasNeed = false;
+        // Окно разбора сначала спрашивает, с чем работаем: суммы или даты.
         async function openRsum() {
+            let r = await showBeautifulChoice('<b>Разбор записи переменных</b><br><br>С чем работаем?', 'Суммы', 'Даты', 'D');
+            if (!r) return;
+            await rsumOpenKind(r === 'alt' ? 'date' : 'sum');
+        }
+        let rsumKind = 'sum';
+        async function rsumOpenKind(kind) {
+            rsumKind = kind === 'date' ? 'date' : 'sum';
+            await pywebview.api.rsum_set_kind(rsumKind);
+            let t = document.querySelector('#rsumOverlay .modal-title');
+            if (t) t.textContent = rsumKind === 'date' ? 'Разбор записи дат' : 'Разбор записи сумм';
             document.getElementById('rsumOverlay').style.display = 'flex';
             let tab = 'parse'; try { tab = localStorage.getItem('gvox_rsum_tab') || 'parse'; } catch (e) {}
             rsumCtxLenLoad();
@@ -6088,7 +6099,7 @@ let isProcessing = false;
             let $ = id => document.getElementById(id);
             let t = s.table;
             rsumTile('rsumAudio', s.audio, 'Один длинный дубль, прочитанный по таблице');
-            rsumTile('rsumTable', t && (t.path || 'таблица'), 'Нет — создам стандартную сама', t && t.sheet ? `лист «${t.sheet}» · фраз ${t.phrases}` : '');
+            rsumTile('rsumTable', t && (t.path || 'таблица'), rsumKind === 'date' ? 'Выберите таблицу дат' : 'Нет — создам стандартную сама', t && t.sheet ? `лист «${t.sheet}» · фраз ${t.phrases}` : '');
             $('rsumPreview').innerHTML = t
                 ? `<div class="tts-dim">Фраз: <b>${t.phrases}</b> в ${t.blocks} ${t.blocks === 1 ? 'блоке' : 'блоках'} · ярусы: ${t.tiers.map(escapeHtml).join(' · ')}`
                     + (t.skipped.length ? ` · пропущено строк: ${t.skipped.length}` : '') + `</div>`
@@ -6100,8 +6111,9 @@ let isProcessing = false;
             let fb = document.getElementById('btnRsumFolder'); if (fb) fb.disabled = !(s.out || s.audio);
             $('rsumPhr').innerHTML = s.phr_audio ? escapeHtml(s.phr_audio.split(/[\\/]/).pop()) + (s.phr_ready ? ' · нарезаны' : '')
                 + ` <a href="#" onclick="rsumClearPhrases(); return false;" title="Не резать запись фраз">✕</a>` : '';
-            rsumTile('rsumStartF', s.ctx_start, 'Фраза перед суммой', '', 'start');
-            rsumTile('rsumEndF', s.ctx_end, 'Фраза после суммы — необязательно', '', 'end');
+            let what = rsumKind === 'date' ? 'датой' : 'суммой', what2 = rsumKind === 'date' ? 'даты' : 'суммы';
+            rsumTile('rsumStartF', s.ctx_start, `Фраза перед ${what}`, '', 'start');
+            rsumTile('rsumEndF', s.ctx_end, `Фраза после ${what2} — необязательно`, '', 'end');
             rsumBtnText(btn, s.run ? 'Идёт разбор…' : (s.paused ? 'Продолжить (следующая порция)' : 'Разобрать'), s.run);
             rsumAsmSoon();
             let show = s.run || s.summary || s.msg;

@@ -796,3 +796,15 @@ def test_dates_table_cut_by_blocks(tmp_path):
     assert want <= files, sorted(files)
     for f in want:
         assert os.path.getsize(os.path.join(out, f)) > 44
+
+
+def test_kind_date_does_not_create_sums_table(tmp_path):
+    """«С чем работаем — даты»: стандартная таблица сумм сама не создаётся, «Разобрать» просит таблицу дат."""
+    from harness import Api
+    wav = tmp_path / 'запись.wav'
+    write_wav16(str(wav), np.zeros(8000, np.float32))
+    a = Api()
+    assert a.rsum_set_kind('date')["kind"] == 'date'
+    a._rsum()["audio"] = str(wav)
+    assert 'таблицу дат' in a.rsum_start()["error"]
+    assert not list(tmp_path.glob('*таблица_сумм*'))
