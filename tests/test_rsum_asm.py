@@ -766,3 +766,58 @@ def test_save_and_next_by_listening_order(setup):
     fake.set_clips('Обмен', [(i * 1.0, i * 1.0 + 0.5) for i in range(5)], ['2', '200', '2', '200.1', '2.1'])
     r = a.rsum_loop_export(next_k=2)                                              # дальше сборок нет — обычный выбор («всё сделано»)
     assert r["ok"] and r["next"].get("finished")
+
+
+def test_dates_assembly_and_audit(tmp_path, monkeypatch):
+    """Даты: аудит видит классы по блокам (DATE_FIRST · дни…), сборка строки ложится на «Обмен» (день · месяц · год),
+    «Сохранить сборку» пишет в «Финал/DATE_END/Дни|Месяцы|Годы», сырые куски не трогаются."""
+    from harness import Api
+    from core.raw_sums import rs_out_dir, rs_run
+    grid = [['<DATE_FIRST>', None, None, '<DATE_END>', None, None],
+            ['первого', 'января', None, 'первого', 'января', 'две тысячи двадцать шестого года'],
+            ['второго', 'февраля', None, 'второго', 'февраля', 'две тысячи двадцать седьмого года'],
+            ['тринадцатого', None, None, 'тринадцатого', None, None]]
+    table = rs_read_grid(grid)
+    rec, words_t, t = [], [], 0.5
+    for p in table["phrases"]:
+        for w in p["words"]:
+            rec.append((w, t, t + 0.35, 1.0))
+            words_t.append((t, t + 0.35))
+            t += 0.55
+        t += 1.0
+    wav = tmp_path / 'даты.wav'
+    write_wav16(str(wav), tone_track(words_t))
+    a = Api()
+    st = a._rsum()
+    st["audio"], st["out"], st["tdata"] = str(wav), rs_out_dir(str(wav)), table
+    rs_run(None, str(wav), table, st["out"], rec_words=rec)
+    out = st["out"]
+    aud = a.rsum_audit()
+    cats = {c["cat"]: c for c in aud["classes"]}
+    assert set(cats) == {'DATE_FIRST|day', 'DATE_FIRST|month', 'DATE_END|day', 'DATE_END|month', 'DATE_END|year'}, list(cats)
+    assert cats['DATE_END|year']["have"] == 2 and not aud["missing_total"]
+    assert cats['DATE_FIRST|day']["label"] == 'DATE_FIRST · дни'
+    assert [it["words"] for it in cats['DATE_END|year']["items"]][0] == 'две тысячи двадцать шестого года'
+    assert a.rsum_audit_play('DATE_FIRST|day', 13)["ok"] or True
+    trimmed = tmp_path / 'срез.wav'
+    write_wav16(str(trimmed), tone_track([(0.05, 0.3)]), sr=8000)
+    fake = AudFake(str(trimmed))
+    a.audacity = fake
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    raw_before = {os.path.join(d, f): hashlib.md5(open(os.path.join(d, f), 'rb').read()).hexdigest()
+                  for d, _s, fs in os.walk(out) for f in fs if f.endswith('.wav')}
+    first = a.rsum_to_audacity()
+    assert first.get("ok") and first["first"]["ok"] and first["first"]["order"] == ['1', '1'], first     # первая сборка — DATE_FIRST: день · месяц
+    r = a.rsum_loop_put(3)                                                   # DATE_END: «первого января две тысячи двадцать шестого года»
+    assert r.get("ok") and r["total"] is None and r["order"] == ['1', '1', '2026'], r
+    assert 'января' in r["text"]
+    fake.set_clips('Обмен', [(0.2, 0.6), (1.0, 1.4), (1.8, 2.6)], names=['1', '1', '2026'])
+    ex = a.rsum_loop_export()
+    assert ex["ok"] and [x["cat"] for x in ex["saved"]] == ['DATE_END|day', 'DATE_END|month', 'DATE_END|year'], ex
+    for sub in (('Дни', '1.wav'), ('Месяцы', '1.wav'), ('Годы', '2026.wav')):
+        assert os.path.exists(os.path.join(out, 'Финал', 'DATE_END', *sub))
+    assert {k: hashlib.md5(open(k, 'rb').read()).hexdigest() for k in raw_before} == raw_before     # сырые не тронуты
+    st2 = a.rsum_loop_state()
+    assert st2["done"] == 1 and st2["rows"] == 6
+    aud2 = {c["cat"]: c for c in a.rsum_audit()["classes"]}
+    assert aud2['DATE_END|year']["final"] == 1

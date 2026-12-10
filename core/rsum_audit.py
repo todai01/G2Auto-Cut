@@ -6,7 +6,9 @@
 import os
 import wave
 
-from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_find_sum_dirs, rs_sum_files
+from core.raw_sums import RS_CAT_DIRS, RS_DATE_CATS, RS_MONTHS, rs_date_key, rs_final_dir, rs_final_dirs, rs_find_sum_dirs, rs_sum_files
+
+AUD_DATE_LABEL = {'day': 'дни', 'month': 'месяцы', 'year': 'годы'}
 
 AUD_ZERO = 'tenge0'                              # особый класс «0 тенге и тенге»: 0 — «ноль тенге» (0.wav), 1 — просто слово «тенге» (тенге.wav)
 AUD_CATS = ('million', 'hundred', 'thousand', 'hundred_thousand', 'tenge', AUD_ZERO)
@@ -24,16 +26,42 @@ def aud_expected(tdata):
             cat = c.get("cat")
             if c.get("num", True) and cat and cat[0] in AUD_LABEL:
                 out.setdefault(cat[0], set()).add(int(cat[1]))
+            elif c.get("num", True) and cat and cat[0] in RS_DATE_CATS:     # даты — по блокам таблицы: «DATE_FIRST|day»
+                out.setdefault(rs_date_key(c.get("group"), cat[0]), set()).add(int(cat[1]))
     res = out or {c: set(r) for c, r in AUD_STD.items()}
     if "tenge" in res:
         res["tenge"] = {n for n in res["tenge"] if n != 0}        # 0 — в отдельном классе «0 тенге»
-    res[AUD_ZERO] = set(AUD_ZERO_FILES)                           # «ноль тенге» и «тенге» нужны всегда
+    if any(c in AUD_STD for c in res):                            # «ноль тенге» и «тенге» нужны всегда, если в таблице есть суммы
+        res[AUD_ZERO] = set(AUD_ZERO_FILES)
     return res
+
+
+def aud_label(cat):
+    if '|' in str(cat):
+        g, cl = str(cat).split('|', 1)
+        return f'{g} · {AUD_DATE_LABEL.get(cl, cl)}'
+    return AUD_LABEL.get(cat, cat)
+
+
+def aud_cats(keys):
+    """Порядок классов: суммы, «0 тенге», потом даты по блокам (дни, месяцы, годы)."""
+    keys = list(dict.fromkeys(keys))                    # порядок блоков — как в таблице (первое появление)
+    groups = list(dict.fromkeys(str(k).split('|')[0] for k in keys if '|' in str(k)))
+    dates = sorted((k for k in keys if '|' in str(k)),
+                   key=lambda k: (groups.index(k.split('|')[0]), RS_DATE_CATS.index(k.split('|')[1]) if k.split('|')[1] in RS_DATE_CATS else 9))
+    return [c for c in AUD_CATS if c in keys] + dates
 
 
 def aud_words(cat, n):
     """Число словами с классом: 52 млн → «пятьдесят два миллиона», 21 тыс → «двадцать одна тысяча»."""
-    from core.num_words import ru_plural, ru_words
+    from core.num_words import ru_day_genitive, ru_plural, ru_words, ru_year_genitive
+    cl = str(cat).split('|', 1)[1] if '|' in str(cat) else cat
+    if cl == 'day':
+        return ru_day_genitive(n).replace('ё', 'е')
+    if cl == 'month':
+        return RS_MONTHS[n - 1] if 1 <= n <= 12 else str(n)
+    if cl == 'year':
+        return ru_year_genitive(n)
     if cat == 'million':
         return f'{ru_words(n)} {ru_plural(n, "миллион", "миллиона", "миллионов")}'
     if cat == 'thousand':
@@ -65,7 +93,7 @@ class RsumAuditMixin:
         if not out or not os.path.isdir(out):
             return {}
         res = {c: {n: (p, 'raw') for n, p in d.items()} for c, d in rs_sum_files(rs_find_sum_dirs(out)).items()}
-        fin = rs_sum_files({c: os.path.join(rs_final_dir(out), sub) for c, sub in RS_CAT_DIRS.items()})
+        fin = rs_sum_files(rs_final_dirs(out))
         for c, d in fin.items():
             res.setdefault(c, {}).update({n: (p, 'final') for n, p in d.items()})
         if 0 in res.get('tenge', {}):                                # «ноль тенге» (0.wav) — в класс «0 тенге»
@@ -98,7 +126,7 @@ class RsumAuditMixin:
         except Exception:
             auto = set()
         classes, miss_total, have_total = [], 0, 0
-        for cat in AUD_CATS:
+        for cat in aud_cats(list(need) + list(have)):
             want, got = need.get(cat, set()), have.get(cat, {})
             if not want and not got:
                 continue
@@ -115,7 +143,7 @@ class RsumAuditMixin:
             missing = [n for n in sorted(want) if n not in got]
             have_total += len([n for n in want if n in got])
             miss_total += len(missing)
-            classes.append({"cat": cat, "label": AUD_LABEL[cat], "need": len(want), "have": len([n for n in want if n in got]),
+            classes.append({"cat": cat, "label": aud_label(cat), "need": len(want), "have": len([n for n in want if n in got]),
                             "missing": missing, "extra": [n for n in sorted(got) if n not in want],
                             "final": len([1 for n in got if got[n][1] == 'final']), "items": items})
         return {"ok": True, "out": st["out"], "from_table": bool(st.get("tdata")), "classes": classes,

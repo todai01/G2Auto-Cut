@@ -28,12 +28,15 @@ L2_LEFT, L2_RIGHT = ('million', 1), ('tenge', 1)
 
 def asm_row_pieces(phrase, files):
     """Куски строки таблицы по порядку сборки: ([(класс, число, путь)], [чего нет])."""
+    from core.raw_sums import RS_DATE_CATS, rs_date_key
     got, miss = [], []
     for c in phrase["cells"]:
         cat = c.get("cat")
         if not c.get("num", True) or not cat:
             continue
         cl, n = cat[0], int(cat[1])
+        if cl in RS_DATE_CATS:                         # дата: класс с блоком таблицы — «DATE_FIRST|day»
+            cl = rs_date_key(c.get("group"), cl)
         p = (files.get(cl) or {}).get(n)
         (got if p else miss).append((cl, n, p) if p else f'{cl} {n}')
     got.sort(key=lambda x: ASM_ORDER.index(x[0]) if x[0] in ASM_ORDER else 99)          # порядок сборки, а не порядок ячеек таблицы
@@ -68,6 +71,8 @@ def l2_pieces(n, files):
 def asm_total(pieces):
     """Сумма сборки как звучит: сотни читаются дважды, если есть тысячи («сто одна тысяча сто») — сотни тысяч и сотни."""
     cats = {cl for cl, _n, _p in pieces}
+    if any('|' in cl for cl in cats):                  # дата — не сумма: показывается текстом строки
+        return None
     total = sum(CAT_MUL.get(cl, 1) * n for cl, n, _p in pieces)
     if 'thousand' in cats and 'hundred' in cats:
         total += 1000 * next(n for cl, n, _p in pieces if cl == 'hundred')
@@ -141,13 +146,12 @@ class RsumAsmMixin:
 
     def _asm_files(self):
         """Куски для сборок: поправленный (из «Финала») — вместо сырого, остальные — сырые из разбора. {класс: {число: путь}}."""
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_final_migrate, rs_sum_files
+        from core.raw_sums import rs_final_dirs, rs_final_migrate, rs_sum_files
         files = {c: dict(d) for c, d in self._asm_cat_files().items()}
         out = self._asm_st().get("out")
         if out and os.path.isdir(out):
             rs_final_migrate(out)
-            fin = rs_final_dir(out)
-            for c, d in rs_sum_files({c: os.path.join(fin, sub) for c, sub in RS_CAT_DIRS.items()}).items():
+            for c, d in rs_sum_files(rs_final_dirs(out)).items():
                 files.setdefault(c, {}).update(d)
         return files
 
@@ -356,8 +360,8 @@ class RsumAsmMixin:
     def _asm_extend(self, cat, n, src, dst):
         """Обрезанный кусок → тот же кусок из исходной записи с запасом (EXT_BEFORE / EXT_AFTER), чтобы потерянное «тысячи» / «тенге» было на «Обмене»;
         лишнее подрезается в Audacity. Не обрезан / нет записи или времени — None."""
-        from core.raw_sums import RS_CAT_DIRS
-        span = self._asm_spans().get(f'{RS_CAT_DIRS[cat]}/{n}.wav'.lower())
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir
+        span = self._asm_spans().get(f'{rs_cat_dir(cat)}/{n}.wav'.replace('\\', '/').lower())
         if not span or not self._asm_suspect(cat, n, src):
             return None
         rec = self._asm_rec()
@@ -372,11 +376,11 @@ class RsumAsmMixin:
 
     def _asm_fin_nums(self, cat, n):
         """Номера поправленных кусков класса в «Финале» по близости к n: сначала ближайшие меньшие (прошлая сборка), потом большие. [(номер, путь)]."""
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_sum_files
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir, rs_final_dir, rs_sum_files
         out = self._asm_st().get("out")
         if not out:
             return []
-        got = rs_sum_files({cat: os.path.join(rs_final_dir(out), RS_CAT_DIRS[cat])}).get(cat) or {}
+        got = rs_sum_files({cat: os.path.join(rs_final_dir(out), rs_cat_dir(cat))}).get(cat) or {}
         lower = sorted((c for c in got if c < n), reverse=True)
         higher = sorted(c for c in got if c > n)
         return [(c, got[c]) for c in lower + higher]
@@ -389,11 +393,11 @@ class RsumAsmMixin:
     def _asm_refs(self, cat, n, limit=4):
         """Образцы для куска (класс, n): [(число, сырой файл, поправленный файл)] — предыдущие поправленные в «Финале» (у кого есть и сырой),
         ближайший первым. Эталон всегда прошлый: после сохранения 11 образец для 12 — 11, пропустили 11 — берётся 10."""
-        from core.raw_sums import RS_CAT_DIRS
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir
         out = self._asm_st().get("out")
         res = []
         for c, fp in self._asm_fin_nums(cat, n):
-            raw = os.path.join(out, RS_CAT_DIRS[cat], f'{c}.wav')
+            raw = os.path.join(out, rs_cat_dir(cat), f'{c}.wav')
             if os.path.exists(raw):
                 res.append((c, raw, fp))
                 if len(res) >= limit:
@@ -520,7 +524,8 @@ class RsumAsmMixin:
             if pieces and not miss:
                 ready += 1
                 if nxt is None and r != state.get("row"):
-                    nxt = {"row": r, "total": asm_total(pieces), "chips": chips(loop_seq(pieces))}
+                    nxt = {"row": r, "total": asm_total(pieces), "chips": chips(loop_seq(pieces)),
+                           "text": ' '.join(c["text"] for c in ph["cells"] if c.get("num", True) and c.get("cat"))}
             elif len(waiting) < 12:                                   # строки, которые программа пропускает: не хватает кусков
                 waiting.append({"row": r, "missing": self._miss_names(miss)})
         cur = None
@@ -563,11 +568,11 @@ class RsumAsmMixin:
 
     def _l2_saved(self):
         """Какие из 100…900 тыс уже поправлены и лежат в «Финале»."""
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir, rs_sum_files
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir, rs_final_dir, rs_sum_files
         out = self._asm_st().get("out")
         if not out:
             return set()
-        got = rs_sum_files({L2_CAT: os.path.join(rs_final_dir(out), RS_CAT_DIRS[L2_CAT])}).get(L2_CAT) or {}
+        got = rs_sum_files({L2_CAT: os.path.join(rs_final_dir(out), rs_cat_dir(L2_CAT))}).get(L2_CAT) or {}
         return {n for n in got if n in L2_NUMS}
 
     def _l2_pick(self, skip=()):
@@ -657,7 +662,7 @@ class RsumAsmMixin:
         """Логика 2: из клипов «Обмена» сохраняется ТОЛЬКО средний (N тыс) → «Финал/100 - 900 тыс/N.wav»; крайние — «1 млн» и «1 тенге» — не трогаются.
         N — по названию среднего клипа («300», «300.1»), иначе та сборка, что положила программа (или n, если его указали)."""
         import re
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir, rs_final_dir
         st = self._asm_st()
         state = self._loop_load()
         if not self._ensure_audacity_ready():
@@ -711,7 +716,7 @@ class RsumAsmMixin:
             time.sleep(0.1)
         else:
             return {"error": f"Audacity не сохранил клип «{n} тыс» (команда Export2)."}
-        dst = os.path.join(rs_final_dir(out_dir), RS_CAT_DIRS[L2_CAT], f'{n}.wav')
+        dst = os.path.join(rs_final_dir(out_dir), rs_cat_dir(L2_CAT), f'{n}.wav')
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         undo = {"row": None, "n": n, "files": []}
         undo_dir = os.path.join(self._asm_dir(), 'отмена')
@@ -821,7 +826,7 @@ class RsumAsmMixin:
         в «Финал» и сборка отмечается сделанной. Каждый сохранённый кусок сразу становится образцом для следующего. Не принимаются (остаются
         для Audacity) сборки, где хоть один ещё не поправленный кусок не подрезан по образцу (первый в классе / пара не совпала) или обрезан
         разбором (⚠). Принятые помечаются «авто» (`Сборки/авто.json`): их слушают в «Аудите», плохой возвращают X (`rsum_audit_reject`)."""
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir, rs_final_dir
         st = self._asm_st()
         if not self._asm_dir() or not st.get("out"):
             return {"error": "Нужны куски разбора."}
@@ -864,7 +869,7 @@ class RsumAsmMixin:
                                               + (' ⚠' if (x["cat"], x["n"]) in self._asm_ext_last else '') for x in bad)})
                 continue
             for x, (_role, src, _lab) in zip(todo, items):
-                dst = os.path.join(rs_final_dir(out), RS_CAT_DIRS[x["cat"]], f'{x["n"]}.wav')
+                dst = os.path.join(rs_final_dir(out), rs_cat_dir(x["cat"]), f'{x["n"]}.wav')
                 if os.path.exists(dst):
                     continue
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -885,14 +890,14 @@ class RsumAsmMixin:
 
     def rsum_loop_accept_undo(self):
         """Отменить «Принять всё подрезанное»: файлы «авто» убираются из «Финала», их сборки снова не сделаны."""
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir, rs_final_dir
         st = self._asm_st()
         if not self._asm_dir():
             return {"error": "Нужны куски разбора."}
         auto = self._auto_load()
         n = 0
         for cat, num in auto["pieces"]:
-            f = os.path.join(rs_final_dir(st["out"]), RS_CAT_DIRS[cat], f'{num}.wav')
+            f = os.path.join(rs_final_dir(st["out"]), rs_cat_dir(cat), f'{num}.wav')
             if os.path.exists(f):
                 os.remove(f)
                 n += 1
@@ -904,7 +909,7 @@ class RsumAsmMixin:
 
     def rsum_audit_reject(self, cat, n):
         """«Аудит», X: автопринятый кусок звучит плохо — убрать из «Финала» (вернётся сырой), его сборки снова не сделаны → придут на «Обмен»."""
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir, rs_final_dir
         st = self._asm_st()
         if not self._asm_dir():
             return {"error": "Нужны куски разбора."}
@@ -912,7 +917,7 @@ class RsumAsmMixin:
         key = (str(cat), int(n))
         if key not in auto["pieces"]:
             return {"error": "Этот кусок поправлен вручную (не «авто») — его не трогаю. Поправьте через «выбрать сборку №…»."}
-        f = os.path.join(rs_final_dir(st["out"]), RS_CAT_DIRS[key[0]], f'{key[1]}.wav')
+        f = os.path.join(rs_final_dir(st["out"]), rs_cat_dir(key[0]), f'{key[1]}.wav')
         if os.path.exists(f):
             os.remove(f)
         auto["pieces"].remove(key)
@@ -1200,7 +1205,7 @@ class RsumAsmMixin:
         if undo_dir:                                                      # для «Отменить последнее сохранение»: прежние файлы этой сборки
             shutil.rmtree(undo_dir, ignore_errors=True)
             os.makedirs(undo_dir, exist_ok=True)
-        from core.raw_sums import RS_CAT_DIRS, rs_final_dir
+        from core.raw_sums import RS_CAT_DIRS, rs_cat_dir, rs_final_dir
         undo = {"row": None if custom else state.get("row"), "files": []}
         for (c0, c1), it in zip(clips, layout):
             if it["role"] != 'piece':
@@ -1218,7 +1223,7 @@ class RsumAsmMixin:
             if not ready:
                 return {"error": f"Audacity не сохранил клип «{it['cat']} {it['n']}» (команда Export2). Сохранено до этого места: {len(saved)}.",
                         "saved": saved}
-            dst = os.path.join(rs_final_dir(out_dir), RS_CAT_DIRS[it["cat"]], f'{it["n"]}.wav') if out_dir else it["path"]   # в «Финал», сырой не трогаем
+            dst = os.path.join(rs_final_dir(out_dir), rs_cat_dir(it["cat"]), f'{it["n"]}.wav') if out_dir else it["path"]   # в «Финал», сырой не трогаем
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if undo_dir:
                 rel = os.path.relpath(dst, out_dir)

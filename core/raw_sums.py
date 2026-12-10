@@ -1135,7 +1135,7 @@ def rs_piece_rel(pc):
     у дат в разных блоках разная интонация), иначе — по столбцу таблицы «<столбец заголовок>/<текст>.wav»."""
     if pc.get("cat") and pc["cat"][0] in RS_DATE_CATS:
         cat, n = pc["cat"]
-        return os.path.join(rs_safe_name(pc.get("group") or 'Даты'), RS_DATE_DIRS[cat], f'{n}.wav')
+        return os.path.join(rs_cat_dir(rs_date_key(pc.get("group"), cat)), f'{n}.wav')
     if pc.get("cat"):
         cat, n = pc["cat"]
         return os.path.join(RS_CAT_DIRS[cat], f'{n}.wav')
@@ -1844,13 +1844,58 @@ def rs_saved_set(out):
     """Что уже поправлено и лежит в «Финале»: {«100 - 900/100.wav», …}."""
     fin = rs_final_dir(out)
     have = set()
-    for d in RS_CAT_DIRS.values():
+    for full in rs_final_dirs(out).values():
         try:
-            names = os.listdir(os.path.join(fin, d))
+            names = os.listdir(full)
         except OSError:
             continue
+        d = os.path.relpath(full, fin).replace('\\', '/')
         have.update(f'{d}/{f}' for f in names if re.fullmatch(r'\d+\.wav', f, re.I))
     return have
+
+
+def rs_date_key(group, cl):
+    """Класс даты для сборок и аудита: «DATE_FIRST|day» (у дат в разных блоках таблицы разная интонация — классы разные)."""
+    return f'{rs_safe_name(group or "Даты")}|{cl}'
+
+
+def rs_cat_dir(cat):
+    """Папка класса относительно папки кусков (и «Финала»): суммы — «1 - 99 тыс», даты — «DATE_FIRST/Дни»."""
+    if '|' in str(cat):
+        g, cl = str(cat).split('|', 1)
+        return os.path.join(g, RS_DATE_DIRS[cl])
+    return RS_CAT_DIRS[cat]
+
+
+def rs_find_date_dirs(folder):
+    """Папки дат после разбора: «<блок>/Дни|Месяцы|Годы» прямо в папке кусков. {«DATE_FIRST|day»: папка}."""
+    found = {}
+    rev = {v.lower(): k for k, v in RS_DATE_DIRS.items()}
+    try:
+        groups = sorted(e for e in os.listdir(folder) if os.path.isdir(os.path.join(folder, e)))
+    except OSError:
+        return found
+    for g in groups:
+        if g.startswith('_') or g.startswith('.') or g == RS_FINAL_DIR:
+            continue
+        try:
+            subs = os.listdir(os.path.join(folder, g))
+        except OSError:
+            continue
+        for e in subs:
+            cl = rev.get(e.lower())
+            if cl and os.path.isdir(os.path.join(folder, g, e)):
+                found[f'{g}|{cl}'] = os.path.join(folder, g, e)
+    return found
+
+
+def rs_final_dirs(out):
+    """{класс: папка в «Финале»} — суммы всегда, даты — те, что есть в кусках или уже в «Финале»."""
+    fin = rs_final_dir(out)
+    d = {c: os.path.join(fin, sub) for c, sub in RS_CAT_DIRS.items()}
+    for k in list(rs_find_date_dirs(out)) + list(rs_find_date_dirs(fin)):
+        d[k] = os.path.join(fin, rs_cat_dir(k))
+    return d
 
 
 def rs_find_sum_dirs(folder, depth=3):
@@ -1875,6 +1920,7 @@ def rs_find_sum_dirs(folder, depth=3):
             elif lvl < depth:
                 walk(os.path.join(d, e), lvl + 1)
     walk(folder, 1)
+    found.update(rs_find_date_dirs(folder))                   # даты: «DATE_FIRST|day» → «DATE_FIRST/Дни»
     return found
 
 

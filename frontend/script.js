@@ -5527,6 +5527,10 @@ let isProcessing = false;
         }
         const RSUM_CHIP = { million: 'млн', hundred_thousand: 'сот. тыс', hundred: 'сотни', thousand: 'тыс', tenge: 'тенге' };
         const rsumNum = n => n == null ? '—' : Number(n).toLocaleString('ru-RU');
+        // Дата — не число: вместо суммы показывается текст строки («первого января»); класс даты — «DATE_FIRST|day».
+        const rsumSum = x => x && x.total == null && x.text ? x.text : rsumNum(x && x.total);
+        const RSUM_DATE_CHIP = { day: 'день', month: 'месяц', year: 'год' };
+        const rsumChipLabel = cat => String(cat).includes('|') ? (RSUM_DATE_CHIP[String(cat).split('|')[1]] || '') : (RSUM_CHIP[cat] || '');
         // ---- вкладка «Аудит»: что из сумм не хватает + быстрый плеер по классам (название файла, число словами, откуда файл) ----
         let rsumAud = { data: null, cat: null, cur: -1, tok: 0, timer: null, playing: false };
         function rsumRanges(nums) {                    // [47, 48, 49, 93] → «47–49, 93»
@@ -5676,7 +5680,7 @@ let isProcessing = false;
         }
         function rsumChips(list, cls = '') {
             return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''}${c.auto ? ' is-auto' : ''}${c.ext ? ' is-ext' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : c.ext ? 'разбор обрезал этот кусок — он взят из записи с запасом: подрежьте лишнее' : c.auto ? 'подрезан автоматически по предыдущему поправленному куску этого класса — послушайте и поправьте' : ''}">`
-                + `<b>${escapeHtml(String(c.n))}${c.ext ? ' ⚠' : ''}</b><i>${RSUM_CHIP[c.cat] || ''}${c.dup ? ' · дубль' : ''}</i></span>`).join('');
+                + `<b>${escapeHtml(String(c.n))}${c.ext ? ' ⚠' : ''}</b><i>${rsumChipLabel(c.cat)}${c.dup ? ' · дубль' : ''}</i></span>`).join('');
         }
         function rsumAsmRender(r) {
             let $ = id => document.getElementById(id), box = $('rsumAsm');
@@ -5694,7 +5698,7 @@ let isProcessing = false;
             let skipBtn = (c && !c.custom) || (!c && r.next)
                 ? `<button type="button" class="rsum-skip" onclick="rsumSkip()" title="${c ? 'Этой сборки нет в записи — отметить пропущенной; на «Обмен» ляжет следующая' : 'Следующей сборки нет в записи — отметить пропущенной'}">Пропустить</button>` : '';
             $('rsumAsmNow').innerHTML = c
-                ? `<span class="rsum-asm__tag">Сейчас</span><span>${c.custom ? 'сумма из конструктора' : l2 ? `${c.n} тыс из 100…900` : `сборка № ${c.row + 1} из ${r.rows}`}</span><b class="rsum-asm__sum">${rsumNum(c.total)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>${skipBtn}`
+                ? `<span class="rsum-asm__tag">Сейчас</span><span>${c.custom ? 'сумма из конструктора' : l2 ? `${c.n} тыс из 100…900` : `сборка № ${c.row + 1} из ${r.rows}`}</span><b class="rsum-asm__sum">${rsumSum(c)}</b><span class="tts-dim">${escapeHtml(c.text || '')}</span>${skipBtn}`
                 : (r.left ? `<span class="rsum-asm__tag is-idle">Ждёт</span><span>${r.ready ? 'Нажмите «В Audacity» — первая сборка ляжет на «Обмен»' : 'Куски ещё нарезаются — сборки появятся по ходу разбора'}</span>${skipBtn}`
                     : `<span class="rsum-asm__tag is-ok">Готово</span><span>${l2 ? 'Все сотни тысяч обработаны' : 'Все сборки обработаны'}${(r.skipped || []).length ? ` · пропущено: ${r.skipped.length}` : ''}</span>`);
             $('rsumLaneDesk').innerHTML = (r.start ? '<span class="rsum-chip rsum-chip--ctx"><b>start</b></span>' : '') + '<span class="rsum-aud__gap"></span>'
@@ -5709,7 +5713,7 @@ let isProcessing = false;
             $('rsumStyle').innerHTML = sty
                 ? `<span title="Куски проекта подрезаются по тому, как вы правили проект «${escapeHtml(sty.source)}»: до голоса ${sty.left} мс, после ${sty.right} мс (по ${sty.n} кускам)">✂ стиль правок: <b>${escapeHtml(sty.source)}</b></span> <a href="#" onclick="rsumStyleOff(); return false;">выкл</a> · <a href="#" onclick="rsumStylePick(); return false;">другой…</a>`
                 : `<a href="#" onclick="rsumStylePick(); return false;" title="Для другого голоса: куски сразу подрезаются так, как вы подрезали проект 1 — остаётся только слушать и править">✂ взять стиль правок из другого проекта…</a>`;
-            $('rsumAudStatus').innerHTML = (r.project ? `<span class="tts-dim">${escapeHtml(r.project)}</span> · ` : '') + (r.next ? `дальше: <b>${rsumNum(r.next.total)}</b>` : '');
+            $('rsumAudStatus').innerHTML = (r.project ? `<span class="tts-dim">${escapeHtml(r.project)}</span> · ` : '') + (r.next ? `дальше: <b>${rsumSum(r.next)}</b>` : '');
         }
         function rsumAudSay(text, busy) {
             let el = document.getElementById('rsumAudStatus');
@@ -5786,7 +5790,7 @@ let isProcessing = false;
                 rsumRows.t = setTimeout(() => { if (tok === rsumRows.tok) rsumRowsPlay(rsumRows.k + 1); }, 900);
                 return;
             }
-            now.innerHTML = `№ ${r.row + 1} из ${r.of}<b>${rsumNum(r.total)}</b><span class="tts-dim">${escapeHtml(r.text || '')}${r.raw ? ` · сырых кусков: ${r.raw}` : ''}</span>`;
+            now.innerHTML = `№ ${r.row + 1} из ${r.of}<b>${rsumSum(r)}</b><span class="tts-dim">${escapeHtml(r.text || '')}${r.raw ? ` · сырых кусков: ${r.raw}` : ''}</span>`;
             rsumRows.row = r.row; rsumRows.parts = r.parts;
             rsumCtorSet(r.parts, true);                     // числа сборки — в слоты конструктора: «На «Обмен»» отправит эту сборку
             rsumRows.t = setTimeout(() => {
@@ -5843,7 +5847,7 @@ let isProcessing = false;
                 let r; try { r = await pywebview.api.rsum_loop_put(rsumRows.row); } catch (e) { r = { error: String(e && e.message || e) }; }
                 rsumAnim = false; await rsumAsmRefresh();
                 if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
-                showToast(`На «Обмене»: сборка № ${r.row + 1} — ${rsumNum(r.total)}. Поправьте в Audacity и нажмите «Сохранить сборку»`, 7000);
+                showToast(`На «Обмене»: сборка № ${r.row + 1} — ${rsumSum(r)}. Поправьте в Audacity и нажмите «Сохранить сборку»`, 7000);
                 return;
             }
             rsumAnim = true;
@@ -5855,7 +5859,7 @@ let isProcessing = false;
             rsumAnim = false;
             await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
-            showToast(`На «Обмене»: ${rsumNum(r.total)}. Поправьте в Audacity, спустите обратно и нажмите «Сохранить сборку»`, 7000);
+            showToast(`На «Обмене»: ${rsumSum(r)}. Поправьте в Audacity, спустите обратно и нажмите «Сохранить сборку»`, 7000);
         }
         async function rsumSetLogic(n) {
             if (rsumAnim || (rsumAsmSt && rsumAsmSt.logic === n)) return;
@@ -5871,13 +5875,13 @@ let isProcessing = false;
             rsumAnim = false; await rsumAsmRefresh();
             if (!p || p.error) { showBeautifulAlert('⚠️ ' + escapeHtml(p && p.error || 'Не получилось')); return; }
             if (p.finished) { showToast(p.message || 'Сборок для этой логики нет', 6000); return; }
-            showToast(n === 2 ? `На «Обмене»: ${p.n} тыс — ${rsumNum(p.total)}` : `На «Обмене»: сборка № ${p.row + 1} — ${rsumNum(p.total)}`, 6000);
+            showToast(n === 2 ? `На «Обмене»: ${p.n} тыс — ${rsumSum(p)}` : `На «Обмене»: сборка № ${p.row + 1} — ${rsumSum(p)}`, 6000);
         }
         // «Пропустить»: сборки нет в записи — отметить пропущенной и работать со следующей
         async function rsumSkip() {
             let st = rsumAsmSt || {}, c = st.current, l2 = st.logic === 2, up = c && !c.custom ? c : st.next;
             if (!up) return;
-            let what = l2 ? `${up.n} тыс` : `сборку № ${up.row + 1}`, sum = rsumNum(up.total);
+            let what = l2 ? `${up.n} тыс` : `сборку № ${up.row + 1}`, sum = rsumSum(up);
             let msg = c && !c.custom
                 ? `<b>Пропустить ${what}?</b><br>${sum}<br><br><span class="tts-dim">Она не считается сделанной. На «Обмен» ляжет следующая (текущее содержимое «Обмена» заменится). Вернуть можно ссылкой «вернуть».</span>`
                 : `<b>Пропустить ${what}?</b><br>${sum}<br><br><span class="tts-dim">Она не считается сделанной и не будет предложена. Вернуть можно ссылкой «вернуть».</span>`;
@@ -5888,7 +5892,7 @@ let isProcessing = false;
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             let n = r.next;
             if (n && n.error) { showBeautifulAlert('⚠️ ' + escapeHtml(n.error)); return; }
-            showToast(`Пропущено: ${l2 ? r.skipped + ' тыс' : '№ ' + (r.skipped + 1)}. ` + (n && n.ok ? `На «Обмене»: ${l2 ? n.n + ' тыс' : '№ ' + (n.row + 1)} — ${rsumNum(n.total)}` : (n && n.message) || ''), 7000);
+            showToast(`Пропущено: ${l2 ? r.skipped + ' тыс' : '№ ' + (r.skipped + 1)}. ` + (n && n.ok ? `На «Обмене»: ${l2 ? n.n + ' тыс' : '№ ' + (n.row + 1)} — ${rsumSum(n)}` : (n && n.message) || ''), 7000);
         }
         async function rsumUnskip() {
             let r; try { r = await pywebview.api.rsum_loop_unskip(); } catch (e) { r = { error: String(e && e.message || e) }; }
@@ -5905,7 +5909,7 @@ let isProcessing = false;
             let r; try { r = await pywebview.api.rsum_loop_put(row); } catch (e) { r = { error: String(e && e.message || e) }; }
             rsumAnim = false; await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
-            showToast(r.n != null ? `На «Обмене»: ${r.n} тыс — ${rsumNum(r.total)}` : `На «Обмене»: сборка № ${r.row + 1} — ${rsumNum(r.total)}`, 6000);
+            showToast(r.n != null ? `На «Обмене»: ${r.n} тыс — ${rsumSum(r)}` : `На «Обмене»: сборка № ${r.row + 1} — ${rsumSum(r)}`, 6000);
         }
         async function rsumStylePick() {
             let r = await pywebview.api.rsum_style_learn();
@@ -5938,7 +5942,7 @@ let isProcessing = false;
             await rsumAsmRefresh();
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             let f = r.first;
-            showToast(f ? `В Audacity: ${f.n != null ? f.n + ' тыс' : 'сборка № ' + (f.row + 1)} — ${rsumNum(f.total)} на «Обмене». Перенесите на «Сборку», срежьте, спустите обратно и нажмите «Сохранить сборку»`
+            showToast(f ? `В Audacity: ${f.n != null ? f.n + ' тыс' : 'сборка № ' + (f.row + 1)} — ${rsumSum(f)} на «Обмене». Перенесите на «Сборку», срежьте, спустите обратно и нажмите «Сохранить сборку»`
                 : 'Проект в Audacity собран', 8000);
             if (r.warn) showBeautifulAlert(`<b>Проект собран</b><br><br><span class="clone-bad">${escapeHtml(r.warn)}</span>`
                 + (r.project ? `<br><br><span class="tts-dim">${escapeHtml(r.project)}</span>` : ''));
@@ -5991,11 +5995,11 @@ let isProcessing = false;
             }
             document.getElementById('rsumAudStatus').classList.remove('is-bad');
             let what = r.custom ? 'сумма из конструктора' : r.n != null ? `${r.n} тыс` : `сборка № ${r.row + 1}`;
-            rsumAsmRefresh().then(() => rsumAudSay(`Сохранено: ${what} — ${rsumNum(r.total)}`, false));
+            rsumAsmRefresh().then(() => rsumAudSay(`Сохранено: ${what} — ${rsumSum(r)}`, false));
             rsumCtorInit();
             let nx = r.next || {};
-            showToast(`${what[0].toUpperCase() + what.slice(1)} — ${rsumNum(r.total)}: сохранено кусков ${r.saved.length}. `
-                + (nx.ok ? `Следующая на «Обмене»: ${nx.n != null ? nx.n + ' тыс' : '№ ' + (nx.row + 1)} — ${rsumNum(nx.total)}` : (nx.message || nx.error || '')), 8000);
+            showToast(`${what[0].toUpperCase() + what.slice(1)} — ${rsumSum(r)}: сохранено кусков ${r.saved.length}. `
+                + (nx.ok ? `Следующая на «Обмене»: ${nx.n != null ? nx.n + ' тыс' : '№ ' + (nx.row + 1)} — ${rsumSum(nx)}` : (nx.message || nx.error || '')), 8000);
             return r;
         }
         // «Сохранить и следующая» (конструктор): сохранить «Обмен» → на «Обмен» следующая по порядку прослушивания, она звучит и встаёт в слоты
