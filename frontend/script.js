@@ -10052,11 +10052,10 @@ let isProcessing = false;
                 else if (ttsTierBackHere(t) && !ttsRec.on) await ttsTierReturn(`Фраза сохранена — обратно к строке ${ttsTierBack.name}`);
                 else if (ttsCutMode && !ttsRec.on) ttsCutNext(t.i);
                 else {
-                    // Звучит то, что сохранилось (файл в «Проверенных»), а выделение переходит к следующей фразе ПО ЛЕНТЕ:
-                    // по порядку таблицы и в выбранном языке (раньше — по времени записи, и прыгало на 20 дублей).
+                    // Следующая фраза ПО ЛЕНТЕ (порядок таблицы, выбранный язык) — открывается и сразу звучит она,
+                    // а не только что сохранённая.
                     let nx = ttsNextAfterSave(t);
-                    if (nx !== null && nx !== tts.index) { tts = await pywebview.api.tts_select(nx); ttsRender(); }
-                    if (t.unit !== null && t.unit !== undefined) await pywebview.api.tts_play_unit(t.unit);
+                    if (nx !== null && nx !== tts.index) { tts = await pywebview.api.tts_select(nx); ttsRender(); ttsTogglePlay(); }
                 }
                 ttsCutChipUpdate();
             } finally { ttsApproving = false; }
