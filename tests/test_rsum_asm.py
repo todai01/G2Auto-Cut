@@ -64,7 +64,9 @@ class AudFake:
             self.cleared.append(self.t[self.sel]["name"])
             self.clips[self.t[self.sel]["name"]] = []
         elif cmd.startswith('Export2:'):
-            shutil.copy(self.src, cmd.split('Filename="', 1)[1].split('"', 1)[0])
+            dst = cmd.split('Filename="', 1)[1].split('"', 1)[0]
+            assert not any(ch in os.path.basename(dst) for ch in '<>:"|?*'), dst     # имя должно быть допустимо в Windows
+            shutil.copy(self.src, dst)
         elif cmd.startswith('SaveProject2:'):
             open(cmd.split('Filename="', 1)[1].rstrip('"'), 'wb').close()
         return 'BatchCommand finished: OK'

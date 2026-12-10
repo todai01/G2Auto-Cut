@@ -1210,7 +1210,7 @@ class RsumAsmMixin:
         for (c0, c1), it in zip(clips, layout):
             if it["role"] != 'piece':
                 continue
-            tmp = os.path.join(tmpd, f'{it["cat"]}_{it["n"]}.wav')
+            tmp = os.path.join(tmpd, f'{len(saved):02d}_{it["n"]}.wav')        # без класса в имени: «DATE_FIRST|day» — недопустимое имя в Windows
             a.send_command(f'SelectTracks: Track={ti} Mode=Set')
             a.send_command(f'SelectTime: Start={c0:.3f} End={c1:.3f} RelativeTo=ProjectStart')
             a.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')
