@@ -8367,6 +8367,18 @@ let isProcessing = false;
             showBeautifulAlert(`🔍 <b>${escapeHtml(r.name)}</b><br><br>В Audacity — вся исходная запись (моно, ${r.whole_s} с).<br><br>
                 Дальше для каждой фразы «нет записи»: кликните красную карточку → выделите фразу на дорожке → <b>«Забрать выделенное»</b>. Исходник отправляется один раз.`);
         }
+        async function ttsFindInSource() {
+            let t = ttsCurTake();
+            if (!t) return;
+            showToast('Отправляю исходник в Audacity…', 2000);
+            let r;
+            try { r = await pywebview.api.tts_find_in_source(t.i); } catch (e) { r = { error: String(e && e.message || e) }; }
+            if (r && r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            showBeautifulAlert(`🔍 <b>${escapeHtml(r.name)}</b><br><br>${r.located
+                ? `В Audacity — вся исходная запись. Выделено ${r.from_s}–${r.to_s} с: этот дубль (${r.take_s[0]}–${r.take_s[1]} с) и продолжение после него.`
+                : 'В Audacity — вся исходная запись (место дубля неизвестно: его правили в Audacity или он найден вручную).'}<br><br>
+                Выделите правильный повтор и нажмите <b>Audacity ▾ → «Забрать выделенное»</b> — он станет новым повтором этой фразы.`);
+        }
         async function ttsFindTake(uid) {
             let r;
             try { r = await pywebview.api.tts_find_take(uid); } catch (e) { r = { error: String(e && e.message || e) }; }
@@ -8743,6 +8755,9 @@ let isProcessing = false;
                                 <button class="btn-ghost" onclick="ttsDdClose(); ttsSendToAudacity()" title="Открыть дубль в Audacity">Дубль → в Audacity</button>
                                 <button class="btn-ghost" onclick="ttsDdClose(); ttsTakeFromAudacity()" title="Забрать правку из Audacity в этот дубль">Забрать в дубль</button>
                                 ${ttsAsmMode === 'var' ? '' : `<button class="btn-ghost" onclick="ttsDdClose(); ttsSaveFromAudacity()" title="Забрать дорожку из Audacity (как склеили там) и сразу сохранить фразу">Забрать и сохранить</button>`}
+                                <hr><div class="tts-dd__head">Повтор в исходнике</div>
+                                <button class="btn-ghost" onclick="ttsDdClose(); ttsFindInSource()" title="Вся исходная запись в Audacity: выделено место этого дубля и продолжение после него — там правильный повтор диктора">🔍 Найти в исходнике</button>
+                                <button class="btn-ghost" onclick="ttsDdClose(); ttsCurTake() && ttsFindTake(ttsCurTake().unit)" title="Выделенное в Audacity — новым повтором этой фразы">Забрать выделенное</button>
                             </div>
                         </div>
                     </div>

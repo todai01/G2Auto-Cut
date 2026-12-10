@@ -57,3 +57,27 @@ def test_find_take_needs_source_once(studio, monkeypatch):
     a._tts_find = None
     st.pop("find_src", None)
     assert 'Найти в записи' in a.tts_find_take(0)["error"]
+
+
+def test_find_in_source_selects_take_and_after(studio, monkeypatch):
+    """Дубль нашёлся не тот (повтор диктора срезан): исходник в Audacity, выделены дубль и продолжение; забрать — новый повтор."""
+    a, st, U, wd = studio
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    aud = _Aud()
+    a.audacity = aud
+    raw = a._find_main_raw()
+    i = next(k for k, t in enumerate(st["takes"]) if t.get("unit") is not None and t.get("raw") == raw)
+    t = st["takes"][i]
+    ta = min(r[0] for r in a._tts_take_ranges(t))
+    r = a.tts_find_in_source(i)
+    assert r["located"] and abs(r["from_s"] * 1000 - max(0, ta - 1500)) < 2
+    sel = next(c for c in aud.cmds if c.startswith('SelectTime:'))
+    assert float(sel.split('End=')[1].split()[0]) > r["take_s"][1]
+    imp = next(c for c in aud.cmds if c.startswith('Import2:'))
+    sent = AudioSegment.from_file(imp.split('Filename="', 1)[1].split('"', 1)[0])
+    n0 = len(st["takes"])
+    aud.next = sent[int(r["from_s"] * 1000):int(r["to_s"] * 1000)]
+    assert 'подсвеченный' in a.tts_find_take(t["unit"])["error"]      # весь участок без уточнения — нет
+    aud.next = sent[int(r["take_s"][1] * 1000):int(r["take_s"][1] * 1000) + 1500]
+    r2 = a.tts_find_take(t["unit"])
+    assert len(st["takes"]) == n0 + 1 and st["takes"][r2["index"]]["unit"] == t["unit"]

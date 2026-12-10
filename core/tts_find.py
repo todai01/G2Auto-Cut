@@ -51,6 +51,55 @@ class TtsFindMixin:
         self._tts_save()
         return {"status": "ok", "name": name, "whole_s": round(sent / 1000.0, 1)}
 
+    FIND_AFTER_MS = 15000       # после дубля смотрим ещё столько — там обычно повтор диктора
+    FIND_BEFORE_MS = 1500
+
+    def tts_find_in_source(self, i):
+        """Дубль нашёлся, но не тот (диктор поправился и повторил — правильный повтор срезан): вся исходная запись
+        (моно) в Audacity, выделено и приближено место дубля и продолжение после него — до следующей найденной фразы
+        (не меньше 5 с, не больше 30 с), иначе 15 с. Дальше — «Забрать выделенное» (`tts_find_take`) новым повтором."""
+        st = self._tts()
+        if not (0 <= i < len(st["takes"])):
+            return {"error": "Нет такого дубля."}
+        t = st["takes"][i]
+        if t.get("unit") is None:
+            return {"error": "Дубль без фразы — сначала выберите фразу (F)."}
+        raw = t.get("raw") if t.get("raw") and os.path.exists(t["raw"]) and not t.get("audacity") \
+            and not t.get("found_manual") and not t.get("synth") else None
+        main = raw or self._find_main_raw()
+        if not main:
+            return {"error": "Нет исходной записи: лента не нарезана из файла."}
+        if not self._ensure_audacity_ready():
+            return {"error": "Audacity не отвечает. Откройте его вручную и нажмите ещё раз."}
+        src = os.path.abspath(self._tts_mono_source(main))
+        sent = len(AudioSegment.from_file(src))
+        aud = self.audacity
+        aud.send_command('SelectAll:')
+        aud.send_command('RemoveTracks:')
+        aud.send_command(f'Import2: Filename="{src.replace(chr(92), "/")}"')
+        self._tts_find = {"uid": t["unit"], "raw": src, "sent": sent, "file": src, "cut": 0}
+        st["find_src"] = dict(self._tts_find)
+        self._tts_save()
+        out = {"status": "ok", "name": st["units"][t["unit"]]["name"], "whole_s": round(sent / 1000.0, 1), "located": False}
+        if raw:
+            rg = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
+            a, b = min(x[0] for x in rg), max(x[1] for x in rg)
+            nxt = [min(y[0] for y in (self._tts_take_ranges(o) or [tuple(self._tts_orig(o))]))
+                   for o in st["takes"] if o is not t and o.get("raw") == raw and not o.get("rejected") and o.get("unit") is not None]
+            nxt = [x for x in nxt if x > b + 300]
+            end = min(min(nxt) + 1000, b + 30000) if nxt else b + self.FIND_AFTER_MS
+            end = min(sent, max(end, b + 5000))
+            a0 = max(0, a - self.FIND_BEFORE_MS)
+            aud.send_command('SelectTracks: Track=0 Mode=Set')
+            aud.send_command(f'SelectTime: Start={a0 / 1000.0:.3f} End={end / 1000.0:.3f} RelativeTo=ProjectStart')
+            aud.send_command('ZoomSel:')
+            out.update(located=True, from_s=round(a0 / 1000.0, 1), to_s=round(end / 1000.0, 1),
+                       take_s=[round(a / 1000.0, 1), round(b / 1000.0, 1)])
+            self._tts_find["sel"] = end - a0
+        else:
+            aud.send_command('SelectNone:')
+        return out
+
     def tts_find_take(self, uid):
         """«Забрать из Audacity»: выделенное (или всё, что осталось на дорожке) — новым дублем фразы uid на ленте."""
         st = self._tts()
@@ -75,6 +124,8 @@ class TtsFindMixin:
         seg = AudioSegment.from_file(tmp)
         if len(seg) < 200:
             return {"error": "Забралось слишком мало — выделите фразу в Audacity."}
+        if f.get("sel") and abs(len(seg) - f["sel"]) <= FIND_FULL_TOL_MS:
+            return {"error": "Забрался весь подсвеченный участок. Выделите в Audacity только правильный повтор фразы и нажмите ещё раз."}
         if abs(len(seg) - f.get("sent", -10 ** 9)) <= FIND_FULL_TOL_MS:
             return {"error": "Ничего не выделено — забралась вся запись. Выделите фразу на дорожке в Audacity и нажмите ещё раз."}
         wd = st["work_dir"]
