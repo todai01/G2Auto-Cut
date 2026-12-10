@@ -9886,6 +9886,7 @@ let isProcessing = false;
             let res = await pywebview.api.tts_send_to_audacity(t.i);
             if (res && res.error) { if (!silent) showBeautifulAlert('⚠️ ' + escapeHtml(res.error)); return; }
             ttsAudacitySent = t.i;
+            if (res && res.saved) showToast('В Audacity — сохранённая версия (как в «Проверенных»)', 3000);
             if (res && res.fragments) showToast(`В Audacity — ${res.fragments.length} фрагм. на одной дорожке: склейте и нажмите «Сохранить из Audacity»`, 5000);
         }
 
@@ -9922,6 +9923,14 @@ let isProcessing = false;
 
         async function ttsStep(dir) {
             if (!tts || !tts.takes.length) return;
+            // ↑ ↓ — соседняя карточка ленты (порядок таблицы, выбранный язык), а не соседний дубль по времени записи
+            let order = ttsRailOrder();
+            let k = order.findIndex(g => g.takes.some(x => x.i === tts.index));
+            if (k >= 0) {
+                let g = order[Math.max(0, Math.min(order.length - 1, k + dir))];
+                if (g && !g.takes.some(x => x.i === tts.index)) { await ttsSelect(g.rep.i); ttsTogglePlay(); }
+                return;
+            }
             let i = Math.max(0, Math.min(tts.takes.length - 1, tts.index + dir));
             if (i !== tts.index) { await ttsSelect(i); ttsTogglePlay(); }
         }
@@ -9990,6 +9999,20 @@ let isProcessing = false;
             await pywebview.api.tts_play_unit(id);
         }
 
+        // Следующая несохранённая фраза после сохранённой — в порядке ленты (таблица, выбранный язык).
+        function ttsRailOrder() {
+            if (ttsRailF === 'found') return ttsTableGroups().filter(g => g.takes.length).map(g => ({ unit: g.unit, rep: ttsGroupRep(g.takes), takes: g.takes }));
+            return tts.takes.filter(x => (ttsRailF === 'all' || (ttsRailF === 'loose') === ttsTakeLoose(x)) && ttsLgOk(x.unit))
+                .map(x => ({ unit: x.unit, rep: x, takes: [x] }));
+        }
+        function ttsNextAfterSave(t) {
+            let order = ttsRailOrder();
+            let k = order.findIndex(g => g.takes.some(x => x.i === t.i));
+            if (k < 0) return null;
+            let done = g => g.takes.some(x => x.unit_saved) || !!(ttsUnit(g.unit) || {}).saved;
+            for (let j = k + 1; j < order.length; j++) if (!done(order[j])) return order[j].rep.i;
+            return null;                                     // дальше несохранённых нет — остаёмся на месте
+        }
         let ttsApproving = false;
         async function ttsApprove() {
             // «Фраза с переменной»: Enter / «Сохранить» — сохранить начало (и конец) из слотов.
@@ -10028,7 +10051,13 @@ let isProcessing = false;
                 }
                 else if (ttsTierBackHere(t) && !ttsRec.on) await ttsTierReturn(`Фраза сохранена — обратно к строке ${ttsTierBack.name}`);
                 else if (ttsCutMode && !ttsRec.on) ttsCutNext(t.i);
-                else if (ttsCurTake() && !ttsCurTake().unit_saved) ttsTogglePlay();
+                else {
+                    // Звучит то, что сохранилось (файл в «Проверенных»), а выделение переходит к следующей фразе ПО ЛЕНТЕ:
+                    // по порядку таблицы и в выбранном языке (раньше — по времени записи, и прыгало на 20 дублей).
+                    let nx = ttsNextAfterSave(t);
+                    if (nx !== null && nx !== tts.index) { tts = await pywebview.api.tts_select(nx); ttsRender(); }
+                    if (t.unit !== null && t.unit !== undefined) await pywebview.api.tts_play_unit(t.unit);
+                }
                 ttsCutChipUpdate();
             } finally { ttsApproving = false; }
         }

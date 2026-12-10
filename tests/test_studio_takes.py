@@ -196,3 +196,27 @@ def test_export_raw_by_language(studio, tmp_path, monkeypatch):
     assert os.path.exists(os.path.join(out, 'kz', '_повторы', kname + '_2.wav'))
     assert os.path.exists(os.path.join(out, 'ru', clean_name(U[found[0]["unit"]]["name"]) + '.wav'))
     assert not [f for f in os.listdir(out) if f.endswith('.wav')]
+
+
+def test_saved_take_goes_to_audacity_as_saved(studio, tmp_path, monkeypatch):
+    from pydub import AudioSegment
+    """Сохранённый дубль → в Audacity уходит файл из «Проверенных»; вернулся — громкость не применяется второй раз."""
+    a, st, U, wd = studio
+    cmds = []
+
+    class Aud:
+        def send_command(self, c, **kw):
+            cmds.append(c)
+            return 'OK'
+    a.audacity = Aud()
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    i = next(k for k, t in enumerate(st["takes"]) if t.get("unit") is not None)
+    st["takes"][i]["gain_db"] = 4.0
+    a.tts_approve(i)
+    target = a._tts_target(st["units"][st["takes"][i]["unit"]])
+    r = a.tts_send_to_audacity(i)
+    assert r.get("saved") and any(os.path.abspath(target).replace('\\', '/') in c for c in cmds if c.startswith('Import2:'))
+    tmp = str(tmp_path / 'back.wav')
+    AudioSegment.from_file(target).export(tmp, format='wav')
+    a._tts_take_apply_audio(i, tmp)
+    assert "gain_db" not in st["takes"][i]

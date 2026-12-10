@@ -2552,6 +2552,17 @@ class TtsFlowMixin:
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает. Откройте его вручную и нажмите ещё раз."}
         t = st["takes"][i]
+        u = st["units"][t["unit"]] if t.get("unit") is not None and t["unit"] < len(st["units"]) else None
+        saved = self._tts_target(u) if (u and t.get("approved") and st.get("work_dir")) else None
+        if saved and os.path.exists(saved):
+            # дубль уже сохранён — в Audacity уходит сохранённая (поправленная) версия из «Проверенных», как она звучит
+            path = os.path.abspath(saved).replace('\\', '/')
+            for cmd in ('SelectAll:', 'RemoveTracks:', f'Import2: Filename="{path}"', 'SelectAll:', 'ZoomSel:', 'SelectNone:'):
+                self.audacity.send_command(cmd)
+            self._tts_audacity_take = i
+            self._tts_aud_saved = i                    # вернётся уже с громкостью и темпом — не применять их второй раз
+            return {"status": "ok", "saved": True}
+        self._tts_aud_saved = None
         clips = sorted(self._tts_clips(t), key=lambda c: c["pos"])
         if len(clips) > 1:
             return self._tts_send_fragments(i, t, clips)
@@ -2641,6 +2652,10 @@ class TtsFlowMixin:
         for k in ("clips", "clips_orig", "stitched", "edit"):
             t.pop(k, None)
         t["raw"], t["orig"], t["start_ms"] = src, [0, len(seg)], 0
+        if getattr(self, '_tts_aud_saved', None) == i:      # правили сохранённую версию: громкость и темп в ней уже есть
+            t.pop("gain_db", None)
+            t.pop("tempo", None)
+            self._tts_aud_saved = None
         t["ms"] = len(seg)
         t["listened"] = False
         t["audacity"] = True
