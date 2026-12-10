@@ -760,3 +760,39 @@ def test_worker_lock_and_retry(tmp_path, monkeypatch):
         return 'ok'
     monkeypatch.setattr(rsmod.time, 'sleep', lambda s: None)
     assert rsmod.rs_retry(flaky) == 'ok' and n["k"] == 3
+
+
+def test_dates_table_cut_by_blocks(tmp_path):
+    """Даты: «<DATE_FIRST>» (день + месяц) и «<DATE_END>» (день + месяц + год), строки из одного дня — тоже фразы;
+    распознавание пишет цифрами («1 января 2026 года», «13-го») — сверяется словами. Куски — по блокам и классам."""
+    from core.raw_sums import rs_rec_words
+    grid = [['<DATE_FIRST>', None, None, '<DATE_END>', None, None],
+            ['первого', 'января', None, 'первого', 'января', 'две тысячи двадцать шестого года'],
+            ['второго', 'февраля', None, 'второго', 'февраля', 'две тысячи двадцать седьмого года'],
+            ['тринадцатого', None, None, 'тринадцатого', None, None]]
+    table = rs_read_grid(grid)
+    assert len(table["phrases"]) == 6 and not table["skipped"]
+    said = [['1', 'января'], ['2', 'февраля'], ['13-го'],
+            ['1', 'января', '2026', 'года'], ['2', 'февраля', '2027', 'г.'], ['тринадцатого']]
+    rec, words_t, t = [], [], 0.5
+    for ph in said:
+        for w in ph:
+            rec.append((w, t, t + 0.35, 1.0))
+            t += 0.55
+        t += 1.0
+    spoken = rs_rec_words(rec)
+    for w, s, e, *_ in spoken:
+        words_t.append((s, e))
+    wav = tmp_path / 'даты.wav'
+    write_wav16(str(wav), tone_track(words_t))
+    out = rs_out_dir(str(wav))
+    res = rs_run(None, str(wav), table, out, rec_words=rec)
+    files = {p["file"] for p in res["pieces"] if p["role"] == 'main'}
+    want = {os.path.join('DATE_FIRST', 'Дни', '1.wav'), os.path.join('DATE_FIRST', 'Месяцы', '1.wav'),
+            os.path.join('DATE_FIRST', 'Дни', '2.wav'), os.path.join('DATE_FIRST', 'Месяцы', '2.wav'),
+            os.path.join('DATE_FIRST', 'Дни', '13.wav'),
+            os.path.join('DATE_END', 'Дни', '1.wav'), os.path.join('DATE_END', 'Годы', '2026.wav'),
+            os.path.join('DATE_END', 'Годы', '2027.wav'), os.path.join('DATE_END', 'Дни', '13.wav')}
+    assert want <= files, sorted(files)
+    for f in want:
+        assert os.path.getsize(os.path.join(out, f)) > 44

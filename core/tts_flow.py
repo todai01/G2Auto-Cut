@@ -181,7 +181,7 @@ def _free_sums_sheet(title, rows):
     for p in grid["phrases"]:
         for c in p["cells"]:
             cat = c.get("cat")
-            if not cat:
+            if not cat or cat[0] not in vals:          # даты (день / месяц / год) — не суммы
                 continue
             vals[cat[0]].add(cat[1])
             key = (f'{cat[0]}_ru', str(cat[1]))

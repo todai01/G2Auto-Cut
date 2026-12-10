@@ -35,7 +35,20 @@ RS_NUM_LEX = (
     'тридцать сорок пятьдесят шестьдесят семьдесят восемьдесят девяносто сто двести триста четыреста '
     'пятьсот шестьсот семьсот восемьсот девятьсот тысяча тысячи тысяч миллион миллиона миллионов тенге'
 ).split()
-_LEX_SET = set(RS_NUM_LEX)
+# ---- даты: «первого января две тысячи двадцать шестого года» (порядковые в родительном, месяцы, «года»)
+RS_MONTHS = ('января февраля марта апреля мая июня июля августа сентября октября ноября декабря').split()
+_ORD_VAL = {w: v for v, w in enumerate(
+    'нулевого первого второго третьего четвертого пятого шестого седьмого восьмого девятого десятого одиннадцатого '
+    'двенадцатого тринадцатого четырнадцатого пятнадцатого шестнадцатого семнадцатого восемнадцатого '
+    'девятнадцатого'.split())}
+_ORD_VAL.update({'двадцатого': 20, 'тридцатого': 30, 'сорокового': 40, 'пятидесятого': 50, 'шестидесятого': 60,
+                 'семидесятого': 70, 'восьмидесятого': 80, 'девяностого': 90, 'сотого': 100, 'двухсотого': 200,
+                 'тысячного': 1000, 'двухтысячного': 2000})
+_ORD_VAL.pop('нулевого')
+RS_DATE_LEX = set(_ORD_VAL) | set(RS_MONTHS) | {'года'}
+RS_DATE_CATS = ('day', 'month', 'year')
+RS_DATE_DIRS = {'day': 'Дни', 'month': 'Месяцы', 'year': 'Годы'}
+_LEX_SET = set(RS_NUM_LEX) | RS_DATE_LEX
 RS_GLUE_LEFT = {'тысяча', 'тысячи', 'тысяч'}   # такая ячейка не ярус, а конец яруса слева
 
 # цены выравнивания (больше — лучше)
@@ -158,12 +171,40 @@ def _rs_num(words):
     return sum(_RS_VAL[w] for w in words)
 
 
+def _rs_date_cat(words):
+    """Ячейка даты → ('day', 21) / ('month', 1) / ('year', 2026) или None.
+    «двадцать первого» → день 21, «января» → месяц 1, «две тысячи двадцать шестого года» → год 2026."""
+    if len(words) == 1 and words[0] in RS_MONTHS:
+        return ('month', RS_MONTHS.index(words[0]) + 1)
+    ws = list(words)
+    year = bool(ws) and ws[-1] == 'года'
+    if year:
+        ws = ws[:-1]
+    if not ws or ws[-1] not in _ORD_VAL:
+        return None
+    total, cur = 0, 0
+    for w in ws[:-1]:
+        if w in ('тысяча', 'тысячи', 'тысяч'):
+            total += (cur or 1) * 1000
+            cur = 0
+        elif w in _RS_VAL:
+            cur += _RS_VAL[w]
+        else:
+            return None
+    n = total + cur + _ORD_VAL[ws[-1]]
+    if year or n > 31:
+        return ('year', n) if 1000 <= n <= 2999 else None
+    return ('day', n) if 1 <= n <= 31 else None
+
+
 def rs_cell_cat(words):
     """Ячейка → (класс суммы, число) как в Студии или None: «пятьдесят одна тысяча» → ('thousand', 51),
     «сто тысяч» → ('hundred_thousand', 100), «сто» → ('hundred', 100), «одна тенге» → ('tenge', 1),
     «миллион» → ('million', 1). Начальная фраза, «тенге» без числа — None."""
     if not words:
         return None
+    if any(w in RS_DATE_LEX for w in words):
+        return _rs_date_cat(words)
     last, head = words[-1], words[:-1]
     if last == 'тенге':
         n = _rs_num(head)
@@ -217,6 +258,7 @@ def rs_read_grid(grid):
     phrases, skipped = [], []
     for b, cols in enumerate(blocks):
         cur_head = dict(head)
+        group = re.sub(r'[<>]', '', head.get(cols[0]) or '').strip()     # «<DATE_FIRST>» → папка дат этого блока
         for r in range(1, len(grid)):
             vals = [(c, cell(r, c)) for c in cols if cell(r, c)]
             if not vals:
@@ -238,8 +280,9 @@ def rs_read_grid(grid):
                 tier = f'{_col_letter(c)} {cur_head.get(c) or ""}'.strip()
                 tiers[_col_letter(c)] = tier
                 cells.append({"col": _col_letter(c), "tier": tier, "text": ' '.join(words), "words": words,
-                              "num": all(w in _LEX_SET for w in words), "cat": rs_cell_cat(words)})
-            if len(cells) < 2:
+                              "num": all(w in _LEX_SET for w in words), "cat": rs_cell_cat(words), "group": group})
+            dates_only = cells and all(x["cat"] and x["cat"][0] in RS_DATE_CATS for x in cells)
+            if len(cells) < 2 and not dates_only:     # строка из одной даты («тринадцатого») — тоже фраза
                 if cells:
                     skipped.append({"row": r + 1, "block": b, "text": ' | '.join(x["text"] for x in cells)})
                 continue
@@ -313,11 +356,45 @@ def rs_read_table(path):
 
 
 # ---------------------------------------------------------------- распознанные слова
+def rs_dates_to_words(raw):
+    """Даты, записанные распознаванием цифрами, → слова как в таблице: «1 января» / «1-го» → «первого»,
+    «2026 года» / «2026 г.» → «две тысячи двадцать шестого года», «01.01.2026» → «первого января … года».
+    Время слова делится между получившимися словами поровну."""
+    from core.num_words import ru_day_genitive, ru_year_genitive
+
+    def split(w, s, e, text):
+        parts = text.replace('ё', 'е').split()
+        d = (e - s) / max(1, len(parts))
+        return [[p, s + k * d, s + (k + 1) * d] for k, p in enumerate(parts)]
+    out = []
+    for i, (w, s, e) in enumerate(raw):
+        t = str(w).strip().lower()
+        nxt = rs_norm(raw[i + 1][0]) if i + 1 < len(raw) else ''
+        m = re.fullmatch(r'(\d{1,2})\.(\d{1,2})\.(\d{4})[.,!?]?', t)
+        if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
+            out += split(w, s, e, f"{ru_day_genitive(int(m.group(1)))} {RS_MONTHS[int(m.group(2)) - 1]} "
+                                  f"{ru_year_genitive(int(m.group(3)))}")
+            continue
+        m = re.fullmatch(r'(\d{1,2})(-?го|-?е|-?ое)?[.,!?]?', t)
+        if m and 1 <= int(m.group(1)) <= 31 and (m.group(2) or nxt in RS_MONTHS):
+            out += split(w, s, e, ru_day_genitive(int(m.group(1))))
+            continue
+        m = re.fullmatch(r'(\d{4})(-?го)?[.,!?]?', t)
+        if m and 1000 <= int(m.group(1)) <= 2999 and (m.group(2) or nxt in ('года', 'г', 'год')):
+            out += split(w, s, e, ru_year_genitive(int(m.group(1)))[:-len(' года')])
+            continue
+        if t in ('г.', 'г') and out and out[-1][0].endswith('ого'):
+            out.append(['года', s, e])
+            continue
+        out.append([w, s, e])
+    return out
+
+
 def rs_rec_words(words):
     """[(слово, начало, конец, вероятность)] от whisper → нормализованные, числа словами.
     «млн» → «миллионов». Вероятность сохраняется."""
     from core.tts_live import spell_digits
-    raw = [[w, s, e] for w, s, e, *_ in words]
+    raw = rs_dates_to_words([[w, s, e] for w, s, e, *_ in words])
     probs = {i: (p[3] if len(p) > 3 else 1.0) for i, p in enumerate(words)}
     try:
         sp = spell_digits(raw, 'ru')
@@ -338,6 +415,12 @@ _SIM_CACHE = {}
 
 
 _NUM_CANON = {'одна': 'один', 'две': 'два', 'тысячи': 'тысяча', 'тысяч': 'тысяча', 'миллиона': 'миллион', 'миллионов': 'миллион'}
+# порядковое ↔ количественное с тем же значением («тринадцатого» / «тринадцать»): распознавание пишет даты
+# цифрами, а цифры превращаются в количественные — для сравнения это одно слово
+_CARD_OF = {}
+for _w, _v in _RS_VAL.items():
+    _CARD_OF.setdefault(_v, _w)
+_NUM_CANON.update({_w: _CARD_OF[_v] for _w, _v in _ORD_VAL.items() if _v in _CARD_OF})
 
 
 def rs_sim(a, b):
@@ -1048,7 +1131,11 @@ def rs_text_sim(heard, words):
 # ---------------------------------------------------------------- весь разбор
 def rs_piece_rel(pc):
     """Где лежит основной кусок: класс суммы — «1 - 99 тыс/51.wav» (как ищут «Прослушка» и Студия),
-    иначе — по столбцу таблицы «<столбец заголовок>/<текст>.wav»."""
+    дата — «<блок таблицы>/Дни/21.wav», «…/Месяцы/1.wav», «…/Годы/2026.wav» (блок — заголовок «<DATE_FIRST>»:
+    у дат в разных блоках разная интонация), иначе — по столбцу таблицы «<столбец заголовок>/<текст>.wav»."""
+    if pc.get("cat") and pc["cat"][0] in RS_DATE_CATS:
+        cat, n = pc["cat"]
+        return os.path.join(rs_safe_name(pc.get("group") or 'Даты'), RS_DATE_DIRS[cat], f'{n}.wav')
     if pc.get("cat"):
         cat, n = pc["cat"]
         return os.path.join(RS_CAT_DIRS[cat], f'{n}.wav')
@@ -1163,7 +1250,7 @@ class RsCutter:
             c = p["cells"][kc]
             h_text, h_sim = heard.get(kc, ('', 0.0))
             pc = {"r": r, "kc": kc, "row": p["row"], "block": p["block"], "col": c["col"], "tier": c["tier"],
-                  "text": c["text"], "num": c.get("num", True), "file": None, "cat": c.get("cat"),
+                  "text": c["text"], "num": c.get("num", True), "file": None, "cat": c.get("cat"), "group": c.get("group"),
                   "start": round(s_, 3), "end": round(e, 3),
                   "role": role, "heard": h_text, "sim": round(h_sim, 2), "weak": weak,
                   "complete": a["complete"] or bool(guessed), "guess": kc in guessed_cells}
@@ -1273,7 +1360,8 @@ class RsCutter:
         for pc in self.cands[r]:
             if pc["role"] != 'main' or not pc["num"]:
                 continue
-            key = tuple(pc["cat"]) if pc.get("cat") else (pc["col"], pc["text"])
+            key = (tuple(pc["cat"]) + ((pc.get("group"),) if pc["cat"][0] in RS_DATE_CATS else ())) if pc.get("cat") \
+                else (pc["col"], pc["text"])
             old = self.keep.get(key)
             if old is None or (pc["ok"] and not old["ok"]):
                 if old is not None:                       # лучшее прочтение позже — прежнее и его запасные убираем
