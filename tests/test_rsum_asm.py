@@ -931,3 +931,13 @@ def test_dates_constructor_raw_and_synth_one(tmp_path, monkeypatch):
     assert r.get("ok") and not r["new"] and r.get("xchg"), r
     assert hashlib.md5(open(raw1, 'rb').read()).hexdigest() == h
     assert a._ctor_files()['DATE_FIRST|day'][1] != raw1
+    # месяц не выбран: синтез без месяца, на «Обмене» один клип — сохраняется в «день»
+    sent.clear()
+    r = a.rsum_ctor_synth([2, None], 0)
+    assert r.get("ok") and r["order"] == ['2'], r
+    assert sent == [('Дата платежа', 'Дата платежа. второго.')]
+    fake.set_clips('Обмен', [(0.2, 0.9)], names=['2'])
+    ex = a.rsum_loop_export()
+    assert ex.get("ok") and [x["cat"] for x in ex["saved"]] == ['DATE_FIRST|day'], ex
+    assert os.path.exists(os.path.join(out, 'Финал', 'DATE_FIRST', 'Дни', '2.wav'))
+    assert not os.path.exists(os.path.join(out, 'Финал', 'DATE_FIRST', 'Месяцы'))

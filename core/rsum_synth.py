@@ -62,7 +62,7 @@ def rsum_synth_text(sample_text, words, ctx=RSUM_CTX_WORDS):
 
 def rsum_date_words(tdata, cat, n, chosen=None):
     """Части даты для синтеза куска (cat, n) — словами, по порядку день · месяц · год: chosen ({класс: число}, из конструктора)
-    или строка таблицы, где этот кусок есть; месяца нет — «января» (месяц нужен в тексте всегда)."""
+    или строка таблицы, где этот кусок есть; месяца там нет — без месяца."""
     from core.raw_sums import RS_DATE_CATS, rs_date_key
     g, cl = str(cat).split('|', 1)
     vals = dict(chosen or {})
@@ -73,9 +73,7 @@ def rsum_date_words(tdata, cat, n, chosen=None):
             if (cat, int(n)) in keys:
                 vals = {k: v for k, v in keys}
                 break
-    vals[cat] = int(n)
-    if f'{g}|month' not in vals:
-        vals[f'{g}|month'] = 1
+    vals[cat] = int(n)                                     # месяца нет (не выбран / нет в строке) — синтез без месяца
     return [aud_words(f'{g}|{c}', vals[f'{g}|{c}']) for c in RS_DATE_CATS if f'{g}|{c}' in vals]
 
 
