@@ -791,9 +791,10 @@ def test_dates_table_cut_by_blocks(tmp_path):
     want = {os.path.join('DATE_FIRST', 'Дни', '1.wav'), os.path.join('DATE_FIRST', 'Месяцы', '1.wav'),
             os.path.join('DATE_FIRST', 'Дни', '2.wav'), os.path.join('DATE_FIRST', 'Месяцы', '2.wav'),
             os.path.join('DATE_FIRST', 'Дни', '13.wav'),
-            os.path.join('DATE_END', 'Дни', '1.wav'), os.path.join('DATE_END', 'Годы', '2026.wav'),
-            os.path.join('DATE_END', 'Годы', '2027.wav'), os.path.join('DATE_END', 'Дни', '13.wav')}
+            os.path.join('DATE_END', 'Годы', '2026.wav'), os.path.join('DATE_END', 'Годы', '2027.wav')}
     assert want <= files, sorted(files)
+    # DATE_END = DATE_FIRST + год: дни и месяцы у DATE_END общие с DATE_FIRST — своих папок нет
+    assert not [f for f in files if f.startswith(os.path.join('DATE_END', 'Дни')) or f.startswith(os.path.join('DATE_END', 'Месяцы'))]
     for f in want:
         assert os.path.getsize(os.path.join(out, f)) > 44
 

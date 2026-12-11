@@ -64,7 +64,7 @@ def rsum_date_words(tdata, cat, n, chosen=None):
     """Части даты для синтеза куска (cat, n) — словами, по порядку день · месяц · год: chosen ({класс: число}, из конструктора)
     или строка таблицы, где этот кусок есть; месяца там нет — без месяца."""
     from core.raw_sums import RS_DATE_CATS, rs_date_key
-    g, cl = str(cat).split('|', 1)
+    _g, cl = str(cat).split('|', 1)
     vals = dict(chosen or {})
     if not vals:
         for ph in (tdata or {}).get("phrases", []):
@@ -74,7 +74,13 @@ def rsum_date_words(tdata, cat, n, chosen=None):
                 vals = {k: v for k, v in keys}
                 break
     vals[cat] = int(n)                                     # месяца нет (не выбран / нет в строке) — синтез без месяца
-    return [aud_words(f'{g}|{c}', vals[f'{g}|{c}']) for c in RS_DATE_CATS if f'{g}|{c}' in vals]
+    # день и месяц — из общего блока, год — из своего: порядок по классу, не по блоку
+    by_cl = {}
+    for k, v in vals.items():
+        if '|' in str(k):
+            by_cl.setdefault(str(k).split('|', 1)[1], (k, v))
+    by_cl[cl] = (cat, int(n))
+    return [aud_words(*by_cl[c]) for c in RS_DATE_CATS if c in by_cl]
 
 
 def rsum_synth_cut_ctx(seg, lead, words):

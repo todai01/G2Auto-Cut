@@ -798,7 +798,7 @@ def test_dates_assembly_and_audit(tmp_path, monkeypatch):
     out = st["out"]
     aud = a.rsum_audit()
     cats = {c["cat"]: c for c in aud["classes"]}
-    assert set(cats) == {'DATE_FIRST|day', 'DATE_FIRST|month', 'DATE_END|day', 'DATE_END|month', 'DATE_END|year'}, list(cats)
+    assert set(cats) == {'DATE_FIRST|day', 'DATE_FIRST|month', 'DATE_END|year'}, list(cats)      # дни / месяцы DATE_END — общие с DATE_FIRST
     assert cats['DATE_END|year']["have"] == 2 and not aud["missing_total"]
     assert cats['DATE_FIRST|day']["label"] == 'DATE_FIRST · дни'
     assert [it["words"] for it in cats['DATE_END|year']["items"]][0] == 'две тысячи двадцать шестого года'
@@ -817,9 +817,9 @@ def test_dates_assembly_and_audit(tmp_path, monkeypatch):
     assert 'января' in r["text"]
     fake.set_clips('Обмен', [(0.2, 0.6), (1.0, 1.4), (1.8, 2.6)], names=['1', '1', '2026'])
     ex = a.rsum_loop_export()
-    assert ex["ok"] and [x["cat"] for x in ex["saved"]] == ['DATE_END|day', 'DATE_END|month', 'DATE_END|year'], ex
-    for sub in (('Дни', '1.wav'), ('Месяцы', '1.wav'), ('Годы', '2026.wav')):
-        assert os.path.exists(os.path.join(out, 'Финал', 'DATE_END', *sub))
+    assert ex["ok"] and [x["cat"] for x in ex["saved"]] == ['DATE_FIRST|day', 'DATE_FIRST|month', 'DATE_END|year'], ex
+    for g, sub in (('DATE_FIRST', ('Дни', '1.wav')), ('DATE_FIRST', ('Месяцы', '1.wav')), ('DATE_END', ('Годы', '2026.wav'))):
+        assert os.path.exists(os.path.join(out, 'Финал', g, *sub))
     assert {k: hashlib.md5(open(k, 'rb').read()).hexdigest() for k in raw_before} == raw_before     # сырые не тронуты
     st2 = a.rsum_loop_state()
     assert st2["done"] == 1 and st2["rows"] == 6
@@ -852,10 +852,12 @@ def test_dates_constructor(tmp_path, monkeypatch):
     assert [x["label"] for x in o["slots"]] == ['день', 'месяц']
     assert all(x["nums"] == [1] and x["raw"] == [1] and not x["miss"] for x in o["slots"])   # «Финал» пуст — даты берут сырые («1*»)
     fin = os.path.join(st["out"], 'Финал', 'DATE_END')
-    for sub, n in (('Дни', 1), ('Месяцы', 1), ('Годы', 2026)):
-        os.makedirs(os.path.join(fin, sub), exist_ok=True)
-        shutil.copy(os.path.join(st["out"], 'DATE_END', sub, f'{n}.wav'), os.path.join(fin, sub, f'{n}.wav'))
+    for g, sub, n in (('DATE_FIRST', 'Дни', 1), ('DATE_FIRST', 'Месяцы', 1), ('DATE_END', 'Годы', 2026)):
+        d = os.path.join(st["out"], 'Финал', g, sub)
+        os.makedirs(d, exist_ok=True)
+        shutil.copy(os.path.join(st["out"], g, sub, f'{n}.wav'), os.path.join(d, f'{n}.wav'))
     o = a.rsum_ctor_options('DATE_END')
+    assert [x["cat"] for x in o["slots"]] == ['DATE_FIRST|day', 'DATE_FIRST|month', 'DATE_END|year']    # дни / месяцы — общие
     assert [x["label"] for x in o["slots"]] == ['день', 'месяц', 'год'] and o["slots"][2]["words"]['2026'] == 'две тысячи двадцать шестого года'
     r = a.rsum_ctor_random()
     assert r["parts"] == [1, 1, 2026] and r["total"] is None and r["text"] == 'первого января две тысячи двадцать шестого года'

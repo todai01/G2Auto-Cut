@@ -292,6 +292,14 @@ def rs_read_grid(grid):
                 cell_of += [k] * len(x["words"])
             phrases.append({"id": len(phrases), "block": b, "row": r + 1, "cells": cells,
                             "words": words, "cell_of": cell_of})
+    # даты: дни и месяцы во всех блоках — одни и те же куски (DATE_END = DATE_FIRST + год): их класс — блок, где они встретились
+    # первыми («DATE_FIRST|day»), год остаётся в своём блоке («DATE_END|year»)
+    dm = next((x["group"] for ph in phrases for x in ph["cells"] if x.get("cat") and x["cat"][0] in ('day', 'month')), None)
+    if dm:
+        for ph in phrases:
+            for x in ph["cells"]:
+                if x.get("cat") and x["cat"][0] in ('day', 'month') and x.get("group") != dm:
+                    x["block_group"], x["group"] = x["group"], dm
     return {"phrases": phrases, "tiers": tiers, "skipped": skipped}
 
 

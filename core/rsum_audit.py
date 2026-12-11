@@ -132,6 +132,8 @@ class RsumAuditMixin:
             want, got = need.get(cat, set()), have.get(cat, {})
             if not want and not got:
                 continue
+            if '|' in str(cat) and not want:                # даты: класса нет в таблице (дни / месяцы DATE_END — общие с DATE_FIRST)
+                continue
             nums = sorted(want | set(got), key=(lambda n: n) if cat == AUD_ZERO else (lambda n: (n == 0, n)))
             items = []
             for n in nums:

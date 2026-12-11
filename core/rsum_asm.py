@@ -1325,7 +1325,17 @@ class RsumCtorMixin:
         has_year = bool(files.get(f'{g}|year')) or any(
             c.get("cat") and c["cat"][0] == 'year' and (c.get("group") or 'Даты') == g
             for ph in tbl.get("phrases", []) for c in ph.get("cells", []))
-        return [(f'{g}|{cl}', lab) for cl, lab in self.DATE_SLOTS if cl != 'year' or has_year]
+        dm = self._ctor_dm_group() or g                    # день и месяц — общие для всех блоков (DATE_END = DATE_FIRST + год)
+        return [(f'{dm if cl != "year" else g}|{cl}', lab) for cl, lab in self.DATE_SLOTS if cl != 'year' or has_year]
+
+    def _ctor_dm_group(self):
+        """Блок, чьи дни и месяцы общие для всех блоков дат (первый в таблице с днём / месяцем)."""
+        tbl = self._asm_st().get("tdata") or {}
+        for ph in tbl.get("phrases", []):
+            for c in ph.get("cells", []):
+                if c.get("cat") and c["cat"][0] in ('day', 'month'):
+                    return c.get("group")
+        return None
 
     def _ctor_total(self, got):
         """Сумма (число) или для дат — None и текст словами («первого января две тысячи двадцать шестого года»)."""
@@ -1463,7 +1473,8 @@ class RsumCtorMixin:
         self.player.play(tmp)
         text = ' '.join(c["text"] for c in tbl["phrases"][r]["cells"] if c.get("num", True) and c.get("cat"))
         by = {cl: n for cl, n, _p in pieces}
-        dg = next((cl.split('|')[0] for cl in by if '|' in cl), None)
+        dg = next((cl.split('|')[0] for cl in by if cl.endswith('|year')), None) or \
+            next((cl.split('|')[0] for cl in by if '|' in cl), None)          # блок строки — по году (дни / месяцы общие)
         if dg:                                            # дата: слоты конструктора — блок этой строки
             self._ctor_group = dg
             parts = [by.get(c) for c, _l in self._ctor_slots()]
