@@ -5563,7 +5563,7 @@ let isProcessing = false;
             if (!r || r.error) {
                 rsumAud.data = null; chips.innerHTML = '';
                 miss.innerHTML = `<span class="tts-dim">${escapeHtml(r && r.error || 'Не получилось')}</span> <a href="#" onclick="rsumPickOut(); return false;">указать папку кусков…</a>`;
-                list.innerHTML = ''; rsumSynthRender(); return;
+                list.innerHTML = ''; return;
             }
             rsumAud.data = r;
             if (!r.classes.some(c => c.cat === rsumAud.cat)) rsumAud.cat = (r.classes.find(c => c.missing.length) || r.classes[0] || {}).cat || null;
@@ -5579,7 +5579,6 @@ let isProcessing = false;
                 ? `<div class="rsum-audit__bad"><b>Не хватает ${r.missing_total}:</b> ` + bad.map(c => `<span><u>${escapeHtml(c.label)}</u> ${rsumAuditMissText(c)}</span>`).join(' · ') + '</div>'
                 : `<div class="rsum-audit__ok">✓ Всё есть${r.from_table ? ' — по таблице' : ' — по стандартному набору'}: ${r.have_total} кусков</div>`)
                 + (extra.length ? `<div class="tts-dim">Вне таблицы: ` + extra.map(c => `${escapeHtml(c.label)} ${rsumRanges(c.extra)}`).join(' · ') + '</div>' : '');
-            rsumSynthRender();
             let c = r.classes.find(x => x.cat === rsumAud.cat);
             list.innerHTML = c ? c.items.map((it, k) => it.miss
                 ? `<div class="rsum-arow is-miss"><span></span><span class="rsum-arow__n">${escapeHtml(String(it.label ?? it.n))}</span><span class="rsum-arow__name">нет файла</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span></div>`
@@ -5595,14 +5594,14 @@ let isProcessing = false;
         let rsumSyn = { st: null, timer: null };
         function rsumSynthRender() {
             let box = document.getElementById('rsumSynth'); if (!box) return;
-            let r = rsumAud.data, s = rsumSyn.st;
+            let s = rsumSyn.st;
             if (s && s.running) {
                 box.innerHTML = `<span>✦ Синтез: <b>${s.done}</b> из ${s.total}${s.cur ? ` · <i>${escapeHtml(s.cur)}</i>` : ''}`
                     + `${s.errors_n ? ` · <span class="rsum-synth__err">ошибок ${s.errors_n}</span>` : ''}</span>`
                     + `<button type="button" class="btn-ghost btn-ghost--compact" onclick="rsumSynthStop()" ${s.stopping ? 'disabled' : ''}>${s.stopping ? 'Останавливаю…' : 'Стоп'}</button>`;
                 box.style.display = 'flex'; return;
             }
-            let n = r && r.date_missing || 0;
+            let n = s && s.missing || 0;
             box.innerHTML = n ? `<button type="button" class="btn-ghost btn-ghost--compact" onclick="rsumSynthStart()" title="Голосом диктора: образец — начальная фраза и её расшифровка">✦ Синтезировать недостающие даты (${n})</button>`
                 + (s && s.errors_n ? `<span class="rsum-synth__err" title="${escapeHtml((s.errors || []).join('\n'))}">прошлый раз ошибок: ${s.errors_n}</span>` : '') : '';
             box.style.display = n ? 'flex' : 'none';
@@ -5634,7 +5633,8 @@ let isProcessing = false;
                 try { s = await pywebview.api.rsum_synth_state(); } catch (e) { s = null; }
                 if (!s) return;
                 rsumSyn.st = s;
-                if (!s.running || s.done !== prev) await rsumAuditLoad(); else rsumSynthRender();
+                rsumSynthRender();
+                if (!s.running || s.done !== prev) rsumAsmRefresh();          // новые куски — в счётчики сборок
                 if (s.running) rsumSynthPoll();
                 else showToast(`Синтез: готово ${s.done} из ${s.total}${s.errors_n ? `, ошибок ${s.errors_n}` : ''}`);
             }, 1500);
@@ -5740,6 +5740,10 @@ let isProcessing = false;
             rsumAsmSt = r;
             if (!rsumAnim) rsumAsmRender(r);
             rsumCtorInit();
+            if (!(rsumSyn.st && rsumSyn.st.running)) {                     // кнопка синтеза недостающих дат — по свежему счёту
+                try { rsumSyn.st = await pywebview.api.rsum_synth_state(); } catch (e) {}
+                rsumSynthRender();
+            }
         }
         function rsumChips(list, cls = '') {
             return (list || []).map((c, k) => `<span class="rsum-chip rsum-chip--${c.cat}${c.dup ? ' is-dup' : ''}${c.saved ? ' is-saved' : ''}${c.auto ? ' is-auto' : ''}${c.ext ? ' is-ext' : ''} ${cls}" style="--k:${k}" title="${c.saved ? 'уже поправлен и сохранён — разбор его не трогает' : c.ext ? 'разбор обрезал этот кусок — он взят из записи с запасом: подрежьте лишнее' : c.auto ? 'подрезан автоматически по предыдущему поправленному куску этого класса — послушайте и поправьте' : ''}">`

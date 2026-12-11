@@ -33,7 +33,7 @@ def test_dates_missing_synth(tmp_path, monkeypatch):
     rs_run(None, str(wav), table, st["out"], rec_words=rec)
     out = st["out"]
     aud = a.rsum_audit()
-    assert aud["date_missing"] == 1, aud
+    assert aud["date_missing"] == 1 and a.rsum_synth_state()["missing"] == 1, aud
     before = {os.path.join(d, f): hashlib.md5(open(os.path.join(d, f), 'rb').read()).hexdigest()
               for d, _s, fs in os.walk(out) for f in fs if f.endswith('.wav')}
 
@@ -73,7 +73,7 @@ def test_dates_missing_synth(tmp_path, monkeypatch):
     for p, h in before.items():                       # прежние куски не тронуты
         assert hashlib.md5(open(p, 'rb').read()).hexdigest() == h
     aud = a.rsum_audit()
-    assert aud["date_missing"] == 0
+    assert aud["date_missing"] == 0 and a.rsum_synth_state()["missing"] == 0
     day = next(c for c in aud["classes"] if c["cat"] == 'DATE_FIRST|day')
     it = next(x for x in day["items"] if x["n"] == 13)
     assert it["synth"] and it["src"] == 'raw'

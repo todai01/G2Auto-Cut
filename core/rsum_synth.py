@@ -203,7 +203,12 @@ class RsumSynthMixin:
 
     def rsum_synth_state(self):
         s = self._rs_synth()
-        return {"running": s["running"], "done": s["done"], "total": s["total"], "cur": s["cur"],
+        try:
+            out = self._rsum().get("out")
+            miss = len(self._rs_synth_missing()) if out and os.path.isdir(out) else 0
+        except Exception:
+            miss = 0
+        return {"missing": miss,"running": s["running"], "done": s["done"], "total": s["total"], "cur": s["cur"],
                 "errors": s["errors"][-5:], "errors_n": len(s["errors"]), "stopping": s["stop"] and s["running"]}
 
     def rsum_synth_stop(self):

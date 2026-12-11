@@ -532,6 +532,7 @@
                     <button class="rsum-btn rsum-btn--aud" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Новый проект Audacity из трёх дорожек: 1 — сырая запись, 2 — «Сборка» (start и end), 3 — «Обмен» (сюда ложится сборка строки таблицы)"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/><path d="M17 15l3 2-3 2"/></svg><span>В Audacity</span></button>
                     <button class="rsum-btn rsum-btn--save" id="btnLoopExport" onclick="typeof rsumSaveAsm === 'function' ? rsumSaveAsm({}) : alert('Замените frontend/script.js из js.zip — старый файл не знает кнопки «Сохранить сборку».')" title="Забирает сборку с дорожки «Обмен»: клипы по порядку — миллион, сотни, тысячи, тенге (start, дубль сотен и end пропускаются) — в папки кусков; потом кладёт следующую сборку"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Сохранить сборку</span></button>
                 </div>
+                <div id="rsumSynth" class="rsum-synth"></div>
                 <div id="rsumAsm" class="rsum-asm" style="display:none">
                     <div class="rsum-logic">
                         <div class="listen-lang listen-lang--sm" id="rsumLogic"><button data-l="1" onclick="rsumSetLogic(1)" title="Обычные сборки по таблице: миллионы · сотни · тысячи · сотни · тенге">Логика 1</button><button data-l="2" onclick="rsumSetLogic(2)" title="Сотни тысяч: на «Обмене» «1 млн · N тыс · 1 тенге», меняется только средний клип (100, 200 … 900)">Логика 2 · сотни тысяч</button></div>
@@ -585,7 +586,6 @@
                         <button type="button" class="rsum-btn rsum-btn--aud rsum-btn--sm" onclick="rsumAuditLoad()" title="Перечитать папку кусков"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg><span>Обновить</span></button>
                     </div>
                     <div id="rsumAuditMiss" class="rsum-audit__miss"></div>
-                    <div id="rsumSynth" class="rsum-synth"></div>
                     <div class="rsum-player" id="rsumPlayer">
                         <div class="rsum-player__now">
                             <b id="rsumPlayName">—</b>
@@ -1897,7 +1897,7 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=84"></script>
+    <script src="script.js?v=85"></script>
     <script src="tutorial.js?v=17"></script>
     <script src="listen.js?v=33"></script>
 </body>
