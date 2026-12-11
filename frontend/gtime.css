@@ -479,3 +479,7 @@ button:active{ transform: scale(0.98); }
 .rsum-ctor__syn:hover{ filter:brightness(1.15); }
 .rsum-ctor__syn.is-busy{ animation:rsumSynPulse 1s ease-in-out infinite; }
 @keyframes rsumSynPulse{ 50%{ opacity:.35; } }
+.rsum-synth__ctx{ display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; color:var(--text-dim); }
+.rsum-synth__ctx input{ width:56px; padding:4px 6px; border-radius:8px; border:1px solid var(--border); background:var(--screen); color:var(--text); font:inherit; }
+.rsum-synth__prev{ margin-top:8px; font-size:13px; color:var(--text-dim); min-height:18px; }
+.rsum-synth__prev b{ color:var(--text); }

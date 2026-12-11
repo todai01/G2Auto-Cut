@@ -64,7 +64,7 @@ def test_dates_missing_synth(tmp_path, monkeypatch):
         time.sleep(0.05)
     s = a.rsum_synth_state()
     assert s["done"] == 1 and not s["errors_n"], s
-    assert sent == [('Дата платежа', 'ru', 'тринадцатого')]
+    assert sent == [('Дата платежа', 'ru', 'Дата платежа. тринадцатого')]      # подводка из конца фразы + точка
     new = os.path.join(out, 'DATE_FIRST', 'Дни', '13.wav')
     assert os.path.exists(new)
     import wave
@@ -79,3 +79,25 @@ def test_dates_missing_synth(tmp_path, monkeypatch):
     assert it["synth"] and it["src"] == 'raw'
     assert a.rsum_synth_sample()["text"] == 'Дата платежа'
     assert 'нет' in a.rsum_synth_start(str(sample), 'Дата платежа')["error"].lower()
+
+
+def test_synth_text_and_cut_lead(tmp_path):
+    """Текст синтеза — последние слова начальной фразы, точка, переменная; подводка отрезается по паузе после точки."""
+    from pydub import AudioSegment
+    from core.rsum_synth import rsum_synth_cut_ctx, rsum_synth_text
+    assert rsum_synth_text('Банк предоставляет только эту дату', 'четырнадцатого января') == \
+        ('только эту дату. четырнадцатого января', 'только эту дату')
+    assert rsum_synth_text('Банк предоставляет только эту дату.', 'января', 2) == ('эту дату. января', 'эту дату')
+    assert rsum_synth_text('Банк предоставляет', 'января', 0) == ('января', '')
+    # «только эту дату» 0.2–1.2 с (слова через короткие провалы 40 мс), пауза 0.35 с, «четырнадцатого» 1.55–2.35 с
+    words_t = [(0.2, 0.5), (0.54, 0.8), (0.84, 1.2), (1.55, 2.35)]
+    p = str(tmp_path / 's.wav')
+    write_wav16(p, tone_track(words_t, sr=16000, dur=2.7), sr=16000)
+    seg = AudioSegment.from_file(p)
+    rest = rsum_synth_cut_ctx(seg, 'только эту дату', 'четырнадцатого')
+    assert rest is not None
+    cut_at = len(seg) - len(rest)
+    assert 1200 <= cut_at <= 1550, cut_at                  # отрезано по паузе, голос переменной цел
+    one = str(tmp_path / 'one.wav')
+    write_wav16(one, tone_track([(0.3, 1.5)], sr=16000, dur=1.8), sr=16000)
+    assert rsum_synth_cut_ctx(AudioSegment.from_file(one), 'только эту дату', 'четырнадцатого') is None   # паузы нет — как есть

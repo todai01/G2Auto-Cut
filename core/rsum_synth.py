@@ -42,14 +42,75 @@ def _mark(out, cat, n):
     os.replace(tmp, p)
 
 
-def rsum_synth_fit(raw, dst, like=None, ref_loud=None):
-    """Синтез → кусок: голос с запасом RS_PAD по краям, формат — как у соседнего куска класса (like) или как есть,
-    громкость — по образцу. Запись через .part → os.replace."""
+RSUM_CTX_WORDS = 3              # слов из конца начальной фразы перед переменной (для интонации), 0 — без них
+CTX_GAP_MS = 90                 # пауза после точки, по которой отрезается подводка
+
+
+def rsum_synth_text(sample_text, words, ctx=RSUM_CTX_WORDS):
+    """Текст синтеза: последние ctx слов начальной фразы, в конце — точка, потом переменная:
+    «Банк предоставляет только эту дату» + «четырнадцатого» → («только эту дату. четырнадцатого», «только эту дату»)."""
+    import re
+    tail = [w for w in re.sub(r'[^\w\s-]', ' ', str(sample_text or '')).split() if w][-max(0, int(ctx or 0)):] if ctx else []
+    if not tail:
+        return words, ''
+    lead = ' '.join(tail)
+    return f'{lead}. {words}', lead
+
+
+def rsum_synth_cut_ctx(seg, lead, words):
+    """Отрезать подводку (слова начальной фразы до точки): пауза после точки, ближайшая к ожидаемой границе по доле букв.
+    → кусок после паузы или None (паузы не нашлось — оставить как есть)."""
+    import numpy as np
+    x = np.frombuffer(seg.set_sample_width(2).set_channels(1).raw_data, '<i2').astype(np.float64) / 32768.0
+    rate, hop = seg.frame_rate, max(1, seg.frame_rate // 100)              # кадр 10 мс
+    n = len(x) // hop
+    if n < 20:
+        return None
+    e = np.sqrt(np.mean(x[:n * hop].reshape(n, hop) ** 2, axis=1) + 1e-12)
+    db = 20 * np.log10(e)
+    on = db > max(-55.0, float(db.max()) - 32.0)
+    idx = np.nonzero(on)[0]
+    if len(idx) < 5:
+        return None
+    a, b = int(idx[0]), int(idx[-1])
+    la, lb = len(lead.replace(' ', '')), len(str(words).replace(' ', ''))
+    t_exp = a + (b - a) * la / max(1, la + lb)
+    gaps, k = [], a
+    while k <= b:
+        if not on[k]:
+            j = k
+            while j <= b and not on[j]:
+                j += 1
+            if (j - k) * 10 >= CTX_GAP_MS:
+                gaps.append((k, j))
+            k = j
+        else:
+            k += 1
+    lo, hi = a + 0.35 * (t_exp - a), b - 0.25 * (b - t_exp)
+    gaps = [g for g in gaps if lo <= (g[0] + g[1]) / 2 <= hi]
+    if not gaps:
+        return None
+    g0, g1 = min(gaps, key=lambda g: abs((g[0] + g[1]) / 2 - t_exp))
+    cut = max(g0, g1 - 4) * 10                                            # мс: перед голосом переменной 40 мс тишины
+    return seg[cut:]
+
+
+def rsum_synth_fit(raw, dst, like=None, ref_loud=None, lead='', words=''):
+    """Синтез → кусок: подводка (lead — слова начальной фразы до точки) отрезается по паузе, голос с запасом RS_PAD по краям,
+    формат — как у соседнего куска класса (like) или как есть, громкость — по образцу. Запись через .part → os.replace.
+    → False, если подводку отрезать не удалось (файл тогда целиком — дорезать в Audacity), иначе True."""
     import numpy as np
     from pydub import AudioSegment
     from core.voice_trim import voice_span
     from utils.wav_io import segment_like
     seg = AudioSegment.from_file(raw)
+    cut_ok = True
+    if lead:
+        rest = rsum_synth_cut_ctx(seg, lead, words)
+        if rest is None:
+            cut_ok = False
+        else:
+            seg = rest
     x = np.frombuffer(seg.set_sample_width(2).raw_data, '<i2').reshape(-1, seg.channels)
     try:
         v0, v1, _ = voice_span(x.astype(np.float64) / 32768.0, seg.frame_rate)
@@ -66,14 +127,19 @@ def rsum_synth_fit(raw, dst, like=None, ref_loud=None):
     os.replace(part, dst)
     if ref_loud is not None:
         rs_normalize_file(dst, ref_loud)
+    return cut_ok
 
 
 rsum_synth_mark = _mark
 
 
-def rsum_synth_one(api, sample, sample_text, words, dst, like=None):
-    """Один кусок синтезом (ждёт до RSUM_SYNTH_WAIT): образец sample с расшифровкой sample_text, текст words → dst
-    (голос с запасом, формат как у like, громкость по образцу). → None или текст ошибки. Существующий dst не перезаписывается."""
+def rsum_synth_one(api, sample, sample_text, words, dst, like=None, ctx=RSUM_CTX_WORDS, info=None):
+    """Один кусок синтезом (ждёт до RSUM_SYNTH_WAIT): образец sample с расшифровкой sample_text, текст — подводка из ctx последних
+    слов начальной фразы с точкой + words (`rsum_synth_text`) → dst (подводка отрезана, голос с запасом, формат как у like, громкость
+    по образцу). → None или текст ошибки; info (dict) получает "text" и "cut". Существующий dst не перезаписывается."""
+    text, lead = rsum_synth_text(sample_text, words, ctx)
+    if info is not None:
+        info["text"] = text
     from pydub import AudioSegment
     if os.path.exists(dst):
         return 'Файл уже есть.'
@@ -90,7 +156,7 @@ def rsum_synth_one(api, sample, sample_text, words, dst, like=None):
 
         def job(worker):
             try:
-                api._synth_request(worker, ref, sample_text, 'ru', words, raw)
+                api._synth_request(worker, ref, sample_text, 'ru', text, raw)
             except Exception as e:                      # noqa: BLE001
                 try:
                     worker._close()
@@ -104,7 +170,9 @@ def rsum_synth_one(api, sample, sample_text, words, dst, like=None):
             return 'Сервис синтеза не ответил за 4 минуты.'
         if box.get("error") or not os.path.exists(raw):
             return 'Синтез не удался: ' + (box.get("error") or 'нет файла')
-        rsum_synth_fit(raw, dst, like, ref_loud)
+        cut = rsum_synth_fit(raw, dst, like, ref_loud, lead, words)
+        if info is not None:
+            info["cut"] = cut
         return None
     except Exception as e:                              # noqa: BLE001
         return f'Синтез не удался: {e}'
@@ -134,9 +202,22 @@ class RsumSynthMixin:
             smp = {}
         st = self._rsum()
         path = smp.get("path") if smp.get("path") and os.path.exists(smp["path"]) else (st.get("ctx_start") or '')
-        return {"path": path if path and os.path.exists(path) else '', "text": smp.get("text") or ''}
+        ctx = smp.get("ctx")
+        return {"path": path if path and os.path.exists(path) else '', "text": smp.get("text") or '',
+                "ctx": RSUM_CTX_WORDS if ctx is None else int(ctx)}
 
-    def rsum_synth_set_sample(self, path, text):
+    @staticmethod
+    def _rs_ctx(ctx):
+        try:
+            return max(0, min(8, int(ctx)))
+        except (TypeError, ValueError):
+            return RSUM_CTX_WORDS
+
+    def rsum_synth_preview(self, text, ctx=RSUM_CTX_WORDS):
+        """Как прозвучит текст синтеза: «только эту дату. четырнадцатого»."""
+        return {"text": rsum_synth_text(text, 'четырнадцатого', self._rs_ctx(ctx))[0]}
+
+    def rsum_synth_set_sample(self, path, text, ctx=RSUM_CTX_WORDS):
         """Запомнить образец (начальная фраза) и расшифровку — для «✦ Синтез» в конструкторе."""
         path, text = str(path or ''), ' '.join(str(text or '').split())
         if not path or not os.path.exists(path):
@@ -146,10 +227,10 @@ class RsumSynthMixin:
         try:
             os.makedirs(os.path.dirname(RSUM_SAMPLE_FILE), exist_ok=True)
             with open(RSUM_SAMPLE_FILE, 'w', encoding='utf-8') as f:
-                json.dump({"path": path, "text": text}, f, ensure_ascii=False)
+                json.dump({"path": path, "text": text, "ctx": self._rs_ctx(ctx)}, f, ensure_ascii=False)
         except OSError as e:
             return {"error": str(e)}
-        return {"ok": True, "path": path, "text": text}
+        return {"ok": True, "path": path, "text": text, "ctx": self._rs_ctx(ctx)}
 
     def rsum_synth_pick_sample(self):
         import webview
@@ -170,7 +251,7 @@ class RsumSynthMixin:
             res += [(cat, n) for n in sorted(need[cat]) if n not in have.get(cat, {})]
         return res
 
-    def rsum_synth_start(self, path, text):
+    def rsum_synth_start(self, path, text, ctx=RSUM_CTX_WORDS):
         """Синтезировать все недостающие куски дат голосом образца (path) с расшифровкой text. Идёт в фоне — `rsum_synth_state`."""
         st = self._rsum()
         out = st.get("out")
@@ -190,14 +271,14 @@ class RsumSynthMixin:
         try:
             os.makedirs(os.path.dirname(RSUM_SAMPLE_FILE), exist_ok=True)
             with open(RSUM_SAMPLE_FILE, 'w', encoding='utf-8') as f:
-                json.dump({"path": path, "text": text}, f, ensure_ascii=False)
+                json.dump({"path": path, "text": text, "ctx": self._rs_ctx(ctx)}, f, ensure_ascii=False)
         except OSError:
             pass
-        s.update({"running": True, "done": 0, "total": len(todo), "cur": '', "errors": [], "stop": False, "out": out})
-        threading.Thread(target=self._rs_synth_run, args=(out, path, text, todo), daemon=True).start()
+        s.update({"running": True, "done": 0, "total": len(todo), "cur": '', "errors": [], "stop": False, "out": out, "uncut": []})
+        threading.Thread(target=self._rs_synth_run, args=(out, path, text, todo, self._rs_ctx(ctx)), daemon=True).start()
         return self.rsum_synth_state()
 
-    def _rs_synth_run(self, out, path, text, todo):
+    def _rs_synth_run(self, out, path, text, todo, ctx=RSUM_CTX_WORDS):
         from pydub import AudioSegment
         s = self._rs_synth()
         ref = os.path.join(tempfile.gettempdir(), f'gvox_rsum_ref_{os.getpid()}.wav')
@@ -222,9 +303,11 @@ class RsumSynthMixin:
                 raw = os.path.join(tempfile.gettempdir(), f'gvox_rsum_syn_{os.getpid()}_{time.time_ns()}.wav')
                 done, box = threading.Event(), {}
 
-                def job(worker, raw=raw, words=words):
+                say, lead = rsum_synth_text(text, words, ctx)          # «только эту дату. тринадцатого»
+
+                def job(worker, raw=raw, say=say):
                     try:
-                        self._synth_request(worker, ref, text, 'ru', words, raw)
+                        self._synth_request(worker, ref, text, 'ru', say, raw)
                     except Exception as e:                  # noqa: BLE001
                         try:
                             worker._close()
@@ -240,7 +323,8 @@ class RsumSynthMixin:
                         s["errors"].append(f'{words}: ' + (box.get("error") or ('нет ответа' if not ok else 'нет файла')))
                         pause = RSUM_SYNTH_PAUSE * 5
                     else:
-                        rsum_synth_fit(raw, dst, like, ref_loud)
+                        if not rsum_synth_fit(raw, dst, like, ref_loud, lead, words):
+                            s.setdefault("uncut", []).append(words)            # подводку не отрезать — дорезать в Audacity
                         _mark(out, cat, n)
                         s["done"] += 1
                         pause = RSUM_SYNTH_PAUSE
@@ -271,7 +355,7 @@ class RsumSynthMixin:
             miss = len(self._rs_synth_missing()) if out and os.path.isdir(out) else 0
         except Exception:
             miss = 0
-        return {"missing": miss,"running": s["running"], "done": s["done"], "total": s["total"], "cur": s["cur"],
+        return {"missing": miss, "uncut": (s.get("uncut") or [])[-10:], "uncut_n": len(s.get("uncut") or []), "running": s["running"], "done": s["done"], "total": s["total"], "cur": s["cur"],
                 "errors": s["errors"][-5:], "errors_n": len(s["errors"]), "stopping": s["stop"] and s["running"]}
 
     def rsum_synth_stop(self):

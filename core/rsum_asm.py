@@ -1524,14 +1524,16 @@ class RsumCtorMixin:
             dst = os.path.join(tempfile.gettempdir(), f'gvox_rsum_ctor_syn_{os.getpid()}_{time.time_ns()}', rs_cat_dir(cat), f'{n}.wav')
         else:
             dst = os.path.join(out, rs_cat_dir(cat), f'{n}.wav')
-        err = rsum_synth_one(self, smp["path"], smp["text"], aud_words(cat, n), dst, like)
+        info = {}
+        err = rsum_synth_one(self, smp["path"], smp["text"], aud_words(cat, n), dst, like, smp.get("ctx", 3), info)
         if err:
             return {"error": err}
         if have:
             self._ctor_override = {**(getattr(self, '_ctor_override', None) or {}), (cat, n): dst}
         else:
             rsum_synth_mark(out, cat, n)
-        res = {"ok": True, "synth": True, "cat": cat, "n": n, "words": aud_words(cat, n), "new": not have}
+        res = {"ok": True, "synth": True, "cat": cat, "n": n, "words": aud_words(cat, n), "new": not have,
+               "said": info.get("text"), "uncut": info.get("cut") is False}
         if to_xchg:
             r = self.rsum_ctor_to_audacity(parts)
             if r.get("error"):

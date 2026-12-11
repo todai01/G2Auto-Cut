@@ -5610,7 +5610,7 @@ let isProcessing = false;
             let smp = await rsumSynthAskSample(await pywebview.api.rsum_synth_sample());
             if (!smp) return;
             let path = smp.path, text = smp.text;
-            let r = await pywebview.api.rsum_synth_start(path, text);
+            let r = await pywebview.api.rsum_synth_start(path, text, smp.ctx);
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             rsumSyn.st = r; rsumSynthRender(); rsumSynthPoll();
         }
@@ -5624,7 +5624,8 @@ let isProcessing = false;
                 rsumSynthRender();
                 if (!s.running || s.done !== prev) rsumAsmRefresh();          // новые куски — в счётчики сборок
                 if (s.running) rsumSynthPoll();
-                else showToast(`Синтез: готово ${s.done} из ${s.total}${s.errors_n ? `, ошибок ${s.errors_n}` : ''}`);
+                else showToast(`Синтез: готово ${s.done} из ${s.total}${s.errors_n ? `, ошибок ${s.errors_n}` : ''}`
+                    + (s.uncut_n ? ` · подводку не отрезать (${s.uncut_n}): ${s.uncut.join(', ')} — дорежьте в Audacity` : ''), s.uncut_n ? 10000 : 4000);
             }, 1500);
         }
         async function rsumSynthStop() { try { rsumSyn.st = await pywebview.api.rsum_synth_stop(); } catch (e) {} rsumSynthRender(); }
@@ -5930,11 +5931,22 @@ let isProcessing = false;
                 if (!f || f.error) return null;
                 path = f.path;
             }
+            let ctx0 = smp && smp.ctx != null ? smp.ctx : 3;
+            setTimeout(rsumSynthPreview, 0);
             let ok = await showBeautifulConfirm(`<b>Расшифровка начальной фразы</b><br><br><span class="tts-dim">${escapeHtml(path.split(/[\\/]/).pop())}</span><br>Что именно сказано в записи — слово в слово:`
-                + `<br><br><textarea id="rsumSynthText" rows="3" style="width:100%">${escapeHtml(smp && smp.path === path ? smp.text || '' : '')}</textarea>`, 'Готово', 'Отмена');
+                + `<br><br><textarea id="rsumSynthText" rows="3" style="width:100%" oninput="rsumSynthPreview()">${escapeHtml(smp && smp.path === path ? smp.text || '' : '')}</textarea>`
+                + `<div class="rsum-synth__ctx">слов из конца фразы перед переменной <input id="rsumSynthCtx" type="number" min="0" max="8" value="${ctx0}" oninput="rsumSynthPreview()"></div>`
+                + `<div class="rsum-synth__prev" id="rsumSynthPrev"></div>`, 'Готово', 'Отмена');
             let text = ((document.getElementById('rsumSynthText') || {}).value || '').trim();
+            let ctx = Number(((document.getElementById('rsumSynthCtx') || {}).value) || 0);
             if (!ok) return null;
-            return { path, text };
+            return { path, text, ctx };
+        }
+        async function rsumSynthPreview() {             // «синтез скажет: только эту дату. четырнадцатого» — подводка потом отрезается
+            let t = document.getElementById('rsumSynthText'), c = document.getElementById('rsumSynthCtx'), el = document.getElementById('rsumSynthPrev');
+            if (!t || !el) return;
+            let r; try { r = await pywebview.api.rsum_synth_preview(t.value, Number(c && c.value || 0)); } catch (e) { return; }
+            el.innerHTML = r && r.text ? `синтез скажет: <b>${escapeHtml(r.text)}</b>${Number(c && c.value || 0) ? ' — подводка до точки потом отрезается' : ''}` : '';
         }
         async function rsumCtorSynth(k) {
             let vals = rsumCtorVals();
@@ -5949,7 +5961,7 @@ let isProcessing = false;
                 if (r && r.error === 'need_sample') {
                     let smp = await rsumSynthAskSample(await pywebview.api.rsum_synth_sample());
                     if (!smp) { r = null; return; }
-                    let s = await pywebview.api.rsum_synth_set_sample(smp.path, smp.text);
+                    let s = await pywebview.api.rsum_synth_set_sample(smp.path, smp.text, smp.ctx);
                     if (!s || s.error) { showBeautifulAlert('⚠️ ' + escapeHtml(s && s.error || 'Не получилось')); r = null; return; }
                     r = await call();
                 }
@@ -5963,7 +5975,8 @@ let isProcessing = false;
             await rsumCtorInit(); rsumCtorSet(vals, true);
             rsumAsmRefresh();
             if (r.xchg_error) { showBeautifulAlert(`Синтез «${escapeHtml(r.words)}» готов, но на «Обмен» не лёг:<br><br>${escapeHtml(r.xchg_error)}`); return; }
-            showToast(`✦ «${r.words}» синтезирован${r.new ? ' (лёг к сырым кускам)' : ''} — дата на «Обмене»: поправьте в Audacity и «Сохранить сборку»`, 7000);
+            if (r.uncut) showToast(`✦ «${r.words}»: подводку «${(r.said || '').split('.')[0]}» отрезать не удалось — дорежьте в Audacity. Дата на «Обмене»`, 9000);
+            else showToast(`✦ «${r.words}» синтезирован${r.new ? ' (лёг к сырым кускам)' : ''} — дата на «Обмене»: поправьте в Audacity и «Сохранить сборку»`, 7000);
         }
 
         async function rsumCtorToAud() {
