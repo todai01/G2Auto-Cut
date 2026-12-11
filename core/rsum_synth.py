@@ -47,12 +47,12 @@ CTX_GAP_MS = 90                 # пауза после точки, по кот�
 
 
 def rsum_synth_text(sample_text, words, ctx=RSUM_CTX_WORDS):
-    """Текст синтеза: последние ctx слов начальной фразы с точкой, потом части даты — каждая с точкой:
-    «Банк предоставляет только эту дату» + [«четырнадцатого», «января»] → («только эту дату. четырнадцатого. января.»,
+    """Текст синтеза: последние ctx слов начальной фразы с точкой, потом части даты через запятую, в конце точка:
+    «Банк предоставляет только эту дату» + [«четырнадцатого», «января»] → («только эту дату. четырнадцатого, января.»,
     «только эту дату»). words — строка или список частей."""
     import re
     parts = [str(w).strip().rstrip('.') for w in ([words] if isinstance(words, str) else words) if str(w).strip()]
-    var = ' '.join(f'{w}.' for w in parts)
+    var = (', '.join(parts) + '.') if parts else ''              # «четырнадцатого, марта.»
     tail = [w for w in re.sub(r'[^\w\s-]', ' ', str(sample_text or '')).split() if w][-max(0, int(ctx or 0)):] if ctx else []
     if not tail:
         return var, ''
@@ -324,7 +324,7 @@ class RsumSynthMixin:
                 raw = os.path.join(tempfile.gettempdir(), f'gvox_rsum_syn_{os.getpid()}_{time.time_ns()}.wav')
                 done, box = threading.Event(), {}
 
-                say, _lead = rsum_synth_text(text, rsum_date_words(self._rsum().get("tdata"), cat, n), ctx)   # «только эту дату. тринадцатого. января.»
+                say, _lead = rsum_synth_text(text, rsum_date_words(self._rsum().get("tdata"), cat, n), ctx)   # «только эту дату. тринадцатого, января.»
 
                 def job(worker, raw=raw, say=say):
                     try:
