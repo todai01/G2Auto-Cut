@@ -950,3 +950,65 @@ def test_dates_constructor_raw_and_synth_one(tmp_path, monkeypatch):
     assert ex.get("ok") and [x["cat"] for x in ex["saved"]] == ['DATE_FIRST|day'], ex
     assert os.path.exists(os.path.join(out, 'Финал', 'DATE_FIRST', 'Дни', '2.wav'))
     assert (sorted(os.listdir(fin_m)) if os.path.isdir(fin_m) else []) == before_m      # месяцы не тронуты
+
+
+def test_dates_constructor_year_only(tmp_path, monkeypatch):
+    """Конструктор дат, DATE_END: выбран только год — синтез только года («… две тысячи двадцать седьмого года.»),
+    на «Обмене» один клип, «Сохранить сборку» пишет его в «год»; дни и месяцы не трогаются."""
+    from harness import Api
+    from core.raw_sums import rs_out_dir, rs_run
+    import core.rsum_synth as rsyn
+    monkeypatch.setattr(rsyn, 'RSUM_SAMPLE_FILE', str(tmp_path / 'smp.json'))
+    grid = [['<DATE_FIRST>', None, None, '<DATE_END>', None, None],
+            ['первого', 'января', None, 'первого', 'января', 'две тысячи двадцать шестого года'],
+            [None, None, None, 'второго', 'февраля', 'две тысячи двадцать седьмого года']]
+    table = rs_read_grid(grid)
+    rec, words_t, t = [], [], 0.5
+    for p in table["phrases"][:2]:
+        for w in p["words"]:
+            rec.append((w, t, t + 0.35, 1.0))
+            words_t.append((t, t + 0.35))
+            t += 0.55
+        t += 1.0
+    wav = tmp_path / 'даты.wav'
+    write_wav16(str(wav), tone_track(words_t))
+    a = Api()
+    st = a._rsum()
+    st["audio"], st["out"], st["tdata"], st["kind"] = str(wav), rs_out_dir(str(wav)), table, 'date'
+    rs_run(None, str(wav), table, st["out"], rec_words=rec)
+    out = st["out"]
+    trimmed = tmp_path / 'срез.wav'
+    write_wav16(str(trimmed), tone_track([(0.05, 0.3)]), sr=8000)
+    fake = AudFake(str(trimmed))
+    a.audacity = fake
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    assert a.rsum_to_audacity().get("ok")
+    sent = []
+
+    def fake_req(worker, etalon, etalon_text, lang, text, dst):
+        sent.append(text)
+        write_wav16(dst, tone_track([(0.5, 0.9)], dur=1.6), sr=22050)
+
+    class W:
+        def add(self, job, front=False):
+            job(self)
+            return True
+
+        def _close(self):
+            pass
+    monkeypatch.setattr(a, '_synth_request', fake_req, raising=False)
+    monkeypatch.setattr(a, '_synth_worker_get', lambda: W(), raising=False)
+    smp = tmp_path / 'начало.wav'
+    write_wav16(str(smp), tone_track([(0.2, 1.0)]))
+    assert a.rsum_synth_set_sample(str(smp), 'Дата платежа').get("ok")
+    o = a.rsum_ctor_options('DATE_END')
+    assert [x["cat"] for x in o["slots"]] == ['DATE_FIRST|day', 'DATE_FIRST|month', 'DATE_END|year']
+    r = a.rsum_ctor_synth([None, None, 2027], 2)
+    assert r.get("ok") and r["order"] == ['2027'], r
+    assert sent == ['Дата платежа. две тысячи двадцать седьмого года.']
+    fin = os.path.join(out, 'Финал')
+    fake.set_clips('Обмен', [(0.2, 1.2)], names=['2027'])
+    ex = a.rsum_loop_export()
+    assert ex.get("ok") and [x["cat"] for x in ex["saved"]] == ['DATE_END|year'], ex
+    assert os.path.exists(os.path.join(fin, 'DATE_END', 'Годы', '2027.wav'))
+    assert not os.path.exists(os.path.join(fin, 'DATE_FIRST'))                # дни / месяцы не тронуты
