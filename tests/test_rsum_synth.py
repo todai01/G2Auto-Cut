@@ -64,7 +64,7 @@ def test_dates_missing_synth(tmp_path, monkeypatch):
         time.sleep(0.05)
     s = a.rsum_synth_state()
     assert s["done"] == 1 and not s["errors_n"], s
-    assert sent == [('Дата платежа', 'ru', 'Дата платежа. тринадцатого')]      # подводка из конца фразы + точка
+    assert sent == [('Дата платежа', 'ru', 'Дата платежа. тринадцатого. января.')]   # подводка + день и месяц, каждый с точкой
     new = os.path.join(out, 'DATE_FIRST', 'Дни', '13.wav')
     assert os.path.exists(new)
     import wave
@@ -85,10 +85,15 @@ def test_synth_text_and_cut_lead(tmp_path):
     """Текст синтеза — последние слова начальной фразы, точка, переменная; подводка отрезается по паузе после точки."""
     from pydub import AudioSegment
     from core.rsum_synth import rsum_synth_cut_ctx, rsum_synth_text
-    assert rsum_synth_text('Банк предоставляет только эту дату', 'четырнадцатого января') == \
-        ('только эту дату. четырнадцатого января', 'только эту дату')
-    assert rsum_synth_text('Банк предоставляет только эту дату.', 'января', 2) == ('эту дату. января', 'эту дату')
-    assert rsum_synth_text('Банк предоставляет', 'января', 0) == ('января', '')
+    from core.rsum_synth import rsum_date_words
+    assert rsum_synth_text('Банк предоставляет только эту дату', ['четырнадцатого', 'января']) == \
+        ('только эту дату. четырнадцатого. января.', 'только эту дату')
+    assert rsum_synth_text('Банк предоставляет только эту дату.', 'января', 2) == ('эту дату. января.', 'эту дату')
+    assert rsum_synth_text('Банк предоставляет', 'января', 0) == ('января.', '')
+    tbl = rs_read_grid([['<DATE_END>', None, None], ['второго', 'февраля', 'две тысячи двадцать седьмого года'], ['тринадцатого', None, None]])
+    assert rsum_date_words(tbl, 'DATE_END|month', 2) == ['второго', 'февраля', 'две тысячи двадцать седьмого года']
+    assert rsum_date_words(tbl, 'DATE_END|day', 13) == ['тринадцатого', 'января']           # месяца в строке нет — «января»
+    assert rsum_date_words(tbl, 'DATE_END|day', 14, {'DATE_END|month': 3}) == ['четырнадцатого', 'марта']
     # «только эту дату» 0.2–1.2 с (слова через короткие провалы 40 мс), пауза 0.35 с, «четырнадцатого» 1.55–2.35 с
     words_t = [(0.2, 0.5), (0.54, 0.8), (0.84, 1.2), (1.55, 2.35)]
     p = str(tmp_path / 's.wav')

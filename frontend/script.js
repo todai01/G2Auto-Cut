@@ -5625,7 +5625,7 @@ let isProcessing = false;
                 if (!s.running || s.done !== prev) rsumAsmRefresh();          // новые куски — в счётчики сборок
                 if (s.running) rsumSynthPoll();
                 else showToast(`Синтез: готово ${s.done} из ${s.total}${s.errors_n ? `, ошибок ${s.errors_n}` : ''}`
-                    + (s.uncut_n ? ` · подводку не отрезать (${s.uncut_n}): ${s.uncut.join(', ')} — дорежьте в Audacity` : ''), s.uncut_n ? 10000 : 4000);
+                    + ' · подводка в файлах — режьте в Audacity', 6000);
             }, 1500);
         }
         async function rsumSynthStop() { try { rsumSyn.st = await pywebview.api.rsum_synth_stop(); } catch (e) {} rsumSynthRender(); }
@@ -5946,7 +5946,7 @@ let isProcessing = false;
             let t = document.getElementById('rsumSynthText'), c = document.getElementById('rsumSynthCtx'), el = document.getElementById('rsumSynthPrev');
             if (!t || !el) return;
             let r; try { r = await pywebview.api.rsum_synth_preview(t.value, Number(c && c.value || 0)); } catch (e) { return; }
-            el.innerHTML = r && r.text ? `синтез скажет: <b>${escapeHtml(r.text)}</b>${Number(c && c.value || 0) ? ' — подводка до точки потом отрезается' : ''}` : '';
+            el.innerHTML = r && r.text ? `синтез скажет: <b>${escapeHtml(r.text)}</b>${Number(c && c.value || 0) ? ' — подводка остаётся в файле, режете сами' : ''}` : '';
         }
         async function rsumCtorSynth(k) {
             let vals = rsumCtorVals();
@@ -5975,8 +5975,7 @@ let isProcessing = false;
             await rsumCtorInit(); rsumCtorSet(vals, true);
             rsumAsmRefresh();
             if (r.xchg_error) { showBeautifulAlert(`Синтез «${escapeHtml(r.words)}» готов, но на «Обмен» не лёг:<br><br>${escapeHtml(r.xchg_error)}`); return; }
-            if (r.uncut) showToast(`✦ «${r.words}»: подводку «${(r.said || '').split('.')[0]}» отрезать не удалось — дорежьте в Audacity. Дата на «Обмене»`, 9000);
-            else showToast(`✦ «${r.words}» синтезирован${r.new ? ' (лёг к сырым кускам)' : ''} — дата на «Обмене»: поправьте в Audacity и «Сохранить сборку»`, 7000);
+            showToast(`✦ «${r.said || r.words}» — синтез${r.new ? ' лёг к сырым кускам' : ''} и на «Обмене» (с подводкой): дорежьте в Audacity и «Сохранить сборку»`, 8000);
         }
 
         async function rsumCtorToAud() {

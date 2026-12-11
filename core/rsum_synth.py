@@ -47,14 +47,36 @@ CTX_GAP_MS = 90                 # пауза после точки, по кот�
 
 
 def rsum_synth_text(sample_text, words, ctx=RSUM_CTX_WORDS):
-    """Текст синтеза: последние ctx слов начальной фразы, в конце — точка, потом переменная:
-    «Банк предоставляет только эту дату» + «четырнадцатого» → («только эту дату. четырнадцатого», «только эту дату»)."""
+    """Текст синтеза: последние ctx слов начальной фразы с точкой, потом части даты — каждая с точкой:
+    «Банк предоставляет только эту дату» + [«четырнадцатого», «января»] → («только эту дату. четырнадцатого. января.»,
+    «только эту дату»). words — строка или список частей."""
     import re
+    parts = [str(w).strip().rstrip('.') for w in ([words] if isinstance(words, str) else words) if str(w).strip()]
+    var = ' '.join(f'{w}.' for w in parts)
     tail = [w for w in re.sub(r'[^\w\s-]', ' ', str(sample_text or '')).split() if w][-max(0, int(ctx or 0)):] if ctx else []
     if not tail:
-        return words, ''
+        return var, ''
     lead = ' '.join(tail)
-    return f'{lead}. {words}', lead
+    return f'{lead}. {var}', lead
+
+
+def rsum_date_words(tdata, cat, n, chosen=None):
+    """Части даты для синтеза куска (cat, n) — словами, по порядку день · месяц · год: chosen ({класс: число}, из конструктора)
+    или строка таблицы, где этот кусок есть; месяца нет — «января» (месяц нужен в тексте всегда)."""
+    from core.raw_sums import RS_DATE_CATS, rs_date_key
+    g, cl = str(cat).split('|', 1)
+    vals = dict(chosen or {})
+    if not vals:
+        for ph in (tdata or {}).get("phrases", []):
+            cells = [c for c in ph.get("cells", []) if c.get("cat") and c["cat"][0] in RS_DATE_CATS]
+            keys = {(rs_date_key(c.get("group"), c["cat"][0]), int(c["cat"][1])) for c in cells}
+            if (cat, int(n)) in keys:
+                vals = {k: v for k, v in keys}
+                break
+    vals[cat] = int(n)
+    if f'{g}|month' not in vals:
+        vals[f'{g}|month'] = 1
+    return [aud_words(f'{g}|{c}', vals[f'{g}|{c}']) for c in RS_DATE_CATS if f'{g}|{c}' in vals]
 
 
 def rsum_synth_cut_ctx(seg, lead, words):
@@ -135,8 +157,9 @@ rsum_synth_mark = _mark
 
 def rsum_synth_one(api, sample, sample_text, words, dst, like=None, ctx=RSUM_CTX_WORDS, info=None):
     """Один кусок синтезом (ждёт до RSUM_SYNTH_WAIT): образец sample с расшифровкой sample_text, текст — подводка из ctx последних
-    слов начальной фразы с точкой + words (`rsum_synth_text`) → dst (подводка отрезана, голос с запасом, формат как у like, громкость
-    по образцу). → None или текст ошибки; info (dict) получает "text" и "cut". Существующий dst не перезаписывается."""
+    слов начальной фразы с точкой + части даты с точками (`rsum_synth_text`) → dst ЦЕЛИКОМ (подводка остаётся — режет пользователь;
+    тишина по краям с запасом, формат как у like, громкость по образцу). → None или текст ошибки; info (dict) получает "text".
+    Существующий dst не перезаписывается."""
     text, lead = rsum_synth_text(sample_text, words, ctx)
     if info is not None:
         info["text"] = text
@@ -170,9 +193,7 @@ def rsum_synth_one(api, sample, sample_text, words, dst, like=None, ctx=RSUM_CTX
             return 'Сервис синтеза не ответил за 4 минуты.'
         if box.get("error") or not os.path.exists(raw):
             return 'Синтез не удался: ' + (box.get("error") or 'нет файла')
-        cut = rsum_synth_fit(raw, dst, like, ref_loud, lead, words)
-        if info is not None:
-            info["cut"] = cut
+        rsum_synth_fit(raw, dst, like, ref_loud)               # подводка остаётся в файле — режет пользователь
         return None
     except Exception as e:                              # noqa: BLE001
         return f'Синтез не удался: {e}'
@@ -215,7 +236,7 @@ class RsumSynthMixin:
 
     def rsum_synth_preview(self, text, ctx=RSUM_CTX_WORDS):
         """Как прозвучит текст синтеза: «только эту дату. четырнадцатого»."""
-        return {"text": rsum_synth_text(text, 'четырнадцатого', self._rs_ctx(ctx))[0]}
+        return {"text": rsum_synth_text(text, ['четырнадцатого', 'января'], self._rs_ctx(ctx))[0]}
 
     def rsum_synth_set_sample(self, path, text, ctx=RSUM_CTX_WORDS):
         """Запомнить образец (начальная фраза) и расшифровку — для «✦ Синтез» в конструкторе."""
@@ -303,7 +324,7 @@ class RsumSynthMixin:
                 raw = os.path.join(tempfile.gettempdir(), f'gvox_rsum_syn_{os.getpid()}_{time.time_ns()}.wav')
                 done, box = threading.Event(), {}
 
-                say, lead = rsum_synth_text(text, words, ctx)          # «только эту дату. тринадцатого»
+                say, _lead = rsum_synth_text(text, rsum_date_words(self._rsum().get("tdata"), cat, n), ctx)   # «только эту дату. тринадцатого. января.»
 
                 def job(worker, raw=raw, say=say):
                     try:
@@ -323,8 +344,7 @@ class RsumSynthMixin:
                         s["errors"].append(f'{words}: ' + (box.get("error") or ('нет ответа' if not ok else 'нет файла')))
                         pause = RSUM_SYNTH_PAUSE * 5
                     else:
-                        if not rsum_synth_fit(raw, dst, like, ref_loud, lead, words):
-                            s.setdefault("uncut", []).append(words)            # подводку не отрезать — дорезать в Audacity
+                        rsum_synth_fit(raw, dst, like, ref_loud)       # файл целиком, с подводкой — режет пользователь
                         _mark(out, cat, n)
                         s["done"] += 1
                         pause = RSUM_SYNTH_PAUSE

@@ -921,7 +921,7 @@ def test_dates_constructor_raw_and_synth_one(tmp_path, monkeypatch):
     assert a.rsum_synth_set_sample(str(smp), 'Дата платежа').get("ok")
     r = a.rsum_ctor_synth([13, 1], 0)
     assert r.get("ok") and r["new"] and r.get("xchg") and r["order"] == ['13', '1'], r
-    assert sent == [('Дата платежа', 'Дата платежа. тринадцатого')]
+    assert sent == [('Дата платежа', 'Дата платежа. тринадцатого. января.')]
     new = os.path.join(out, 'DATE_FIRST', 'Дни', '13.wav')
     assert os.path.exists(new)
     assert 13 not in a.rsum_ctor_options()["slots"][0]["miss"]
