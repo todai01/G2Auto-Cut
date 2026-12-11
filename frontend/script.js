@@ -6358,6 +6358,8 @@ let isProcessing = false;
                 btn.disabled = true;
                 return;
             }
+            if (result.free) { tablePptxRenderFree(result, label, info, btn); return; }
+            btn.innerText = 'Собрать презентацию';
             label.innerText = `${result.file}${result.sheet ? ' · лист «' + result.sheet + '»' : ''} — строк: ${result.rows}`;
             let bits = [`Колонок в таблице: <b>${result.columns.length}</b> (${result.columns.map(escapeHtml).join(', ')})`];
             bits.push(result.brand_pair
@@ -6375,6 +6377,61 @@ let isProcessing = false;
             info.innerHTML = bits.join('<br>');
             info.style.display = 'block';
             btn.disabled = false;
+        }
+
+        // Свободная таблица сумм («Сумма к оплате | один миллион | …»): начальные фразы правятся
+        // (RU и KZ), презентация собирается сразу на двух языках — KZ из чисел ячеек.
+        function tablePptxStartsLoad() {
+            try { return JSON.parse(localStorage.getItem('gvox_pptx_starts') || '{}') || {}; } catch (e) { return {}; }
+        }
+        function tablePptxStartsSave(map) {
+            try { localStorage.setItem('gvox_pptx_starts', JSON.stringify(map)); } catch (e) {}
+        }
+        function tablePptxRenderFree(result, label, info, btn) {
+            label.innerText = `${result.file}${result.sheet ? ' · лист «' + result.sheet + '»' : ''}`;
+            if (!result._edited) {
+                let saved = tablePptxStartsLoad();
+                result.starts.forEach(st => {
+                    st.src = st.src || st.ru;
+                    let m = saved[st.src];
+                    if (m) { st.ru = m.ru || st.ru; st.kz = m.kz != null ? m.kz : st.kz; }
+                });
+                result._edited = true;
+            }
+            if (result.kzOn == null) result.kzOn = true;
+            let rows = result.starts.map((st, k) => `
+                <div class="pptx-start">
+                    <div class="pptx-start__src">в таблице: «${escapeHtml(st.src)}»</div>
+                    <label class="pptx-start__f"><span>RU</span>
+                        <input data-k="${k}" data-lg="ru" value="${escapeHtml(st.ru)}" oninput="tablePptxStartEdit(this)"></label>
+                    <label class="pptx-start__f"><span>KZ</span>
+                        <input data-k="${k}" data-lg="kz" value="${escapeHtml(st.kz || '')}" placeholder="впишите по-казахски" oninput="tablePptxStartEdit(this)"></label>
+                </div>`).join('');
+            let ex = (result.sample || [])[0];
+            info.innerHTML = `
+                <div>${iconHTML('check-circle')} Таблица сумм: <b>${result.rows}</b> фраз, блоков: ${result.blocks} — слайд на фразу, между кусками — пауза</div>
+                <div class="pptx-sect">Начальная фраза</div>
+                ${rows}
+                ${ex ? `<div class="pptx-sample"><div><b>RU</b> ${escapeHtml(ex.ru)}</div><div><b>KZ</b> ${escapeHtml(ex.kz.replace('…', (result.starts[0] && result.starts[0].kz) || '…'))}</div></div>` : ''}
+                <label class="pptx-kz"><input type="checkbox" ${result.kzOn ? 'checked' : ''} onchange="tablePptxKzToggle(this.checked)"> собрать и на казахском (второй файл «… KZ.pptx»)</label>`;
+            info.style.display = 'block';
+            btn.disabled = false;
+            btn.innerText = result.kzOn ? 'Собрать презентации RU + KZ' : 'Собрать презентацию RU';
+        }
+        function tablePptxStartEdit(el) {
+            let result = tablePptxState[tablePptxLang];
+            if (!result || !result.free) return;
+            let st = result.starts[+el.dataset.k];
+            st[el.dataset.lg] = el.value;
+            let map = tablePptxStartsLoad();
+            map[st.src] = { ru: st.ru, kz: st.kz || '' };
+            tablePptxStartsSave(map);
+        }
+        function tablePptxKzToggle(on) {
+            let result = tablePptxState[tablePptxLang];
+            if (!result) return;
+            result.kzOn = on;
+            renderTablePptxLangUI();
         }
 
         function renderTablePptxSheetChoice(result) {
@@ -6431,14 +6488,20 @@ let isProcessing = false;
 
         async function runTablePptxExport() {
             let btn = document.getElementById('btnRunTablePptx');
+            let cur = tablePptxState[tablePptxLang];
+            let opts = null;
+            if (cur && cur.free) {
+                opts = { starts: cur.starts.map(st => ({ src: st.src, ru: st.ru, kz: st.kz || '' })),
+                         langs: cur.kzOn ? ['ru', 'kz'] : ['ru'] };
+            }
             btn.disabled = true;
             btn.innerText = 'Собираю...';
             let result;
             try {
-                result = await pywebview.api.table_pptx_export(tablePptxLang);
+                result = await pywebview.api.table_pptx_export(tablePptxLang, opts);
             } finally {
                 btn.disabled = false;
-                btn.innerText = 'Собрать презентацию';
+                renderTablePptxLangUI();
             }
 
             if (!result || result.error) {
@@ -6449,7 +6512,8 @@ let isProcessing = false;
             }
 
             let box = document.getElementById('tablePptxResult');
-            box.innerHTML = `${iconHTML('check-circle')} Готово — слайдов: <b>${result.slides}</b><br>${escapeHtml(result.path)}`;
+            box.innerHTML = `${iconHTML('check-circle')} Готово — слайдов: <b>${result.slides}</b>`
+                + (result.files || [result.path]).map(f => `<br>${escapeHtml(f)}`).join('');
             box.style.display = 'block';
             showToast(`Презентация сохранена: ${result.path}`);
         }

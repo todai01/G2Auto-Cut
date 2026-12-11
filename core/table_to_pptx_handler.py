@@ -86,6 +86,58 @@ AVG_CHAR_WIDTH_PT = 0.62
 EMU_PER_PT = 12700
 
 
+# Свободная таблица сумм (как в «Разборе записи переменных»): блоки столбцов через пустой
+# столбец, строка блока — фраза «Сумма к оплате | один миллион | пятьдесят одна | тысяча | сто | одна тенге».
+# Казахская презентация строится из чисел ячеек (core/num_words), начальные фразы — правит пользователь.
+FREE_SUM_CATS = ('million', 'hundred_thousand', 'hundred', 'thousand', 'tenge')
+FREE_KZ_DEFAULTS = {'сумма к оплате': 'Төленетін сома'}     # подсказка, пользователь проверяет и правит
+
+
+def free_cell_kz(cat):
+    """(класс, число) ячейки → казахский текст ячейки. Тысячи всегда «<число> мың» (бір мың)."""
+    from core.num_words import kz_words
+    cl, n = cat
+    if cl == 'million':
+        return f'{kz_words(n)} миллион'
+    if cl in ('thousand', 'hundred_thousand'):
+        return f'{kz_words(n)} мың'
+    if cl == 'tenge':
+        return f'{kz_words(n)} теңге'
+    return kz_words(n)
+
+
+def free_sums_read(grid):
+    """Сетка листа → {"phrases": [{"row", "block", "cells": [{"text", "cat"}]}], "starts": [текст]} или None,
+    если это не свободная таблица сумм. Тексты не-числовых ячеек (начальные фразы) — как в таблице."""
+    from core.raw_sums import rs_read_grid, rs_canon
+    try:
+        r = rs_read_grid(grid)
+    except Exception:
+        return None
+    orig = {}
+    for row in grid[1:]:
+        for v in row:
+            if v is not None and str(v).strip():
+                orig.setdefault(' '.join(rs_canon(v)), str(v).strip())
+    phrases, starts = [], []
+    for ph in r["phrases"]:
+        cells = []
+        for c in ph["cells"]:
+            cat = c.get("cat")
+            if cat and cat[0] in FREE_SUM_CATS:
+                cells.append({"text": c["text"], "cat": list(cat)})
+            else:
+                t = orig.get(c["text"], c["text"])
+                cells.append({"text": t, "cat": None})
+                if t not in starts:
+                    starts.append(t)
+        if any(c["cat"] for c in cells):
+            phrases.append({"row": ph["row"], "block": ph["block"], "cells": cells})
+    if len(phrases) < 3:
+        return None
+    return {"phrases": phrases, "starts": starts, "blocks": len({p["block"] for p in phrases})}
+
+
 class TableToPptxMixin:
     """«Таблица → PowerPoint» — построчный экспорт: каждая строка Excel
     становится отдельным слайдом, каждая ячейка — своим блоком текста на
@@ -167,6 +219,12 @@ class TableToPptxMixin:
             return {"error": "На выбранном листе не нашлось ни одной строки с данными (кроме заголовков)."}
 
         brand_idx, transcript_idx = self._table_pptx_find_brand_pair(headers)
+        if brand_idx is None and not self._table_pptx_detect_tier_lang(
+                headers, {i: i for i, h in enumerate(headers) if self._table_pptx_classify_tier(h)}):
+            grid = [list(r) for r in sheet.iter_rows(values_only=True)]
+            free = free_sums_read(grid)
+            if free:
+                return self._table_pptx_load_free(lang, path, sheet.title, free)
         tier_cols = {}
         for i, h in enumerate(headers):
             tier = self._table_pptx_classify_tier(h)
@@ -249,6 +307,75 @@ class TableToPptxMixin:
             "logic2_available": logic2_available,
             "ignored_columns": [headers[i] or '(без заголовка)' for i in sorted(blank_idxs)],
         }
+
+    def _table_pptx_load_free(self, lang, path, sheet_title, free):
+        if not hasattr(self, 'table_pptx_data'):
+            self.table_pptx_data = {}
+        self.table_pptx_data[lang] = {"path": path, "sheet": sheet_title, "free": free}
+        return {
+            "lang": lang, "file": os.path.basename(path), "sheet": sheet_title,
+            "free": True, "rows": len(free["phrases"]), "blocks": free["blocks"],
+            "starts": [{"ru": t, "kz": FREE_KZ_DEFAULTS.get(t.lower().strip(), '')} for t in free["starts"]],
+            "sample": [{"ru": ' | '.join(c["text"] for c in p["cells"]),
+                        "kz": ' | '.join(free_cell_kz(c["cat"]) if c["cat"] else '…' for c in p["cells"])}
+                       for p in free["phrases"][:1]],
+        }
+
+    def _table_pptx_free_segments(self, phrase, lang, start_map):
+        segs = []
+        for c in phrase["cells"]:
+            if c["cat"]:
+                text = free_cell_kz(c["cat"]) if lang == 'kz' else c["text"]
+                segs.append({"text": text, "font": FONT_SUM})
+            else:
+                text = (start_map.get(c["text"]) or {}).get(lang)
+                if text is None:
+                    text = c["text"]
+                if text.strip():
+                    segs.append({"text": text.strip(), "font": FONT_NORMAL})
+        return segs
+
+    def table_pptx_free_build(self, data, path, lang, starts=None):
+        """Презентация по свободной таблице сумм на языке lang ('ru' | 'kz'): слайд на фразу, блоки —
+        начальная фраза (как вписана в окне) и куски суммы, между ними «Пауза» / «Үзіліс»."""
+        start_map = {}
+        for st in starts or []:
+            if st and st.get("src") is not None:
+                start_map[st["src"]] = {"ru": st.get("ru", st["src"]), "kz": st.get("kz", '')}
+        prs = Presentation()
+        prs.slide_width = SLIDE_W
+        prs.slide_height = SLIDE_H
+        layout = prs.slide_layouts[6]
+        label = PAUSE_LABELS.get(lang, PAUSE_LABELS['ru'])
+        for ph in data["free"]["phrases"]:
+            self._table_pptx_render_segments(prs, layout, self._table_pptx_free_segments(ph, lang, start_map), label)
+        prs.save(path)
+        return len(data["free"]["phrases"])
+
+    def _table_pptx_export_free(self, data, starts, langs):
+        langs = [l for l in (langs or ['ru', 'kz']) if l in ('ru', 'kz')] or ['ru']
+        starts = starts or [{"src": t, "ru": t, "kz": FREE_KZ_DEFAULTS.get(t.lower().strip(), '')}
+                            for t in data["free"]["starts"]]
+        if 'kz' in langs:
+            miss = [s.get("src") for s in starts if not (s.get("kz") or '').strip()]
+            if miss:
+                return {"error": "Впишите казахский вариант начальной фразы: «" + "», «".join(miss) + "»."}
+        base = os.path.splitext(os.path.basename(data["path"]))[0]
+        picked = webview.windows[0].create_file_dialog(
+            webview.FileDialog.SAVE, save_filename=f'Слайды {base}.pptx', file_types=('PowerPoint files (*.pptx)',))
+        if not picked:
+            return {"error": "cancel"}
+        path = picked if isinstance(picked, str) else picked[0]
+        stem = path[:-5] if path.lower().endswith('.pptx') else path
+        files, slides = [], 0
+        try:
+            for lg in langs:
+                out = f'{stem} {lg.upper()}.pptx' if len(langs) > 1 else f'{stem}.pptx'
+                slides = self.table_pptx_free_build(data, out, lg, starts)
+                files.append(out)
+        except Exception as e:
+            return {"error": f"Не удалось собрать презентацию.\n\n{e}"}
+        return {"status": "ok", "path": files[0], "files": files, "slides": slides}
 
     @staticmethod
     def _table_pptx_cell_text(value):
@@ -420,10 +547,13 @@ class TableToPptxMixin:
             "fixed_tenge": fixed_tenge,
         }
 
-    def table_pptx_export(self, lang='ru'):
+    def table_pptx_export(self, lang='ru', opts=None):
         data = getattr(self, 'table_pptx_data', {}).get(lang)
         if not data:
             return {"error": f"Сначала загрузите Excel для языка «{lang.upper()}»."}
+        if data.get("free"):
+            opts = opts or {}
+            return self._table_pptx_export_free(data, opts.get("starts"), opts.get("langs"))
         rows = data['rows']
 
         picked = webview.windows[0].create_file_dialog(
@@ -556,7 +686,9 @@ class TableToPptxMixin:
         # «Пауза» без всякого толку. Свободное место, что осталось после
         # удаления пустых, уходит на центрирование того, что реально есть.
         segments = [s for s in segments if self._table_pptx_segment_has_content(s)]
+        self._table_pptx_render_segments(prs, layout, segments, pause_label)
 
+    def _table_pptx_render_segments(self, prs, layout, segments, pause_label):
         slide = prs.slides.add_slide(layout)
         bg = slide.background
         bg.fill.solid()

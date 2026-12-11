@@ -451,3 +451,17 @@ button:active{ transform: scale(0.98); }
 .tts-miss__name{ font-size: 12px; color: var(--text-dim); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .tts-miss__name b{ color: var(--text); }
 .tts-take.is-missing.is-current{ box-shadow: 0 0 0 2px #e5484d; }
+
+/* «Таблица → PowerPoint»: свободная таблица сумм — начальные фразы RU / KZ */
+.pptx-sect{ margin:14px 0 6px; font-weight:600; }
+.pptx-start{ display:grid; grid-template-columns:1fr; gap:6px 10px; padding:10px 12px; border-radius:13px;
+    background:var(--panel-raised); margin-bottom:8px; }
+.pptx-start__src{ grid-column:1 / -1; font-size:12px; opacity:.6; }
+.pptx-start__f{ display:flex; align-items:center; gap:8px; }
+.pptx-start__f span{ font-size:12px; font-weight:600; opacity:.7; width:22px; }
+.pptx-start__f input{ flex:1; min-width:0; width:auto; box-sizing:border-box; margin:0; padding:8px 10px; border-radius:10px; border:1px solid var(--border);
+    background:var(--screen); color:var(--text); font:inherit; }
+.pptx-start__f input:focus{ outline:none; border-color:var(--accent-primary); }
+.pptx-sample{ margin:6px 0 4px; font-size:13px; line-height:1.5; opacity:.85; }
+.pptx-sample b{ display:inline-block; width:26px; opacity:.6; }
+.pptx-kz{ display:flex; align-items:center; gap:8px; margin-top:10px; cursor:pointer; }

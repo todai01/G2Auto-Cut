@@ -118,6 +118,12 @@ Python-бэкенд + веб-интерфейс в окне pywebview (Windows, 
 - Классика: `phrase_handler.py` (Excel, нарезка), `variables_handler.py` (суммы, пакетная сборка),
   `constructor_handler.py` (конструктор), утилиты — `converter.py`, `clone_prep.py`,
   `filename_match_handler.py`, `table_to_pptx_handler.py`.
+- «Таблица → PowerPoint» и свободная таблица сумм (как в «Разборе»: блоки через пустой столбец, «Сумма к оплате | один миллион | …»;
+  без колонки марки и без тегов `<…_ru>`): `free_sums_read` (через `rs_read_grid`) → слайд на фразу (блоки по порядку), «тысяча» отдельной
+  ячейкой — в одном блоке с числом слева; начальные фразы (не-числовые ячейки) правятся в окне RU и KZ (`tablePptxRenderFree`,
+  `localStorage gvox_pptx_starts`; подсказка KZ — `FREE_KZ_DEFAULTS`, пустой KZ — ошибка); «Собрать презентации RU + KZ» —
+  `table_pptx_export(lang, {starts, langs})` → `<имя> RU.pptx` и `<имя> KZ.pptx`, KZ — из чисел ячеек (`free_cell_kz`: тысячи «бір мың»,
+  пауза «Үзіліс»). Тест — `tests/test_table_pptx_free.py`.
 - Синтез по таблице (утилита): `core/batch_synth.py` + окно `#bsynthOverlay` — Excel (шапка `<firstname>`…) →
   каждое значение готовым голосом по одному с паузой (строка за строкой, слева направо), спрашивает с какой строки
   и сколько; файлы `Синтез_<таблица>/<столбец>/<значение>.wav`, повтор значения — копия в `<столбец>_повторы(_2…)/`; голоса и языки — `SYNTH_PRESET_VOICES`, `SYNTH_LANGS`.
