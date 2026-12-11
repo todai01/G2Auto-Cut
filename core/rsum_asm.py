@@ -1268,14 +1268,29 @@ class RsumCtorMixin:
 
     DATE_SLOTS = (('day', 'день'), ('month', 'месяц'), ('year', 'год'))
 
-    def _ctor_files(self):
-        """Только поправленные куски — из «Финала» (то, что сохранено через «Сохранить сборку»): {класс: {число: путь}}."""
+    def _ctor_final(self):
+        """Поправленные куски — из «Финала» (то, что сохранено через «Сохранить сборку»): {класс: {число: путь}}."""
         from core.raw_sums import rs_final_dirs, rs_final_migrate, rs_sum_files
         out = self._asm_st().get("out")
         if not out or not os.path.isdir(out):
             return {}
         rs_final_migrate(out)
         return rs_sum_files(rs_final_dirs(out))
+
+    def _ctor_files(self):
+        """Куски конструктора: суммы — только из «Финала»; даты — «Финал» поверх сырых (сырой / синтезированный кусок можно
+        собрать с любым месяцем и отправить на «Обмен»). Подмена после «✦ Синтез» — `_ctor_override`. {класс: {число: путь}}."""
+        files = self._asm_files() if self._ctor_is_date() else self._ctor_final()
+        files = {c: dict(d) for c, d in files.items()}
+        for (c, n), p in (getattr(self, '_ctor_override', None) or {}).items():
+            if os.path.exists(p):
+                files.setdefault(c, {})[n] = p
+        return files
+
+    def _ctor_need(self, cat):
+        """Числа класса cat по таблице (для дат — чтобы в списке был и недостающий кусок: его можно синтезировать)."""
+        from core.rsum_audit import aud_expected
+        return aud_expected(self._asm_st().get("tdata")).get(cat, set())
 
     def _ctor_is_date(self):
         return self._rsum().get("kind") == 'date'
@@ -1331,7 +1346,7 @@ class RsumCtorMixin:
             n = int(v)
             p = (files.get(cat) or {}).get(n)
             if not p:
-                miss.append(f'{n} ({_lab}) — ещё не поправлен')
+                miss.append(f'{n} ({_lab}) — нет записи, «✦ Синтез»' if '|' in cat else f'{n} ({_lab}) — ещё не поправлен')
             out.append((cat, n, p))
         return out, miss
 
@@ -1340,12 +1355,18 @@ class RsumCtorMixin:
         if group:
             self._ctor_group = str(group)
         files = self._ctor_files()
+        fin = self._ctor_final()
         slots = []
         for c, l in self._ctor_slots():
-            nums = sorted(files.get(c) or {}, key=lambda n: (n == 0, n))
-            slot = {"cat": c, "label": l, "nums": nums}
-            if '|' in c:
-                slot["words"] = {str(n): aud_words(c, n) for n in nums}
+            have = set(files.get(c) or {})
+            if '|' in c:                                      # даты: и сырые, и недостающие по таблице (их — «✦ Синтез»)
+                nums = sorted(have | self._ctor_need(c))
+                slot = {"cat": c, "label": l, "nums": nums,
+                        "raw": [n for n in nums if n in have and n not in (fin.get(c) or {})],
+                        "miss": [n for n in nums if n not in have],
+                        "words": {str(n): aud_words(c, n) for n in nums}}
+            else:
+                slot = {"cat": c, "label": l, "nums": sorted(have, key=lambda n: (n == 0, n))}
             slots.append(slot)
         date = self._ctor_is_date()
         return {"kind": 'date' if date else 'sum', "groups": self._ctor_groups() if date else [],
@@ -1355,7 +1376,8 @@ class RsumCtorMixin:
         """Случайная сумма / дата из того, что поправлено (у каждого слота — любое число своего класса)."""
         import random
         opts = self.rsum_ctor_options()["slots"]
-        parts = [random.choice(o["nums"]) if o["nums"] else None for o in opts]
+        pool = [[n for n in o["nums"] if n not in set(o.get("miss") or [])] for o in opts]
+        parts = [random.choice(p) if p else None for p in pool]
         if not any(p is not None for p in parts):
             return {"error": "Поправленных кусков ещё нет — конструктор работает с тем, что сохранено через «Сохранить сборку»."}
         total, text = self._ctor_total([(o["cat"], p) if p is not None else None for o, p in zip(opts, parts)])
@@ -1472,6 +1494,50 @@ class RsumCtorMixin:
         except Exception:
             pass
         return {"ok": True}
+
+    def rsum_ctor_synth(self, parts, k, to_xchg=True):
+        """«✦ Синтез» у слота даты: кусок слота k (его число из parts) — синтезом голосом образца (начальная фраза + расшифровка,
+        `rsum_synth_sample`); нет образца — {"error": "need_sample"}. Куска не было — файл ложится к сырым кускам (как у «Синтезировать
+        недостающие»), был — синтез только во временном файле (сырой не трогается) и подменяет кусок в конструкторе. Потом, если to_xchg, —
+        вся дата конструктора на «Обмен» (`rsum_ctor_to_audacity`)."""
+        from core.raw_sums import rs_cat_dir
+        from core.rsum_audit import aud_words
+        from core.rsum_synth import rsum_synth_mark, rsum_synth_one
+        slots = self._ctor_slots()
+        k = int(k)
+        if not (0 <= k < len(slots)) or '|' not in slots[k][0]:
+            return {"error": "Синтез — только для кусков дат."}
+        v = (parts or [])[k] if k < len(parts or []) else None
+        if v in (None, '', '—'):
+            return {"error": "Выберите число в слоте."}
+        cat, n = slots[k][0], int(v)
+        smp = self.rsum_synth_sample()
+        if not smp.get("path") or not smp.get("text"):
+            return {"error": "need_sample"}
+        out = self._asm_st().get("out")
+        if not out or not os.path.isdir(out):
+            return {"error": "Нет папки кусков."}
+        files = self._ctor_files()
+        have = (files.get(cat) or {}).get(n)
+        like = have or next(iter((files.get(cat) or {}).values()), None)
+        if have:
+            dst = os.path.join(tempfile.gettempdir(), f'gvox_rsum_ctor_syn_{os.getpid()}_{time.time_ns()}', rs_cat_dir(cat), f'{n}.wav')
+        else:
+            dst = os.path.join(out, rs_cat_dir(cat), f'{n}.wav')
+        err = rsum_synth_one(self, smp["path"], smp["text"], aud_words(cat, n), dst, like)
+        if err:
+            return {"error": err}
+        if have:
+            self._ctor_override = {**(getattr(self, '_ctor_override', None) or {}), (cat, n): dst}
+        else:
+            rsum_synth_mark(out, cat, n)
+        res = {"ok": True, "synth": True, "cat": cat, "n": n, "words": aud_words(cat, n), "new": not have}
+        if to_xchg:
+            r = self.rsum_ctor_to_audacity(parts)
+            if r.get("error"):
+                return {**res, "xchg_error": r["error"]}
+            res.update({"xchg": True, "text": r.get("text"), "order": r.get("order")})
+        return res
 
     def rsum_ctor_to_audacity(self, parts):
         """Сумму конструктора — на «Обмен» (прежнее содержимое уберётся); дальше — правка и «Сохранить сборку»."""

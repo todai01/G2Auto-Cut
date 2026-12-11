@@ -5607,21 +5607,9 @@ let isProcessing = false;
             box.style.display = n ? 'flex' : 'none';
         }
         async function rsumSynthStart() {
-            let smp = await pywebview.api.rsum_synth_sample(), path = smp && smp.path;
-            if (path) {
-                let how = await showBeautifulChoice(`<b>Начальная фраза — образец голоса</b><br><br>${escapeHtml(path.split(/[\\/]/).pop())}`, 'Этот файл', 'Другой файл…', 'O');
-                if (!how) return;
-                if (how === 'alt') path = '';
-            }
-            if (!path) {
-                let f = await pywebview.api.rsum_synth_pick_sample();
-                if (!f || f.error) return;
-                path = f.path;
-            }
-            let ok = await showBeautifulConfirm(`<b>Расшифровка начальной фразы</b><br><br><span class="tts-dim">${escapeHtml(path.split(/[\\/]/).pop())}</span><br>Что именно сказано в записи — слово в слово:`
-                + `<br><br><textarea id="rsumSynthText" rows="3" style="width:100%">${escapeHtml(smp && smp.path === path ? smp.text || '' : '')}</textarea>`, 'Синтезировать', 'Отмена');
-            let text = ((document.getElementById('rsumSynthText') || {}).value || '').trim();
-            if (!ok) return;
+            let smp = await rsumSynthAskSample(await pywebview.api.rsum_synth_sample());
+            if (!smp) return;
+            let path = smp.path, text = smp.text;
             let r = await pywebview.api.rsum_synth_start(path, text);
             if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
             rsumSyn.st = r; rsumSynthRender(); rsumSynthPoll();
@@ -5818,9 +5806,16 @@ let isProcessing = false;
             let slotsEl = document.getElementById('rsumCtorSlots');
             slotsEl.classList.toggle('is-date', r.kind === 'date');
             // в списке: день и год — числом, месяц — названием («февраля»)
-            slotsEl.innerHTML = r.slots.map((o, k) =>
-                `<label class="rsum-ctor__slot rsum-chip--${String(o.cat).split('|').pop()}"><i>${escapeHtml(o.label)}</i><select data-k="${k}" onchange="rsumCtorSum()">`
-                + `<option value="">—</option>${o.nums.map(n => `<option value="${n}">${String(o.cat).endsWith('|month') && o.words ? escapeHtml(o.words[String(n)] || String(n)) : n}</option>`).join('')}</select></label>`).join('');
+            // даты: «13*» — сырой / синтезированный (ещё не поправлен), «13 — нет» — нет записи (её даёт «✦»)
+            slotsEl.innerHTML = r.slots.map((o, k) => {
+                let raw = new Set(o.raw || []), miss = new Set(o.miss || []);
+                let name = n => String(o.cat).endsWith('|month') && o.words ? escapeHtml(o.words[String(n)] || String(n)) : String(n);
+                return `<label class="rsum-ctor__slot rsum-chip--${String(o.cat).split('|').pop()}"><i>${escapeHtml(o.label)}</i>`
+                    + (String(o.cat).includes('|') ? `<button type="button" class="rsum-ctor__syn" data-k="${k}" onclick="event.preventDefault(); rsumCtorSynth(${k})" title="Синтез этого куска голосом диктора — и вся дата на «Обмен»">✦</button>` : '')
+                    + `<select data-k="${k}" onchange="rsumCtorSum()"><option value="">—</option>`
+                    + o.nums.map(n => `<option value="${n}"${miss.has(n) ? ' class="is-miss"' : ''}>${name(n)}${raw.has(n) ? '*' : miss.has(n) ? ' — нет' : ''}</option>`).join('')
+                    + `</select></label>`;
+            }).join('');
             rsumCtorSet(keep, keep.some(v => v != null));                  // числа играемой сборки (и сырые) не теряются при обновлении
         }
         function rsumCtorVals() { return [...document.querySelectorAll('#rsumCtorSlots select')].map(x => x.value === '' ? null : Number(x.value)); }
@@ -5922,6 +5917,55 @@ let isProcessing = false;
             rsumCtorSet(r.parts);
             rsumCtorPlay();
         }
+        // «✦» у слота даты: один кусок синтезом (образец — начальная фраза + расшифровка) и вся дата — на «Обмен»
+        async function rsumSynthAskSample(smp) {
+            let path = smp && smp.path;
+            if (path) {
+                let how = await showBeautifulChoice(`<b>Начальная фраза — образец голоса</b><br><br>${escapeHtml(path.split(/[\\/]/).pop())}`, 'Этот файл', 'Другой файл…', 'O');
+                if (!how) return null;
+                if (how === 'alt') path = '';
+            }
+            if (!path) {
+                let f = await pywebview.api.rsum_synth_pick_sample();
+                if (!f || f.error) return null;
+                path = f.path;
+            }
+            let ok = await showBeautifulConfirm(`<b>Расшифровка начальной фразы</b><br><br><span class="tts-dim">${escapeHtml(path.split(/[\\/]/).pop())}</span><br>Что именно сказано в записи — слово в слово:`
+                + `<br><br><textarea id="rsumSynthText" rows="3" style="width:100%">${escapeHtml(smp && smp.path === path ? smp.text || '' : '')}</textarea>`, 'Готово', 'Отмена');
+            let text = ((document.getElementById('rsumSynthText') || {}).value || '').trim();
+            if (!ok) return null;
+            return { path, text };
+        }
+        async function rsumCtorSynth(k) {
+            let vals = rsumCtorVals();
+            if (vals[k] == null) { showToast('Выберите число в слоте'); return; }
+            let btn = document.querySelector(`.rsum-ctor__syn[data-k="${k}"]`);
+            let call = () => pywebview.api.rsum_ctor_synth(vals, k, true);
+            if (btn) { btn.disabled = true; btn.classList.add('is-busy'); }
+            rsumAudSay('Синтезирую кусок…', true);
+            let r;
+            try {
+                r = await call();
+                if (r && r.error === 'need_sample') {
+                    let smp = await rsumSynthAskSample(await pywebview.api.rsum_synth_sample());
+                    if (!smp) { r = null; return; }
+                    let s = await pywebview.api.rsum_synth_set_sample(smp.path, smp.text);
+                    if (!s || s.error) { showBeautifulAlert('⚠️ ' + escapeHtml(s && s.error || 'Не получилось')); r = null; return; }
+                    r = await call();
+                }
+            } catch (e) { r = { error: String(e && e.message || e) }; }
+            finally {
+                if (btn) { btn.disabled = false; btn.classList.remove('is-busy'); }
+                rsumAudSay('', false);
+            }
+            if (!r) return;
+            if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+            await rsumCtorInit(); rsumCtorSet(vals, true);
+            rsumAsmRefresh();
+            if (r.xchg_error) { showBeautifulAlert(`Синтез «${escapeHtml(r.words)}» готов, но на «Обмен» не лёг:<br><br>${escapeHtml(r.xchg_error)}`); return; }
+            showToast(`✦ «${r.words}» синтезирован${r.new ? ' (лёг к сырым кускам)' : ''} — дата на «Обмене»: поправьте в Audacity и «Сохранить сборку»`, 7000);
+        }
+
         async function rsumCtorToAud() {
             let vals0 = rsumCtorVals();
             if (rsumRows.row != null && rsumRows.parts && rsumRows.parts.every((v, k) => (v ?? null) === (vals0[k] ?? null))) {

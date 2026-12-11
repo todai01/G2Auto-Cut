@@ -1508,6 +1508,7 @@
 :where(html[data-theme="light"]) .rsum-synth i{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .rsum-synth__err{ color: var(--accent-trash); }
 :where(html[data-theme="light"]) .rsum-arow__tag.is-synth{ color: var(--accent-primary); background: var(--tint-primary); }
+:where(html[data-theme="light"]) .rsum-ctor__syn{ border: 0; background: var(--tint-primary); color: var(--accent-primary); }
 
 /* ===== ручная часть (tools/light_extra.css) ===== */
 /* Ручная часть светлой темы GVox (дописывается в конец frontend/light.css генератором tools/make_light_css.py). */

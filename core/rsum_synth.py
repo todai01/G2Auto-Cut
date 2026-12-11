@@ -68,6 +68,54 @@ def rsum_synth_fit(raw, dst, like=None, ref_loud=None):
         rs_normalize_file(dst, ref_loud)
 
 
+rsum_synth_mark = _mark
+
+
+def rsum_synth_one(api, sample, sample_text, words, dst, like=None):
+    """Один кусок синтезом (ждёт до RSUM_SYNTH_WAIT): образец sample с расшифровкой sample_text, текст words → dst
+    (голос с запасом, формат как у like, громкость по образцу). → None или текст ошибки. Существующий dst не перезаписывается."""
+    from pydub import AudioSegment
+    if os.path.exists(dst):
+        return 'Файл уже есть.'
+    ref = os.path.join(tempfile.gettempdir(), f'gvox_rsum_ref1_{os.getpid()}_{time.time_ns()}.wav')
+    raw = os.path.join(tempfile.gettempdir(), f'gvox_rsum_syn1_{os.getpid()}_{time.time_ns()}.wav')
+    try:
+        seg = AudioSegment.from_file(sample)
+        seg.export(ref, format='wav')
+        try:
+            ref_loud = api._loudness(seg)
+        except Exception:
+            ref_loud = None
+        done, box = threading.Event(), {}
+
+        def job(worker):
+            try:
+                api._synth_request(worker, ref, sample_text, 'ru', words, raw)
+            except Exception as e:                      # noqa: BLE001
+                try:
+                    worker._close()
+                except Exception:
+                    pass
+                box["error"] = str(e)
+            finally:
+                done.set()
+        api._synth_worker_get().add(job, front=True)
+        if not done.wait(RSUM_SYNTH_WAIT):
+            return 'Сервис синтеза не ответил за 4 минуты.'
+        if box.get("error") or not os.path.exists(raw):
+            return 'Синтез не удался: ' + (box.get("error") or 'нет файла')
+        rsum_synth_fit(raw, dst, like, ref_loud)
+        return None
+    except Exception as e:                              # noqa: BLE001
+        return f'Синтез не удался: {e}'
+    finally:
+        for f in (ref, raw):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+
+
 class RsumSynthMixin:
     """Синтез недостающих кусков дат во вкладке «Аудит» окна разбора."""
 
@@ -87,6 +135,21 @@ class RsumSynthMixin:
         st = self._rsum()
         path = smp.get("path") if smp.get("path") and os.path.exists(smp["path"]) else (st.get("ctx_start") or '')
         return {"path": path if path and os.path.exists(path) else '', "text": smp.get("text") or ''}
+
+    def rsum_synth_set_sample(self, path, text):
+        """Запомнить образец (начальная фраза) и расшифровку — для «✦ Синтез» в конструкторе."""
+        path, text = str(path or ''), ' '.join(str(text or '').split())
+        if not path or not os.path.exists(path):
+            return {"error": "Файл начальной фразы не найден."}
+        if not text:
+            return {"error": "Нужна расшифровка начальной фразы — что именно в ней сказано."}
+        try:
+            os.makedirs(os.path.dirname(RSUM_SAMPLE_FILE), exist_ok=True)
+            with open(RSUM_SAMPLE_FILE, 'w', encoding='utf-8') as f:
+                json.dump({"path": path, "text": text}, f, ensure_ascii=False)
+        except OSError as e:
+            return {"error": str(e)}
+        return {"ok": True, "path": path, "text": text}
 
     def rsum_synth_pick_sample(self):
         import webview

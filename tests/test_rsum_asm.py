@@ -849,8 +849,8 @@ def test_dates_constructor(tmp_path, monkeypatch):
     rs_run(None, str(wav), table, st["out"], rec_words=rec)
     o = a.rsum_ctor_options()
     assert o["kind"] == 'date' and o["groups"] == ['DATE_FIRST', 'DATE_END'] and o["group"] == 'DATE_FIRST'
-    assert [x["label"] for x in o["slots"]] == ['день', 'месяц'] and all(not x["nums"] for x in o["slots"])   # «Финал» пуст
-    assert a.rsum_ctor_random().get("error")
+    assert [x["label"] for x in o["slots"]] == ['день', 'месяц']
+    assert all(x["nums"] == [1] and x["raw"] == [1] and not x["miss"] for x in o["slots"])   # «Финал» пуст — даты берут сырые («1*»)
     fin = os.path.join(st["out"], 'Финал', 'DATE_END')
     for sub, n in (('Дни', 1), ('Месяцы', 1), ('Годы', 2026)):
         os.makedirs(os.path.join(fin, sub), exist_ok=True)
@@ -861,3 +861,73 @@ def test_dates_constructor(tmp_path, monkeypatch):
     assert r["parts"] == [1, 1, 2026] and r["total"] is None and r["text"] == 'первого января две тысячи двадцать шестого года'
     a.player = type('P', (), {'play': lambda self, p: None, 'stop': lambda self: None})()
     assert a.rsum_ctor_play([1, 1, 2026])["text"].startswith('первого января')
+
+
+def test_dates_constructor_raw_and_synth_one(tmp_path, monkeypatch):
+    """Конструктор дат: сырой день с любым месяцем — на «Обмен»; недостающий день — «✦ Синтез» (образец спрашивается),
+    файл ложится к сырым, дата сразу на «Обмен»; синтез поверх существующего — только подмена, сырой не трогается."""
+    from harness import Api
+    from core.raw_sums import rs_out_dir, rs_run
+    import core.rsum_synth as rsyn
+    monkeypatch.setattr(rsyn, 'RSUM_SAMPLE_FILE', str(tmp_path / 'smp.json'))
+    grid = [['<DATE_FIRST>', None], ['первого', 'января'], ['второго', 'февраля'], ['тринадцатого', None]]
+    table = rs_read_grid(grid)
+    rec, words_t, t = [], [], 0.5
+    for p in table["phrases"][:2]:
+        for w in p["words"]:
+            rec.append((w, t, t + 0.35, 1.0))
+            words_t.append((t, t + 0.35))
+            t += 0.55
+        t += 1.0
+    wav = tmp_path / 'даты.wav'
+    write_wav16(str(wav), tone_track(words_t))
+    a = Api()
+    st = a._rsum()
+    st["audio"], st["out"], st["tdata"], st["kind"] = str(wav), rs_out_dir(str(wav)), table, 'date'
+    st["ctx_start"] = None
+    rs_run(None, str(wav), table, st["out"], rec_words=rec)
+    out = st["out"]
+    o = a.rsum_ctor_options()
+    day = o["slots"][0]
+    assert day["nums"] == [1, 2, 13] and day["miss"] == [13] and day["raw"] == [1, 2]
+    trimmed = tmp_path / 'срез.wav'
+    write_wav16(str(trimmed), tone_track([(0.05, 0.3)]), sr=8000)
+    fake = AudFake(str(trimmed))
+    a.audacity = fake
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    assert a.rsum_to_audacity().get("ok")
+    r = a.rsum_ctor_to_audacity([2, 1])                       # «второго января»: сырой день + месяц из другой строки
+    assert r.get("ok") and r["order"] == ['2', '1'], r
+    assert 'Синтез' in a.rsum_ctor_to_audacity([13, 1])["error"]
+
+    sent = []
+
+    def fake_req(worker, etalon, etalon_text, lang, text, dst):
+        sent.append((etalon_text, text))
+        write_wav16(dst, tone_track([(0.5, 0.9)], dur=1.6), sr=22050)
+
+    class W:
+        def add(self, job, front=False):
+            job(self)
+            return True
+
+        def _close(self):
+            pass
+    monkeypatch.setattr(a, '_synth_request', fake_req, raising=False)
+    monkeypatch.setattr(a, '_synth_worker_get', lambda: W(), raising=False)
+    assert a.rsum_ctor_synth([13, 1], 0)["error"] == 'need_sample'
+    smp = tmp_path / 'начало.wav'
+    write_wav16(str(smp), tone_track([(0.2, 1.0)]))
+    assert a.rsum_synth_set_sample(str(smp), 'Дата платежа').get("ok")
+    r = a.rsum_ctor_synth([13, 1], 0)
+    assert r.get("ok") and r["new"] and r.get("xchg") and r["order"] == ['13', '1'], r
+    assert sent == [('Дата платежа', 'тринадцатого')]
+    new = os.path.join(out, 'DATE_FIRST', 'Дни', '13.wav')
+    assert os.path.exists(new)
+    assert 13 not in a.rsum_ctor_options()["slots"][0]["miss"]
+    raw1 = os.path.join(out, 'DATE_FIRST', 'Дни', '1.wav')
+    h = hashlib.md5(open(raw1, 'rb').read()).hexdigest()
+    r = a.rsum_ctor_synth([1, 2], 0)                          # кусок есть — синтез только подменяет в конструкторе
+    assert r.get("ok") and not r["new"] and r.get("xchg"), r
+    assert hashlib.md5(open(raw1, 'rb').read()).hexdigest() == h
+    assert a._ctor_files()['DATE_FIRST|day'][1] != raw1

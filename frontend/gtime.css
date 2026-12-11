@@ -471,3 +471,11 @@ button:active{ transform: scale(0.98); }
 .rsum-synth i{ color:var(--text-dim); }
 .rsum-synth__err{ color:var(--accent-trash); font-size:12px; }
 .rsum-arow__tag.is-synth{ color:var(--accent-primary); background:var(--tint-primary); }
+
+/* конструктор дат: «✦» — синтез куска слота на «Обмен» */
+.rsum-ctor__slot{ position:relative; }
+.rsum-ctor__syn{ position:absolute; top:8px; right:10px; width:24px; height:22px; border:0; border-radius:7px; cursor:pointer;
+    background:var(--tint-primary); color:var(--accent-primary); font-size:12px; line-height:22px; padding:0; }
+.rsum-ctor__syn:hover{ filter:brightness(1.15); }
+.rsum-ctor__syn.is-busy{ animation:rsumSynPulse 1s ease-in-out infinite; }
+@keyframes rsumSynPulse{ 50%{ opacity:.35; } }
