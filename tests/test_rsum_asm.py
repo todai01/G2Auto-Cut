@@ -930,14 +930,21 @@ def test_dates_constructor_raw_and_synth_one(tmp_path, monkeypatch):
     r = a.rsum_ctor_synth([1, 2], 0)                          # кусок есть — синтез только подменяет в конструкторе
     assert r.get("ok") and not r["new"] and r.get("xchg"), r
     assert hashlib.md5(open(raw1, 'rb').read()).hexdigest() == h
-    assert a._ctor_files()['DATE_FIRST|day'][1] != raw1
+    assert a._ctor_files()['DATE_FIRST|day'][1] == raw1        # синтез поверх готового — только на «Обмен», прослушка — прежний кусок
+    fin = os.path.join(out, 'Финал', 'DATE_FIRST', 'Месяцы')
+    os.makedirs(fin, exist_ok=True)
+    shutil.copy(os.path.join(out, 'DATE_FIRST', 'Месяцы', '1.wav'), os.path.join(fin, '1.wav'))
+    assert a.rsum_ctor_synth([2, 1], 1).get("ok")              # пересинтез месяца, «Финал» не сохраняли
+    assert a._ctor_files()['DATE_FIRST|month'][1] == os.path.join(fin, '1.wav')   # прослушка — «Финал»
     # месяц не выбран: синтез без месяца, на «Обмене» один клип — сохраняется в «день»
     sent.clear()
     r = a.rsum_ctor_synth([2, None], 0)
     assert r.get("ok") and r["order"] == ['2'], r
     assert sent == [('Дата платежа', 'Дата платежа. второго.')]
+    fin_m = os.path.join(out, 'Финал', 'DATE_FIRST', 'Месяцы')
+    before_m = sorted(os.listdir(fin_m)) if os.path.isdir(fin_m) else []
     fake.set_clips('Обмен', [(0.2, 0.9)], names=['2'])
     ex = a.rsum_loop_export()
     assert ex.get("ok") and [x["cat"] for x in ex["saved"]] == ['DATE_FIRST|day'], ex
     assert os.path.exists(os.path.join(out, 'Финал', 'DATE_FIRST', 'Дни', '2.wav'))
-    assert not os.path.exists(os.path.join(out, 'Финал', 'DATE_FIRST', 'Месяцы'))
+    assert (sorted(os.listdir(fin_m)) if os.path.isdir(fin_m) else []) == before_m      # месяцы не тронуты

@@ -1279,7 +1279,8 @@ class RsumCtorMixin:
 
     def _ctor_files(self):
         """Куски конструктора: суммы — только из «Финала»; даты — «Финал» поверх сырых (сырой / синтезированный кусок можно
-        собрать с любым месяцем и отправить на «Обмен»). Подмена после «✦ Синтез» — `_ctor_override`. {класс: {число: путь}}."""
+        собрать с любым месяцем и отправить на «Обмен»; поправленный — всегда из «Финала»). Подмена `_ctor_override` — только на время
+        укладки «✦ Синтез» на «Обмен» (в прослушку синтез поверх готового не попадает). {класс: {число: путь}}."""
         files = self._asm_files() if self._ctor_is_date() else self._ctor_final()
         files = {c: dict(d) for c, d in files.items()}
         for (c, n), p in (getattr(self, '_ctor_override', None) or {}).items():
@@ -1536,13 +1537,18 @@ class RsumCtorMixin:
         if err:
             return {"error": err}
         if have:
-            self._ctor_override = {**(getattr(self, '_ctor_override', None) or {}), (cat, n): dst}
+            pass                                            # синтез поверх готового — только на «Обмен», не в прослушку
         else:
             rsum_synth_mark(out, cat, n)
         res = {"ok": True, "synth": True, "cat": cat, "n": n, "words": aud_words(cat, n), "new": not have,
                "said": info.get("text")}
         if to_xchg:
-            r = self.rsum_ctor_to_audacity(parts)
+            # подмена — ОДИН раз, только для этой укладки на «Обмен»: «Слушать» / кубик / «Все сборки» играют «Финал»
+            self._ctor_override = {(cat, n): dst} if have else {}
+            try:
+                r = self.rsum_ctor_to_audacity(parts)
+            finally:
+                self._ctor_override = {}
             if r.get("error"):
                 return {**res, "xchg_error": r["error"]}
             res.update({"xchg": True, "text": r.get("text"), "order": r.get("order")})
