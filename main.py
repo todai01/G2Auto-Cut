@@ -50,6 +50,7 @@ from core.raw_sums import RawSumsMixin
 from core.rsum_audacity import RsumAudacityMixin
 from core.rsum_asm import RsumAsmMixin, RsumCtorMixin
 from core.rsum_audit import RsumAuditMixin
+from core.rsum_synth import RsumSynthMixin
 from core.tts_varasm import TtsVarAsmMixin
 from core.tts_find import TtsFindMixin
 from core import project_state
@@ -65,7 +66,7 @@ from utils.ffmpeg_setup import ensure_ffmpeg
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, TtsVarAsmMixin, TtsFindMixin):
+class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, RsumSynthMixin, TtsVarAsmMixin, TtsFindMixin):
     def __init__(self):
         super().__init__()
 

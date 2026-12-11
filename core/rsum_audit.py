@@ -125,7 +125,9 @@ class RsumAuditMixin:
             auto = self._auto_pieces()                                     # автопринятые («Принять всё подрезанное») — метка «авто», X возвращает
         except Exception:
             auto = set()
-        classes, miss_total, have_total = [], 0, 0
+        from core.rsum_synth import rsum_synth_marks
+        synth = rsum_synth_marks(st["out"])                               # синтезированные куски дат — метка «синтез»
+        classes, miss_total, have_total, date_miss = [], 0, 0, 0
         for cat in aud_cats(list(need) + list(have)):
             want, got = need.get(cat, set()), have.get(cat, {})
             if not want and not got:
@@ -138,16 +140,19 @@ class RsumAuditMixin:
                     it["label"] = '0' if n == 0 else 'тенге'     # в списке вместо числа
                 if n in got:
                     p, src = got[n]
-                    it.update({"name": os.path.basename(p), "src": src, "dur": aud_dur(p), "auto": src == 'final' and (cat, n) in auto})
+                    it.update({"name": os.path.basename(p), "src": src, "dur": aud_dur(p), "auto": src == 'final' and (cat, n) in auto,
+                               "synth": src == 'raw' and (cat, n) in synth})
                 items.append(it)
             missing = [n for n in sorted(want) if n not in got]
             have_total += len([n for n in want if n in got])
             miss_total += len(missing)
+            if '|' in str(cat):
+                date_miss += len(missing)
             classes.append({"cat": cat, "label": aud_label(cat), "need": len(want), "have": len([n for n in want if n in got]),
                             "missing": missing, "extra": [n for n in sorted(got) if n not in want],
                             "final": len([1 for n in got if got[n][1] == 'final']), "items": items})
         return {"ok": True, "out": st["out"], "from_table": bool(st.get("tdata")), "classes": classes,
-                "missing_total": miss_total, "have_total": have_total}
+                "missing_total": miss_total, "have_total": have_total, "date_missing": date_miss}
 
     def rsum_audit_play(self, cat, n):
         """Сыграть кусок класса cat с числом n (тот, что стоит в сборках: «Финал» или сырой)."""

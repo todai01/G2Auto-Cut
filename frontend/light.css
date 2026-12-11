@@ -1505,6 +1505,9 @@
 :where(html[data-theme="light"]) .pptx-start{ background: var(--panel-raised); }
 :where(html[data-theme="light"]) .pptx-start__f input{ border: 1px solid var(--border); background: var(--screen); color: var(--text); }
 :where(html[data-theme="light"]) .pptx-start__f input:focus{ outline: none; border-color: var(--accent-primary); }
+:where(html[data-theme="light"]) .rsum-synth i{ color: var(--text-dim); }
+:where(html[data-theme="light"]) .rsum-synth__err{ color: var(--accent-trash); }
+:where(html[data-theme="light"]) .rsum-arow__tag.is-synth{ color: var(--accent-primary); background: var(--tint-primary); }
 
 /* ===== ручная часть (tools/light_extra.css) ===== */
 /* Ручная часть светлой темы GVox (дописывается в конец frontend/light.css генератором tools/make_light_css.py). */

@@ -465,3 +465,9 @@ button:active{ transform: scale(0.98); }
 .pptx-sample{ margin:6px 0 4px; font-size:13px; line-height:1.5; opacity:.85; }
 .pptx-sample b{ display:inline-block; width:26px; opacity:.6; }
 .pptx-kz{ display:flex; align-items:center; gap:8px; margin-top:10px; cursor:pointer; }
+
+/* «Аудит» разбора: синтез недостающих дат */
+.rsum-synth{ display:none; align-items:center; gap:10px; flex-wrap:wrap; margin:6px 0 8px; font-size:13px; }
+.rsum-synth i{ color:var(--text-dim); }
+.rsum-synth__err{ color:var(--accent-trash); font-size:12px; }
+.rsum-arow__tag.is-synth{ color:var(--accent-primary); background:var(--tint-primary); }

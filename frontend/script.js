@@ -5563,7 +5563,7 @@ let isProcessing = false;
             if (!r || r.error) {
                 rsumAud.data = null; chips.innerHTML = '';
                 miss.innerHTML = `<span class="tts-dim">${escapeHtml(r && r.error || 'Не получилось')}</span> <a href="#" onclick="rsumPickOut(); return false;">указать папку кусков…</a>`;
-                list.innerHTML = ''; return;
+                list.innerHTML = ''; rsumSynthRender(); return;
             }
             rsumAud.data = r;
             if (!r.classes.some(c => c.cat === rsumAud.cat)) rsumAud.cat = (r.classes.find(c => c.missing.length) || r.classes[0] || {}).cat || null;
@@ -5579,16 +5579,68 @@ let isProcessing = false;
                 ? `<div class="rsum-audit__bad"><b>Не хватает ${r.missing_total}:</b> ` + bad.map(c => `<span><u>${escapeHtml(c.label)}</u> ${rsumAuditMissText(c)}</span>`).join(' · ') + '</div>'
                 : `<div class="rsum-audit__ok">✓ Всё есть${r.from_table ? ' — по таблице' : ' — по стандартному набору'}: ${r.have_total} кусков</div>`)
                 + (extra.length ? `<div class="tts-dim">Вне таблицы: ` + extra.map(c => `${escapeHtml(c.label)} ${rsumRanges(c.extra)}`).join(' · ') + '</div>' : '');
+            rsumSynthRender();
             let c = r.classes.find(x => x.cat === rsumAud.cat);
             list.innerHTML = c ? c.items.map((it, k) => it.miss
                 ? `<div class="rsum-arow is-miss"><span></span><span class="rsum-arow__n">${escapeHtml(String(it.label ?? it.n))}</span><span class="rsum-arow__name">нет файла</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span></div>`
                 : `<div class="rsum-arow${it.extra ? ' is-extra' : ''}${k === rsumAud.cur ? ' is-cur' : ''}" data-k="${k}" onclick="rsumAuditPlay(${k})">`
                     + `<span class="rsum-arow__play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="rsum-arow__n">${escapeHtml(String(it.label ?? it.n))}</span>`
                     + `<span class="rsum-arow__name">${escapeHtml(it.name)}</span><span class="rsum-arow__w">${escapeHtml(it.words)}</span>`
-                    + `<span class="rsum-arow__tag${it.auto ? ' is-auto' : it.src === 'final' ? ' is-final' : ''}">${it.auto ? 'авто' : it.src === 'final' ? 'Финал' : 'сырой'}</span>`
+                    + `<span class="rsum-arow__tag${it.auto ? ' is-auto' : it.src === 'final' ? ' is-final' : it.synth ? ' is-synth' : ''}">${it.auto ? 'авто' : it.src === 'final' ? 'Финал' : it.synth ? 'синтез' : 'сырой'}</span>`
                     + `<span class="rsum-arow__d">${it.dur != null ? String(it.dur).replace('.', ',') + ' с' : ''}</span>`
                     + (it.auto ? `<button type="button" class="rsum-arow__x" title="Плохо — вернуть в работу (X): кусок уходит из «Финала», сборка снова придёт на «Обмен»" onclick="event.stopPropagation(); rsumAuditReject(${k})">✕</button>` : '<span></span>') + `</div>`).join('') : '';
         }
+        // Недостающие куски дат — синтезом: образец — начальная фраза (файл) + расшифровка от пользователя,
+        // каждый кусок — словами («тринадцатого», «января»); готовые ложатся к сырым кускам разбора (метка «синтез»).
+        let rsumSyn = { st: null, timer: null };
+        function rsumSynthRender() {
+            let box = document.getElementById('rsumSynth'); if (!box) return;
+            let r = rsumAud.data, s = rsumSyn.st;
+            if (s && s.running) {
+                box.innerHTML = `<span>✦ Синтез: <b>${s.done}</b> из ${s.total}${s.cur ? ` · <i>${escapeHtml(s.cur)}</i>` : ''}`
+                    + `${s.errors_n ? ` · <span class="rsum-synth__err">ошибок ${s.errors_n}</span>` : ''}</span>`
+                    + `<button type="button" class="btn-ghost btn-ghost--compact" onclick="rsumSynthStop()" ${s.stopping ? 'disabled' : ''}>${s.stopping ? 'Останавливаю…' : 'Стоп'}</button>`;
+                box.style.display = 'flex'; return;
+            }
+            let n = r && r.date_missing || 0;
+            box.innerHTML = n ? `<button type="button" class="btn-ghost btn-ghost--compact" onclick="rsumSynthStart()" title="Голосом диктора: образец — начальная фраза и её расшифровка">✦ Синтезировать недостающие даты (${n})</button>`
+                + (s && s.errors_n ? `<span class="rsum-synth__err" title="${escapeHtml((s.errors || []).join('\n'))}">прошлый раз ошибок: ${s.errors_n}</span>` : '') : '';
+            box.style.display = n ? 'flex' : 'none';
+        }
+        async function rsumSynthStart() {
+            let smp = await pywebview.api.rsum_synth_sample(), path = smp && smp.path;
+            if (path) {
+                let how = await showBeautifulChoice(`<b>Начальная фраза — образец голоса</b><br><br>${escapeHtml(path.split(/[\\/]/).pop())}`, 'Этот файл', 'Другой файл…', 'O');
+                if (!how) return;
+                if (how === 'alt') path = '';
+            }
+            if (!path) {
+                let f = await pywebview.api.rsum_synth_pick_sample();
+                if (!f || f.error) return;
+                path = f.path;
+            }
+            let ok = await showBeautifulConfirm(`<b>Расшифровка начальной фразы</b><br><br><span class="tts-dim">${escapeHtml(path.split(/[\\/]/).pop())}</span><br>Что именно сказано в записи — слово в слово:`
+                + `<br><br><textarea id="rsumSynthText" rows="3" style="width:100%">${escapeHtml(smp && smp.path === path ? smp.text || '' : '')}</textarea>`, 'Синтезировать', 'Отмена');
+            let text = ((document.getElementById('rsumSynthText') || {}).value || '').trim();
+            if (!ok) return;
+            let r = await pywebview.api.rsum_synth_start(path, text);
+            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
+            rsumSyn.st = r; rsumSynthRender(); rsumSynthPoll();
+        }
+        function rsumSynthPoll() {
+            clearTimeout(rsumSyn.timer);
+            rsumSyn.timer = setTimeout(async () => {
+                let prev = rsumSyn.st ? rsumSyn.st.done : 0, s;
+                try { s = await pywebview.api.rsum_synth_state(); } catch (e) { s = null; }
+                if (!s) return;
+                rsumSyn.st = s;
+                if (!s.running || s.done !== prev) await rsumAuditLoad(); else rsumSynthRender();
+                if (s.running) rsumSynthPoll();
+                else showToast(`Синтез: готово ${s.done} из ${s.total}${s.errors_n ? `, ошибок ${s.errors_n}` : ''}`);
+            }, 1500);
+        }
+        async function rsumSynthStop() { try { rsumSyn.st = await pywebview.api.rsum_synth_stop(); } catch (e) {} rsumSynthRender(); }
+
         function rsumAuditCat(cat) { rsumAuditStop(); rsumAud.cat = cat; rsumAud.cur = -1; rsumAuditNow(null); rsumAuditRender(); }
         function rsumAuditItems() { let c = rsumAud.data && rsumAud.data.classes.find(x => x.cat === rsumAud.cat); return c ? c.items : []; }
         function rsumAuditNow(it) {
