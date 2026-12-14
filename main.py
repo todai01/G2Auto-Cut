@@ -619,7 +619,39 @@ def _selftest():
     return 0 if ok_all else 1
 
 
+def _crash_log():
+    """Журнал вылетов: ~/.gvox/gvox_crash.log. faulthandler пишет стек всех потоков при падении внутри библиотек
+    (распознавание, звук — окно закрывается без сообщения), excepthook — необработанные ошибки потоков.
+    Каждый запуск — строка с временем и версией; файл не растёт больше ~1 МБ."""
+    import datetime
+    import faulthandler
+    import platform
+    import threading
+    import traceback
+    try:
+        d = os.path.join(os.path.expanduser('~'), '.gvox')
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, 'gvox_crash.log')
+        if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
+            os.replace(path, path + '.old')
+        f = open(path, 'a', encoding='utf-8', buffering=1)
+        f.write(f'\n=== запуск {datetime.datetime.now():%Y-%m-%d %H:%M:%S} · {" ".join(sys.argv[1:]) or "окно"} · '
+                f'{platform.platform()} · python {platform.python_version()}\n')
+        faulthandler.enable(f, all_threads=True)
+
+        def hook(args):
+            f.write(f'\n--- ошибка в потоке {getattr(args.thread, "name", "?")} {datetime.datetime.now():%H:%M:%S}\n')
+            traceback.print_exception(args.exc_type, args.exc_value, args.exc_traceback, file=f)
+        threading.excepthook = hook
+        sys.excepthook = lambda t, v, tb: (f.write(f'\n--- ошибка {datetime.datetime.now():%H:%M:%S}\n'),
+                                           traceback.print_exception(t, v, tb, file=f))
+        return f
+    except Exception:
+        return None
+
+
 if __name__ == '__main__':
+    _CRASH_LOG = _crash_log()
     _unblock_downloaded()
     if '--selftest' in sys.argv:
         sys.exit(_selftest())

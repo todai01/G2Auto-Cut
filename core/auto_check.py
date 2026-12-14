@@ -175,6 +175,30 @@ def score_candidates(heard, values, transcripts):
     return scored
 
 
+def _crash_note(msg):
+    """Строка в журнал вылетов (~/.gvox/gvox_crash.log): что делала программа перед падением, свободная память."""
+    try:
+        import datetime
+        free = ''
+        if os.name == 'nt':
+            import ctypes
+
+            class _MS(ctypes.Structure):
+                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
+                            ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                            ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
+                            ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong),
+                            ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
+            m = _MS()
+            m.dwLength = ctypes.sizeof(_MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                free = f' · свободно памяти {m.ullAvailPhys / 2**30:.1f} из {m.ullTotalPhys / 2**30:.1f} ГБ'
+        with open(os.path.join(os.path.expanduser('~'), '.gvox', 'gvox_crash.log'), 'a', encoding='utf-8') as f:
+            f.write(f'{datetime.datetime.now():%H:%M:%S} {msg}{free}\n')
+    except Exception:
+        pass
+
+
 class AutoCheckMixin:
 
     @staticmethod
@@ -253,6 +277,7 @@ class AutoCheckMixin:
             workers = 2 if cores >= 4 else 1
             threads = max(1, cores // workers)
         ensure_ct2_vocabulary(local)
+        _crash_note(f'загружаю модель {"KZ" if kz else "RU"}: {local or "из сети"}, потоков {threads}, очередей {workers}')
         try:
             model = WhisperModel(local or (KZ_MODEL if kz else DEFAULT_MODEL), device='cpu', compute_type='int8',
                                  cpu_threads=threads, num_workers=workers)

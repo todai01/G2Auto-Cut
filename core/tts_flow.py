@@ -1500,10 +1500,20 @@ class TtsFlowMixin:
             if i % 20 == 0:
                 self._tts_push({"stage": "cut", "done": i + 1, "total": len(ranges)})
 
+        from core.auto_check import _crash_note
         langs = self._tts_langs()
+        _crash_note(f'Из файла: {len(audio) / 60000:.1f} мин, {audio.frame_rate} Гц, {audio.channels} кан., '
+                    f'кусков {len(pieces)}, языки {",".join(langs) or "-"}')
         if len(langs) > 1:                                  # в таблице RU и KZ — запись слушают обе модели, фраза берётся из своего языка
             words_by = {}
-            for lg in langs:
+            for li, lg in enumerate(langs):
+                if li:                                      # прежняя модель больше не нужна — освободить память до загрузки следующей
+                    prev = '_asr_model_kz' if langs[li - 1] == 'kz' else '_asr_model'
+                    if getattr(self, prev, None) is not None:
+                        setattr(self, prev, None)
+                        import gc
+                        gc.collect()
+                        _crash_note(f'модель {langs[li - 1].upper()} выгружена')
                 self._tts_push({"stage": "model", "done": 0, "total": 0, "pass": lg.upper()})
                 model, err = self._auto_check_model(lg)
                 if err is NEED_MODEL:
@@ -1511,10 +1521,12 @@ class TtsFlowMixin:
                 if err:
                     return {"error": err}
                 self._tts_pass = lg.upper()
+                _crash_note(f'распознаю {lg.upper()}')
                 try:
                     _h, words_by[lg] = self._tts_transcribe([p[1] for p in pieces], 'kk' if lg == 'kz' else 'ru', model)
                 finally:
                     self._tts_pass = None
+                _crash_note(f'{lg.upper()} распознано')
                 if getattr(self, '_auto_check_stop', False):
                     return {"error": "Остановлено."}
             takes = self._tts_build_takes_multi(audio, pieces, words_by, st["units"], chunks_dir, path)
@@ -1525,7 +1537,9 @@ class TtsFlowMixin:
                 return {"error": "need_model_kz" if st["lang"] == 'kz' else "need_model"}
             if err:
                 return {"error": err}
+            _crash_note(f'распознаю {st["lang"]}')
             heards, words = self._tts_transcribe([p[1] for p in pieces], 'kk' if st["lang"] == 'kz' else 'ru', model)
+            _crash_note('распознано')
             takes = self._tts_build_takes(audio, pieces, words, st["units"], chunks_dir, path)
         st.update({"work_dir": work_dir, "raw_path": path, "index": 0, "takes": takes})
         st["index"] = self._tts_next(-1)
