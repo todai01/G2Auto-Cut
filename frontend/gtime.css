@@ -483,3 +483,7 @@ button:active{ transform: scale(0.98); }
 .rsum-synth__ctx input{ width:56px; padding:4px 6px; border-radius:8px; border:1px solid var(--border); background:var(--screen); color:var(--text); font:inherit; }
 .rsum-synth__prev{ margin-top:8px; font-size:13px; color:var(--text-dim); min-height:18px; }
 .rsum-synth__prev b{ color:var(--text); }
+
+/* суфлёр Студии: без «Дальше …», название файла крупнее и жирным */
+#ttsPromptNext{ display: none !important; }
+.stage-tts .tts-marks__name{ font-size: 16px; font-weight: 700; color: var(--text); max-width: 460px; }
