@@ -1408,6 +1408,39 @@ class RsumCtorMixin:
         tmp = {os.path.dirname(f) for _r, f, _l in items if os.path.basename(os.path.dirname(f)).startswith('gvox_rsum_draft_')}
         return [f for _r, f, _l in items], tmp
 
+    def _xchg_take(self, seq):
+        """Сборка seq лежит сейчас на «Обмене» в Audacity → её ТЕКУЩИЙ звук оттуда (с правками, ещё не сохранёнными):
+        вся дорожка от первого клипа до последнего, моно, во временный файл. → (путь, есть ли start / end среди клипов) или (None, False).
+        Audacity не запущен / на «Обмене» другая сборка / пусто — None (играем файлы как раньше)."""
+        try:
+            state = self._loop_load()
+            want = [(x["cat"], int(x["n"])) for x in seq if x.get("role") == 'piece']
+            on = None
+            for cand in (state.get("seq"), (state.get("l2") or {}).get("seq")):
+                if cand and [(x["cat"], int(x["n"])) for x in cand if x.get("role") == 'piece'] == want:
+                    on = cand
+                    break
+            if not on or not getattr(self, 'audacity', None):
+                return None, False
+            ti, clips, _end = self._loop_clips(TRACK_XCHG)
+            if ti is None or not clips:
+                return None, False
+            names = [str(n).lower() for n in (getattr(self, '_loop_clip_names', None) or [])]
+            has_ctx = any(n.startswith(('start', 'end')) for n in names)
+            tmp = os.path.join(tempfile.gettempdir(), f'gvox_rsum_xchg_{os.getpid()}_{time.time_ns()}.wav')
+            a = self.audacity
+            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+            a.send_command(f'SelectTime: Start={clips[0][0]:.3f} End={clips[-1][1]:.3f} RelativeTo=ProjectStart')
+            a.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')
+            for _ in range(50):
+                if os.path.exists(tmp) and os.path.getsize(tmp) > 44:
+                    time.sleep(0.05)
+                    return tmp, has_ctx
+                time.sleep(0.1)
+        except Exception:
+            pass
+        return None, False
+
     @staticmethod
     def _drop_dirs(dirs):
         for d in dirs:
@@ -1428,9 +1461,16 @@ class RsumCtorMixin:
             if x:
                 seq.append({"role": 'dup' if (x[0], x[1]) in seen else 'piece', "cat": x[0], "n": x[1], "path": x[2]})
                 seen.add((x[0], x[1]))
-        files, drafts = self._play_files(seq)                 # то, что ляжет на «Обмен», а не сырые куски
-        segs = [_pcm(f) for f in files]
-        self._drop_dirs(drafts)
+        xchg, has_ctx = self._xchg_take(seq)                  # эта сборка уже на «Обмене» — звучит то, что там сейчас (с правками в Audacity)
+        if xchg:
+            segs = [_pcm(xchg)]
+            os.remove(xchg)
+            if has_ctx:
+                start_ms = end_ms = 0                          # start / end уже на дорожке — второй раз не добавляем
+        else:
+            files, drafts = self._play_files(seq)             # то, что ляжет на «Обмен», а не сырые куски
+            segs = [_pcm(f) for f in files]
+            self._drop_dirs(drafts)
         rate = segs[0].frame_rate
         for key, ms, tail, at in (("ctx_start", start_ms, True, 0), ("ctx_end", end_ms, False, None)):
             p = st.get(key)
@@ -1447,7 +1487,7 @@ class RsumCtorMixin:
         self.player.stop()
         self.player.play(tmp)
         total, text = self._ctor_total(got)
-        return {"ok": True, "total": total, "text": text, "dur": len(audio) / 1000.0}
+        return {"ok": True, "total": total, "text": text, "dur": len(audio) / 1000.0, "xchg": bool(xchg)}
 
     @staticmethod
     def _ctx_cut(seg, ms, tail):
@@ -1481,9 +1521,16 @@ class RsumCtorMixin:
         seq = loop_seq(pieces)
         fin = os.path.normpath(rs_final_dir(st["out"])) + os.sep if st.get("out") else ''
         raw_n = len({(x["cat"], x["n"]) for x in seq if not os.path.normpath(x["path"]).startswith(fin)})
-        files, drafts = self._play_files(seq)                 # как на «Обмене»: с автоподрезкой по шаблону
-        segs = [_pcm(f) for f in files]
-        self._drop_dirs(drafts)
+        xchg, has_ctx = self._xchg_take(seq)                  # эта сборка на «Обмене» — звучит её текущий вид из Audacity
+        if xchg:
+            segs = [_pcm(xchg)]
+            os.remove(xchg)
+            if has_ctx:
+                start_ms = end_ms = 0
+        else:
+            files, drafts = self._play_files(seq)             # как на «Обмене»: с автоподрезкой по шаблону
+            segs = [_pcm(f) for f in files]
+            self._drop_dirs(drafts)
         rate = segs[0].frame_rate                             # частота — как у первого куска (не у start)
         for key, ms, tail, at in (("ctx_start", start_ms, True, 0), ("ctx_end", end_ms, False, None)):
             p = st.get(key)
@@ -1509,7 +1556,8 @@ class RsumCtorMixin:
             out["group"] = dg
         else:
             parts = [by.get('million'), by.get('hundred'), by.get('thousand'), by.get('hundred') if 'thousand' in by else None, by.get('tenge')]
-        out.update({"ok": True, "total": asm_total(pieces), "text": text, "dur": len(audio) / 1000.0, "raw": raw_n, "parts": parts})
+        out.update({"ok": True, "total": asm_total(pieces), "text": text, "dur": len(audio) / 1000.0, "raw": raw_n, "parts": parts,
+                    "xchg": bool(xchg)})
         return out
 
     def _rows_l1(self):

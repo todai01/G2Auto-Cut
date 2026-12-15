@@ -1019,3 +1019,20 @@ def test_dates_constructor_year_only(tmp_path, monkeypatch):
     assert ex.get("ok") and [x["cat"] for x in ex["saved"]] == ['DATE_END|year'], ex
     assert os.path.exists(os.path.join(fin, 'DATE_END', 'Годы', '2027.wav'))
     assert not os.path.exists(os.path.join(fin, 'DATE_FIRST'))                # дни / месяцы не тронуты
+
+
+def test_play_takes_current_exchange_from_audacity(setup):
+    """«Все сборки по порядку» / «Слушать»: сборка, что сейчас на «Обмене», звучит из Audacity — с правками, ещё не сохранёнными;
+    другая сборка — файлами, как раньше."""
+    from pydub import AudioSegment
+    a, st, fake = setup
+    played = []
+    a.player = type('P', (), {'play': lambda self, p: played.append(p), 'stop': lambda self: None})()
+    a.rsum_to_audacity()                                                            # на «Обмене» — сборка № 1 (строка 0)
+    fake.set_clips('Обмен', [(0.2, 1.0), (1.5, 1.9), (2.4, 2.8), (3.3, 3.7), (4.2, 4.5)], names=['1', '100', '1', '100', '1'])
+    r = a.rsum_ctor_play_row(0, 0, 0)                                               # без start / end — только «Обмен»
+    assert r.get("ok") and r["xchg"], r
+    assert abs(len(AudioSegment.from_file(played[-1])) - len(AudioSegment.from_file(fake.src))) <= 30    # звучит выгрузка «Обмена»
+    assert any(c.startswith('Export2:') for c in fake.cmds)
+    r2 = a.rsum_ctor_play_row(1, 0, 0)                                              # сборки № 2 на «Обмене» нет — файлы
+    assert r2.get("ok") and not r2["xchg"], r2
