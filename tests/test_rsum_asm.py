@@ -351,6 +351,13 @@ def test_previous_saved_piece_is_reference_and_changes_each_time(setup, tmp_path
     assert a._asm_ref('million', 54)[0] == 52 and abs(d54 - (600 + 20 + 30)) <= 120
     assert a._asm_ref('tenge', 5) is None                                                    # у класса нет ни одного поправленного — куски сырые
     assert item_path_unchanged(a, 'tenge', 5)
+    # прослушка = то, что ложится на «Обмен» (с автоподрезкой), а не сырой кусок; отметки ✂ / ⚠ панели не сбиваются
+    a._asm_trim_last, a._asm_ext_last = {('x', 1)}, set()
+    files, drafts = a._play_files([{"role": 'piece', "cat": 'million', "n": 53, "path": os.path.join(mil, '53.wav')}])
+    assert abs(len(AudioSegment.from_file(files[0])) - (600 + 20 + 30)) <= 120
+    assert a._asm_trim_last == {('x', 1)}
+    a._drop_dirs(drafts)
+    assert not any(os.path.exists(d) for d in drafts)
 
 
 def item_path_unchanged(a, cat, n):

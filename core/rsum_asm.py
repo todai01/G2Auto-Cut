@@ -1394,6 +1394,25 @@ class RsumCtorMixin:
         total, text = self._ctor_total([(o["cat"], p) if p is not None else None for o, p in zip(opts, parts)])
         return {"parts": parts, "total": total, "text": text}
 
+    def _play_files(self, seq):
+        """Файлы для прослушки — ТЕ ЖЕ, что лягут на «Обмен» (`_asm_items`: подрезка и громкость по предыдущему поправленному,
+        обрезанные разбором — из записи с запасом), а не сырые куски. Отметки ✂ / ⚠ панели сборок при этом не меняются.
+        → (список файлов по seq, папки черновиков — удалить после склейки)."""
+        keep = (getattr(self, '_asm_ext_last', set()), getattr(self, '_asm_trim_last', set()))
+        try:
+            items = self._asm_items(seq)
+        except Exception:
+            items = [(x["role"], x["path"], str(x["n"])) for x in seq]
+        finally:
+            self._asm_ext_last, self._asm_trim_last = keep
+        tmp = {os.path.dirname(f) for _r, f, _l in items if os.path.basename(os.path.dirname(f)).startswith('gvox_rsum_draft_')}
+        return [f for _r, f, _l in items], tmp
+
+    @staticmethod
+    def _drop_dirs(dirs):
+        for d in dirs:
+            shutil.rmtree(d, ignore_errors=True)
+
     def rsum_ctor_play(self, parts, start_ms=-1, end_ms=-1):
         """Послушать сумму: start · куски · end (короткие паузы), частота — как у первого куска."""
         from pydub import AudioSegment
@@ -1404,7 +1423,14 @@ class RsumCtorMixin:
         st = self._asm_st()
         if not any(x for x in got):
             return {"error": "Выберите хотя бы одно число."}
-        segs = [_pcm(x[2]) for x in got if x]
+        seen, seq = set(), []
+        for x in got:
+            if x:
+                seq.append({"role": 'dup' if (x[0], x[1]) in seen else 'piece', "cat": x[0], "n": x[1], "path": x[2]})
+                seen.add((x[0], x[1]))
+        files, drafts = self._play_files(seq)                 # то, что ляжет на «Обмен», а не сырые куски
+        segs = [_pcm(f) for f in files]
+        self._drop_dirs(drafts)
         rate = segs[0].frame_rate
         for key, ms, tail, at in (("ctx_start", start_ms, True, 0), ("ctx_end", end_ms, False, None)):
             p = st.get(key)
@@ -1455,14 +1481,16 @@ class RsumCtorMixin:
         seq = loop_seq(pieces)
         fin = os.path.normpath(rs_final_dir(st["out"])) + os.sep if st.get("out") else ''
         raw_n = len({(x["cat"], x["n"]) for x in seq if not os.path.normpath(x["path"]).startswith(fin)})
-        segs = [_pcm(x["path"]) for x in seq]
+        files, drafts = self._play_files(seq)                 # как на «Обмене»: с автоподрезкой по шаблону
+        segs = [_pcm(f) for f in files]
+        self._drop_dirs(drafts)
+        rate = segs[0].frame_rate                             # частота — как у первого куска (не у start)
         for key, ms, tail, at in (("ctx_start", start_ms, True, 0), ("ctx_end", end_ms, False, None)):
             p = st.get(key)
             if p and os.path.exists(p):
                 c = self._ctx_cut(_pcm(p), ms, tail)
                 if c is not None and len(c):
                     segs.insert(0, c) if at == 0 else segs.append(c)
-        rate = _pcm(seq[0]["path"]).frame_rate
         gap = AudioSegment.silent(60, frame_rate=rate)
         audio = AudioSegment.silent(0, frame_rate=rate)
         for i, sg in enumerate(segs):
