@@ -1410,8 +1410,11 @@ class RsumCtorMixin:
 
     def _xchg_take(self, seq):
         """Сборка seq лежит сейчас на «Обмене» в Audacity → её ТЕКУЩИЙ звук оттуда (с правками, ещё не сохранёнными):
-        вся дорожка от первого клипа до последнего, моно, во временный файл. → (путь, есть ли start / end среди клипов) или (None, False).
+        КАЖДЫЙ клип «Обмена» отдельно (Export2 по его границам), моно, во временные файлы — паузы между клипами,
+        которые программа ставит при укладке, не звучат: куски склеиваются так же, как файлы (60 мс).
+        → (список путей по порядку клипов, есть ли start / end среди клипов) или (None, False).
         Audacity не запущен / на «Обмене» другая сборка / пусто — None (играем файлы как раньше)."""
+        out = []
         try:
             state = self._loop_load()
             want = [(x["cat"], int(x["n"])) for x in seq if x.get("role") == 'piece']
@@ -1427,18 +1430,32 @@ class RsumCtorMixin:
                 return None, False
             names = [str(n).lower() for n in (getattr(self, '_loop_clip_names', None) or [])]
             has_ctx = any(n.startswith(('start', 'end')) for n in names)
-            tmp = os.path.join(tempfile.gettempdir(), f'gvox_rsum_xchg_{os.getpid()}_{time.time_ns()}.wav')
             a = self.audacity
-            a.send_command(f'SelectTracks: Track={ti} Mode=Set')
-            a.send_command(f'SelectTime: Start={clips[0][0]:.3f} End={clips[-1][1]:.3f} RelativeTo=ProjectStart')
-            a.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')
-            for _ in range(50):
-                if os.path.exists(tmp) and os.path.getsize(tmp) > 44:
-                    time.sleep(0.05)
-                    return tmp, has_ctx
-                time.sleep(0.1)
+            base = os.path.join(tempfile.gettempdir(), f'gvox_rsum_xchg_{os.getpid()}_{time.time_ns()}')
+            for j, (c0, c1) in enumerate(clips):
+                if c1 - c0 < 0.01:
+                    continue
+                tmp = f'{base}_{j:02d}.wav'
+                a.send_command(f'SelectTracks: Track={ti} Mode=Set')
+                a.send_command(f'SelectTime: Start={c0:.3f} End={c1:.3f} RelativeTo=ProjectStart')
+                a.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')
+                for _ in range(50):
+                    if os.path.exists(tmp) and os.path.getsize(tmp) > 44:
+                        time.sleep(0.05)
+                        out.append(tmp)
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError('нет выгрузки клипа')
+            if out:
+                return out, has_ctx
         except Exception:
             pass
+        for f in out:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
         return None, False
 
     @staticmethod
@@ -1463,8 +1480,9 @@ class RsumCtorMixin:
                 seen.add((x[0], x[1]))
         xchg, has_ctx = self._xchg_take(seq)                  # эта сборка уже на «Обмене» — звучит то, что там сейчас (с правками в Audacity)
         if xchg:
-            segs = [_pcm(xchg)]
-            os.remove(xchg)
+            segs = [_pcm(f) for f in xchg]                     # каждый клип «Обмена» отдельно — без пауз укладки
+            for f in xchg:
+                os.remove(f)
             if has_ctx:
                 start_ms = end_ms = 0                          # start / end уже на дорожке — второй раз не добавляем
         else:
@@ -1523,8 +1541,9 @@ class RsumCtorMixin:
         raw_n = len({(x["cat"], x["n"]) for x in seq if not os.path.normpath(x["path"]).startswith(fin)})
         xchg, has_ctx = self._xchg_take(seq)                  # эта сборка на «Обмене» — звучит её текущий вид из Audacity
         if xchg:
-            segs = [_pcm(xchg)]
-            os.remove(xchg)
+            segs = [_pcm(f) for f in xchg]                     # каждый клип «Обмена» отдельно — без пауз укладки
+            for f in xchg:
+                os.remove(f)
             if has_ctx:
                 start_ms = end_ms = 0
         else:

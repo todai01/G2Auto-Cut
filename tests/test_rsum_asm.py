@@ -1032,7 +1032,10 @@ def test_play_takes_current_exchange_from_audacity(setup):
     fake.set_clips('Обмен', [(0.2, 1.0), (1.5, 1.9), (2.4, 2.8), (3.3, 3.7), (4.2, 4.5)], names=['1', '100', '1', '100', '1'])
     r = a.rsum_ctor_play_row(0, 0, 0)                                               # без start / end — только «Обмен»
     assert r.get("ok") and r["xchg"], r
-    assert abs(len(AudioSegment.from_file(played[-1])) - len(AudioSegment.from_file(fake.src))) <= 30    # звучит выгрузка «Обмена»
-    assert any(c.startswith('Export2:') for c in fake.cmds)
+    one = len(AudioSegment.from_file(fake.src))
+    assert abs(len(AudioSegment.from_file(played[-1])) - (5 * one + 4 * 60)) <= 40    # каждый клип отдельно, склеены через 60 мс
+    assert sum(c.startswith('Export2:') for c in fake.cmds) >= 5
+    sel = [c for c in fake.cmds if c.startswith('SelectTime:')][-5:]
+    assert 'Start=1.500 End=1.900' in sel[1]                                         # по границам клипа, без пауз между ними
     r2 = a.rsum_ctor_play_row(1, 0, 0)                                              # сборки № 2 на «Обмене» нет — файлы
     assert r2.get("ok") and not r2["xchg"], r2
