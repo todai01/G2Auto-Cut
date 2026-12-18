@@ -19,6 +19,9 @@ import webview
 from pydub import AudioSegment
 
 from core.auto_check import _lat_to_cyr, _norm, _ratio
+
+_PTT = threading.local()      # отрезок «нажал Space → отпустил» (с пред- / послекатом), который сейчас разбирается
+
 from core.tts_flow import FIND_SCORE, LEAD_S, TTS_CHUNKS_DIR, TTS_DONE_DIR, TTS_VALUES_DIR, align_stream, end_word_ok, var_label
 from utils.wav_io import wav_concat
 
@@ -599,6 +602,7 @@ class TtsLiveMixin:
     def _tts_ptt_segment(self, rec, a_ms, b_ms, gen=None, pos=None):
         """pos — фраза суфлёра, которую читали (в режиме «не ждать» суфлёр
         уже ушёл дальше); None — текущая."""
+        _PTT.seg = (int(a_ms), int(b_ms))
         st = self._tts()
         live = self._tts_live
         if gen is None:
@@ -842,6 +846,10 @@ class TtsLiveMixin:
         take = {"file": os.path.join(TTS_CHUNKS_DIR, name), "start_ms": a0, "ms": 0,
                 "orig": [a0, b1], "raw": rec.path, "heard": heard, "listened": False, "chunk": n,
                 "unit": uid, "score": score, "status": status or ("ok" if score >= 0.85 else "doubt")}
+        seg = getattr(_PTT, 'seg', None)              # как записано: от нажатия Space до отпускания, без срезки
+        if seg:
+            take["ptt"] = [min(seg[0], a0), max(seg[1], b1)]
+            take["ptt_raw"] = rec.path
         if reuse:
             take["reuse"] = {"srcs": reuse["srcs"], "rec": sum(1 for x in reuse["pieces"] if x["kind"] == "rec"),
                              "pieces": len(reuse["pieces"])}
@@ -1579,6 +1587,7 @@ class TtsLiveMixin:
         return int(lo), int(hi)
 
     def _tts_live_force(self, rec, a_ms, b_ms, pos=None, status="manual", heard=None, move=True):
+        _PTT.seg = (int(a_ms), int(b_ms))
         st = self._tts()
         live = self._tts_live
         items = self._tts_prompt_items()

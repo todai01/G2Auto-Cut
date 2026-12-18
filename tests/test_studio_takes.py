@@ -155,6 +155,36 @@ def test_export_raw_with_pad_and_repeats(studio, tmp_path):
     assert os.path.exists(os.path.join(out, '_список.txt'))
     r2 = a.tts_export_raw(str(dst))                                    # второй раз — новая папка
     assert r2["dir"] != out and os.path.exists(os.path.join(out, base + '.wav'))
+
+
+def test_export_missing_as_recorded(studio, tmp_path):
+    """«Недостающие»: только фразы не из «Проверенных»; дубль — от нажатия Space до отпускания (ptt), без срезки;
+    дубль без отметки — по своим границам; ничего не перезаписано, сохранённые не выгружаются."""
+    from utils.wav_io import wav_layout
+    from core.tts_flow import clean_name
+    a, st, U, wd = studio
+    live = [t for t in st["takes"] if t.get("unit") is not None and not t.get("rejected")
+            and U[t["unit"]]["kind"] != "value"]
+    t0 = next(t for t in live if not os.path.exists(a._tts_target(U[t["unit"]])))        # ещё не в «Проверенных»
+    t1 = next(t for t in live if os.path.exists(a._tts_target(U[t["unit"]])))            # уже сохранена — мимо
+    lo, hi = t0["orig"]
+    t0["ptt"], t0["ptt_raw"] = [max(0, lo - 400), hi + 300], a._tts_raw(t0)
+    dst = tmp_path / 'нед'
+    dst.mkdir()
+    r = a.tts_export_missing(str(dst))
+    assert r["ok"], r
+    out = r["dir"]
+    names = os.listdir(out)
+    assert clean_name(U[t1["unit"]]["name"]) + '.wav' not in names
+    f0 = os.path.join(out, clean_name(U[t0["unit"]]["name"]) + '.wav')
+    _, _, size, block, rate = wav_layout(f0)
+    assert abs(size / block / rate * 1000 - (t0["ptt"][1] - t0["ptt"][0])) < 5      # нажатие → отпускание, байт в байт
+    lst = open(os.path.join(out, '_список.txt'), encoding='utf-8').read()
+    assert 'нажатие–отпускание' in lst
+    r2 = a.tts_export_missing(str(dst))
+    assert r2["dir"] != out and os.path.exists(f0)
+
+
 def test_level_env_for_meter():
     """Индикатор громкости «Сборки»: [RMS, пик] в дБ на каждые 25 мс — тишина −90, полная шкала у 0."""
     from pydub import AudioSegment

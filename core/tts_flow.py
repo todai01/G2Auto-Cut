@@ -1937,6 +1937,96 @@ class TtsFlowMixin:
 
     EXPORT_PAD_MS = 2000
 
+    def tts_export_missing(self, folder=None):
+        """«Недостающие»: фразы таблицы, которых ещё нет в «Проверенных», — все их дубли КАК ЗАПИСАНЫ:
+        от нажатия Space до отпускания (`ptt`), без автосрезки и правок, байт в байт из записи.
+        Дубль без отметки нажатия (из файла, старый) — его исходные границы как есть.
+        Новая папка «Недостающие_<дата>» внутри выбранной (ничего не перезаписывается); два языка — ru/ и kz/;
+        повторы — «_повторы»; «_список.txt»; фразы без единого дубля — «_нет_записи.txt»."""
+        st = self._tts()
+        wd = st.get("work_dir")
+        units = st.get("units") or []
+        if not units:
+            return {"error": "Таблица не загружена."}
+        done_ids = {u["id"] for u in units if wd and (os.path.exists(self._tts_target(u)) or (
+            u["kind"] == "piece" and not u.get("subdir")
+            and os.path.exists(os.path.join(wd, TTS_DONE_DIR, f"{u['name']}.wav"))))}
+        need = [u for u in units if u["kind"] != "value" and u.get("role") != "var" and u["id"] not in done_ids]
+        if not need:
+            return {"error": "Все фразы таблицы уже в «Проверенных» — недостающих нет."}
+        by_unit = {}
+        for t in st.get("takes", []):
+            if not t.get("rejected") and t.get("unit") is not None:
+                by_unit.setdefault(t["unit"], []).append(t)
+        if folder is None:
+            picked = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER, directory=wd or '')
+            if not picked:
+                return {"error": "cancel"}
+            folder = picked if isinstance(picked, str) else picked[0]
+        out = os.path.join(folder, "Недостающие_" + time.strftime("%Y-%m-%d_%H-%M"))
+        base_out, k = out, 2
+        while os.path.exists(out):
+            out, k = f"{base_out}_{k}", k + 1
+        os.makedirs(out)
+        split = len({self._tts_unit_lang(u["id"]) for u in need}) > 1
+        lines = ["файл\tдубль\tначало, с\tконец, с\tкак записано\tтекст"]
+        none, done, rep, flat, by_lang = [], 0, 0, 0, {}
+        for u in need:
+            takes = by_unit.get(u["id"], [])
+            lg = self._tts_unit_lang(u["id"])
+            if not takes:
+                none.append(((lg + '\t') if split else '') + f"{u['name']}\t{u.get('text', '')}")
+                continue
+            base = clean_name(u.get("name") or '') or f"фраза_{u['id'] + 1}"
+            best = max(takes, key=lambda t: (bool(t.get("approved")), t.get("score") or 0))
+            n = 2
+            for t in [best] + [x for x in takes if x is not best]:
+                main = t is best
+                sub = os.path.join(lg if split else '', '' if main else "_повторы").strip(os.sep)
+                name = base if main else f"{base}_{n}"
+                if not main:
+                    n += 1
+                os.makedirs(os.path.join(out, sub), exist_ok=True)
+                dst = os.path.join(out, sub, name + '.wav')
+                ptt = t.get("ptt")
+                raw = t.get("ptt_raw") if ptt else self._tts_raw(t)
+                if ptt:
+                    a, b = int(ptt[0]), int(ptt[1])
+                else:
+                    rng = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
+                    a, b = min(r[0] for r in rng), max(r[1] for r in rng)
+                ok = False
+                if raw and os.path.exists(raw) and b > a:
+                    ok = wav_slice(raw, dst, max(0, a), b)
+                    if not ok:
+                        try:
+                            seg = AudioSegment.from_file(raw)
+                            seg[max(0, a):min(b, len(seg))].export(dst, format="wav")
+                            ok = True
+                        except Exception:
+                            ok = False
+                if not ok:
+                    src = os.path.join(wd, t["file"]) if wd else t["file"]
+                    if not os.path.exists(src):
+                        continue
+                    shutil.copy2(src, dst)
+                    a = b = None
+                how = "нажатие–отпускание" if (ptt and a is not None) else ("границы дубля" if a is not None else "файл дубля")
+                flat += 0 if ptt and a is not None else 1
+                rel = (sub.replace(os.sep, '/') + '/' if sub else '') + name
+                lines.append(f"{rel}.wav\t{t.get('chunk', '')}\t{'' if a is None else round(a / 1000, 2)}"
+                             f"\t{'' if b is None else round(b / 1000, 2)}\t{how}\t{u.get('text', '')}")
+                done += 1
+                rep += 0 if main else 1
+                by_lang[lg] = by_lang.get(lg, 0) + 1
+        with open(os.path.join(out, "_список.txt"), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+        if none:
+            with open(os.path.join(out, "_нет_записи.txt"), 'w', encoding='utf-8') as f:
+                f.write('\n'.join(none) + '\n')
+        return {"ok": True, "dir": out, "count": done, "repeats": rep, "need": len(need), "no_take": len(none),
+                "not_ptt": flat, "langs": by_lang if split else {}}
+
     def tts_export_raw(self, folder=None, pad_ms=None):
         """«Выгрузить»: найденные дубли ленты (есть фраза, не удалены) — сырыми кусками ИСХОДНОЙ записи
         с запасом pad_ms (2 с) слева и справа, файл — название фразы (повтор — «_2», «_3»…).
