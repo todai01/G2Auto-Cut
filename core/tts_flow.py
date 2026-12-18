@@ -2020,6 +2020,12 @@ class TtsFlowMixin:
                         continue
                     shutil.copy2(src, dst)
                     a = b = None
+                try:                                      # 8 кГц / 16 бит / моно — как сдаются фразы (ffmpeg, без призвуков)
+                    tmp8 = dst[:-4] + '.8k.wav'
+                    self._tts_export_8k(AudioSegment.from_file(dst), tmp8)
+                    os.replace(tmp8, dst)
+                except Exception:
+                    pass
                 how = "нажатие–отпускание" if (ptt and a is not None) else ("границы дубля" if a is not None else "файл дубля")
                 flat += 0 if ptt and a is not None else 1
                 rel = (sub.replace(os.sep, '/') + '/' if sub else '') + name
