@@ -1937,6 +1937,9 @@ class TtsFlowMixin:
 
     EXPORT_PAD_MS = 2000
 
+    MISS_PAD_BEFORE_MS = 500      # «Недостающие»: запас до нажатия Space (сверх 250 мс предката)
+    MISS_PAD_AFTER_MS = 2000      # и после отпускания (сверх 350 мс) — конец фразы не срезается
+
     def tts_export_missing(self, folder=None):
         """«Недостающие»: фразы таблицы, которых ещё нет в «Проверенных», — все их дубли КАК ЗАПИСАНЫ:
         от нажатия Space до отпускания (`ptt`), без автосрезки и правок, байт в байт из записи.
@@ -1990,18 +1993,24 @@ class TtsFlowMixin:
                 dst = os.path.join(out, sub, name + '.wav')
                 ptt = t.get("ptt")
                 raw = t.get("ptt_raw") if ptt else self._tts_raw(t)
-                if ptt:
-                    a, b = int(ptt[0]), int(ptt[1])
-                else:
+                if ptt:                                   # нажатие → отпускание + запас (хвост последнего слова не режем)
+                    a, b = int(ptt[0]) - self.MISS_PAD_BEFORE_MS, int(ptt[1]) + self.MISS_PAD_AFTER_MS
+                else:                                     # без отметки нажатия — границы дубля с запасом, как «Выгрузить»
                     rng = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
-                    a, b = min(r[0] for r in rng), max(r[1] for r in rng)
+                    a = min(r[0] for r in rng) - self.EXPORT_PAD_MS
+                    b = max(r[1] for r in rng) + self.EXPORT_PAD_MS
+                a = max(0, a)
+                if raw and os.path.exists(raw):
+                    lay = wav_layout(raw)
+                    if lay:
+                        b = min(b, int(lay[2] / lay[3] / lay[4] * 1000))
                 ok = False
                 if raw and os.path.exists(raw) and b > a:
-                    ok = wav_slice(raw, dst, max(0, a), b)
+                    ok = wav_slice(raw, dst, a, b)
                     if not ok:
                         try:
                             seg = AudioSegment.from_file(raw)
-                            seg[max(0, a):min(b, len(seg))].export(dst, format="wav")
+                            seg[a:min(b, len(seg))].export(dst, format="wav")
                             ok = True
                         except Exception:
                             ok = False

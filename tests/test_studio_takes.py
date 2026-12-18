@@ -178,7 +178,10 @@ def test_export_missing_as_recorded(studio, tmp_path):
     assert clean_name(U[t1["unit"]]["name"]) + '.wav' not in names
     f0 = os.path.join(out, clean_name(U[t0["unit"]]["name"]) + '.wav')
     _, _, size, block, rate = wav_layout(f0)
-    assert abs(size / block / rate * 1000 - (t0["ptt"][1] - t0["ptt"][0])) < 5      # нажатие → отпускание, байт в байт
+    total = wav_layout(t0["ptt_raw"])
+    rec_ms = total[2] / total[3] / total[4] * 1000
+    want = min(rec_ms, t0["ptt"][1] + a.MISS_PAD_AFTER_MS) - max(0, t0["ptt"][0] - a.MISS_PAD_BEFORE_MS)
+    assert abs(size / block / rate * 1000 - want) < 5                               # нажатие → отпускание + запас, байт в байт
     lst = open(os.path.join(out, '_список.txt'), encoding='utf-8').read()
     assert 'нажатие–отпускание' in lst
     r2 = a.tts_export_missing(str(dst))
