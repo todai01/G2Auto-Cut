@@ -1514,6 +1514,16 @@
 :where(html[data-theme="light"]) .rsum-synth__prev{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .rsum-synth__prev b{ color: var(--text); }
 :where(html[data-theme="light"]) .stage-tts .tts-marks__name{ color: var(--text); }
+:where(html[data-theme="light"]) .listen-sim{ background: var(--panel); box-shadow: var(--shadow-panel); }
+:where(html[data-theme="light"]) .listen-sim__label{ color: var(--text-faint); }
+:where(html[data-theme="light"]) .listen-sim__item{ background: var(--panel-raised); border: 1px solid var(--border); }
+:where(html[data-theme="light"]) .listen-sim__item b{ color: var(--text); }
+:where(html[data-theme="light"]) .listen-sim__pct{ color: var(--accent); }
+:where(html[data-theme="light"]) .listen-sim__st{ color: var(--text-faint); }
+:where(html[data-theme="light"]) .listen-sim__st.is-miss{ color: #971216; }
+:where(html[data-theme="light"]) .listen-sim__st.is-ready, :where(html[data-theme="light"]) .listen-sim__st.is-done{ color: #19805a; }
+:where(html[data-theme="light"]) .listen-sim__st.is-busy{ color: #9a6f00; }
+:where(html[data-theme="light"]) .listen-sim__save{ border: none; background: #34d399; color: #0e1116; }
 
 /* ===== ручная часть (tools/light_extra.css) ===== */
 /* Ручная часть светлой темы GVox (дописывается в конец frontend/light.css генератором tools/make_light_css.py). */

@@ -176,6 +176,7 @@ function listenRender(light) {
         + '<span class="listen-arrow">→</span>' + part('var', 'имя', r && r.name, !!(r && r.path))
         + '<span class="listen-arrow">→</span>' + part('end', 'конец', LS.end, !!LS.end_path);
     listenRenderSynth();
+    listenSimilarEnsure();
     if (!light) lAsm = {};                               // волны начала / конца / имени — заново с диска: всегда как звучит
     listenAsmEnsure();
 }
@@ -1096,6 +1097,75 @@ async function listenSynthTake() {
     listenPlayChain();
 }
 async function listenSynthDrop() { LS = await pywebview.api.listen_synth_drop(LS.pos); listenRender(); }
+// ----- похожие фамилии (другое написание / язык): процент, прослушка в фразе, синтез, «Сохранить все версии» -----
+let lSim = null, lSimBusy = false;
+function listenSimilarEnsure(force) {
+    let box = lEl('listenSimilar');
+    if (!box) return;
+    if (!LS || LS.mode === 'phrase' || !LS.rows.length) { box.hidden = true; lSim = null; return; }
+    if (!force && lSim && lSim.k === LS.pos && lSim.n === LS.rows.length && lSim.lang === LS.lang) { listenSimilarRender(); return; }
+    if (lSimBusy) return;
+    lSimBusy = true;
+    let k = LS.pos, n = LS.rows.length, lang = LS.lang;
+    pywebview.api.listen_similar(k).then(r => {
+        lSimBusy = false;
+        if (!r || !LS || LS.pos !== k) { if (LS && LS.pos !== k) listenSimilarEnsure(); return; }
+        lSim = { ...r, n, lang };
+        listenSimilarRender();
+    }).catch(() => { lSimBusy = false; });
+}
+function listenSimilarRender() {
+    let box = lEl('listenSimilar');
+    if (!box) return;
+    if (!lSim || !lSim.items.length || !LS || LS.mode === 'phrase') { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    let st = x => x.synth === 'busy' ? '<span class="listen-sim__st is-busy">синтез…</span>'
+        : x.synth === 'ready' ? '<span class="listen-sim__st is-ready">синтез готов</span>'
+        : x.path ? `<span class="listen-sim__st ${x.done ? 'is-done' : ''}">${x.done ? 'сохранена' : 'запись'}</span>`
+        : '<span class="listen-sim__st is-miss">нет записи</span>';
+    let can = x => x.synth === 'ready' || !!x.path;
+    box.innerHTML = `<span class="listen-sim__label">Похожие фамилии</span>
+        <div class="listen-sim__list">${lSim.items.map(x => `<div class="listen-sim__item">
+            <b title="${escapeHtml(x.file || '')}">${escapeHtml(x.name)}</b><span class="listen-sim__pct">${x.pct}%</span>${st(x)}
+            <button type="button" class="btn-ghost btn-ghost--compact" onclick="listenSimPlay(${x.k})" ${can(x) ? '' : 'disabled'} title="В фразе: начало → ${escapeHtml(x.name)} → конец">&#9654;</button>
+            <button type="button" class="btn-ghost btn-ghost--compact" onclick="listenSimSynth(${x.k})" ${x.synth === 'busy' ? 'disabled' : ''} title="Синтез «${escapeHtml(x.name)}» выбранным голосом (по образцу — эталон — запись «${escapeHtml(lSim.name)}»)">&#10022; Синтез</button>
+        </div>`).join('')}</div>
+        <button type="button" class="listen-sim__save" onclick="listenSimSaveAll()" title="Сохранить «${escapeHtml(lSim.name)}» и все версии: готовый синтез встаёт файлом своей фамилии, запись без синтеза — отмечается сохранённой">Сохранить все версии (${lSim.items.length + 1})</button>`;
+}
+async function listenSimPlay(j) {
+    listenStopHead();
+    let r = await pywebview.api.listen_similar_play(j);
+    if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
+    lEl('listenPlayBtn').classList.add('is-playing');
+    lPlay = { t0: performance.now(), d: r.duration * 1000, mine: null };
+    setTimeout(() => { if (lPlay && performance.now() - lPlay.t0 >= lPlay.d - 50) listenStopHead(); }, r.duration * 1000);
+}
+async function listenSimSynth(j) {
+    if (!(await listenVoiceReady())) return;
+    let r = await pywebview.api.listen_similar_synth(j, LS.pos, lRow() && lRow().path ? listenPart('var') : null, LS.lang === 'uni' ? null : LS.lang);
+    if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
+    let pos = LS.pos; LS = r.state; LS.pos = pos;
+    listenMarkList(); listenSimilarEnsure(true);
+    showToast(`Синтез «${LS.rows[j] ? LS.rows[j].name : ''}» запущен — ▶ рядом с фамилией, когда будет готов`);
+}
+async function listenSimSaveAll() {
+    if (!lSim || !lSim.items.length) return;
+    let row = lRow();
+    if (row && row.path) {                                          // оригинал — как обычное «Сохранить» (с правкой на экране)
+        if (lEd && lEd.target === 'var' && lEd.path === row.path) { if (!(await listenSave(false))) return; }
+        else if (!row.done) await pywebview.api.listen_mark_done(row.path, true);
+    }
+    listenStopHead(); pywebview.api.listen_stop();
+    let r = await pywebview.api.listen_similar_save(lSim.items.map(x => x.k));
+    if (!r || r.error) { showToast(r && r.error || 'Не сохранилось'); return; }
+    let pos = LS.pos; LS = r.state; LS.pos = pos; lAsm = {};
+    listenRender(); listenSimilarEnsure(true);
+    let msg = `Сохранено: ${[row ? row.name : null, ...r.saved].filter(Boolean).join(', ')}`;
+    if (r.skipped.length) msg += ` · пропущено: ${r.skipped.join('; ')}`;
+    if (r.errors.length) msg += ` · ошибки: ${r.errors.join('; ')}`;
+    showToast(msg, 7000);
+}
+
 // Python → JS: синтез готов / ошибка
 function listenEvent(p) {
     if (!p) return;
@@ -1104,6 +1174,12 @@ function listenEvent(p) {
         if (LS) LS.variants = p.variants;
         if (isShown('stage5-listen')) listenRenderSynth();
         if (p.variants && !p.variants.running && p.variants.done >= p.variants.total) showToast(`Варианты готовы: ${p.variants.done} файлов — папки вариант_1 / 2 / 3`, 8000);
+        return;
+    }
+    if (p.stage === 'synth' && lSim && !p.taken && lSim.items.some(x => x.k === p.k)) {   // синтез похожей фамилии
+        let name = LS && LS.rows[p.k] ? LS.rows[p.k].name : '';
+        showToast(p.ok ? `Синтез «${name}» готов — ▶ рядом с фамилией` : `Синтез «${name}»: ${p.error}`, 4500);
+        if (isShown('stage5-listen')) { listenMarkList(); listenSimilarEnsure(true); }
         return;
     }
     if (p.stage === 'synth') {

@@ -487,3 +487,19 @@ button:active{ transform: scale(0.98); }
 /* суфлёр Студии: без «Дальше …», название файла крупнее и жирным */
 #ttsPromptNext{ display: none !important; }
 .stage-tts .tts-marks__name{ font-size: 16px; font-weight: 700; color: var(--text); max-width: 460px; }
+
+/* Прослушка: похожие фамилии (другое написание / язык) */
+.listen-sim{ width: 100%; max-width: 1180px; margin: 0 auto 8px; box-sizing: border-box; padding: 10px 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); }
+.listen-sim[hidden]{ display: none; }
+.listen-sim__label{ font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
+.listen-sim__list{ display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.listen-sim__item{ display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 10px; background: var(--panel-raised); border: 1px solid var(--border); }
+.listen-sim__item b{ font-weight: 600; color: var(--text); }
+.listen-sim__pct{ font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--accent); }
+.listen-sim__st{ font-size: var(--fs-xs); color: var(--text-faint); }
+.listen-sim__st.is-miss{ color: #e5484d; }
+.listen-sim__st.is-ready, .listen-sim__st.is-done{ color: #34d399; }
+.listen-sim__st.is-busy{ color: #fbbf24; }
+.listen-sim__save{ padding: 7px 14px; border-radius: 10px; border: none; background: #34d399; color: #0e1116; font: inherit; font-weight: 600; cursor: pointer; }
+.listen-sim__save:hover{ filter: brightness(1.06); }

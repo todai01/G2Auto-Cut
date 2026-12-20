@@ -1156,7 +1156,7 @@ class ListenMixin:
                 self._listen_render(ref["path"], ref.get("ranges"), float(ref.get("gain") or 0), float(ref.get("tempo") or 1)).export(etalon, format="wav")
             except Exception as e:
                 return None, None, f"Образец не собрался: {e}"
-            return etalon, row.get("text") or row["name"], None
+            return etalon, ref.get("text") or row.get("text") or row["name"], None     # ref["text"] — эталон с другой строки
         return None, None, None
 
     def _listen_synth_page(self, page, v, etalon, etalon_text, text, lang, raw):
