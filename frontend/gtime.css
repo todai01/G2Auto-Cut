@@ -495,6 +495,9 @@ button:active{ transform: scale(0.98); }
 .listen-sim__label{ font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
 .listen-sim__list{ display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
 .listen-sim__item{ display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 10px; background: var(--panel-raised); border: 1px solid var(--border); }
+.listen-sim__item{ cursor: pointer; }
+.listen-sim__item:hover{ border-color: rgba(91,140,255,.45); }
+.listen-sim__item.is-on{ border-color: #5b8cff; box-shadow: 0 0 0 1px #5b8cff inset; cursor: default; }
 .listen-sim__item b{ font-weight: 600; color: var(--text); }
 .listen-sim__pct{ font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--accent); }
 .listen-sim__st{ font-size: var(--fs-xs); color: var(--text-faint); }

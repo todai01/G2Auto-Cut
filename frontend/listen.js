@@ -1099,17 +1099,21 @@ async function listenSynthTake() {
 async function listenSynthDrop() { LS = await pywebview.api.listen_synth_drop(LS.pos); listenRender(); }
 // ----- похожие фамилии (другое написание / язык): процент, прослушка в фразе, синтез, «Сохранить все версии» -----
 let lSim = null, lSimBusy = false;
+// Группа — оригинал (anchor) и его похожие; переход по карточкам группы её не пересчитывает
+const listenSimGroup = () => lSim ? [lSim.k, ...lSim.items.map(x => x.k)] : [];
 function listenSimilarEnsure(force) {
     let box = lEl('listenSimilar');
     if (!box) return;
     if (!LS || LS.mode === 'phrase' || !LS.rows.length) { box.hidden = true; lSim = null; return; }
-    if (!force && lSim && lSim.k === LS.pos && lSim.n === LS.rows.length && lSim.lang === LS.lang) { listenSimilarRender(); return; }
+    let same = lSim && lSim.n === LS.rows.length && lSim.lang === LS.lang;
+    let inGroup = same && listenSimGroup().includes(LS.pos);
+    if (!force && same && (lSim.k === LS.pos || (inGroup && lSim.items.length))) { listenSimilarRender(); return; }
     if (lSimBusy) return;
     lSimBusy = true;
-    let k = LS.pos, n = LS.rows.length, lang = LS.lang;
+    let k = inGroup ? lSim.k : LS.pos, pos = LS.pos, n = LS.rows.length, lang = LS.lang;
     pywebview.api.listen_similar(k).then(r => {
         lSimBusy = false;
-        if (!r || !LS || LS.pos !== k) { if (LS && LS.pos !== k) listenSimilarEnsure(); return; }
+        if (!r || !LS || LS.pos !== pos) { if (LS && LS.pos !== pos) listenSimilarEnsure(); return; }
         lSim = { ...r, n, lang };
         listenSimilarRender();
     }).catch(() => { lSimBusy = false; });
@@ -1119,18 +1123,35 @@ function listenSimilarRender() {
     if (!box) return;
     if (!lSim || !lSim.items.length || !LS || LS.mode === 'phrase') { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
-    let st = x => x.synth === 'busy' ? '<span class="listen-sim__st is-busy">синтез…</span>'
+    let cur = k => LS.rows[k] || {};
+    let st = k => { let x = cur(k); return x.synth === 'busy' ? '<span class="listen-sim__st is-busy">синтез…</span>'
         : x.synth === 'ready' ? '<span class="listen-sim__st is-ready">синтез готов</span>'
         : x.path ? `<span class="listen-sim__st ${x.done ? 'is-done' : ''}">${x.done ? 'сохранена' : 'запись'}</span>`
-        : '<span class="listen-sim__st is-miss">нет записи</span>';
-    let can = x => x.synth === 'ready' || !!x.path;
+        : '<span class="listen-sim__st is-miss">нет записи</span>'; };
+    let can = k => cur(k).synth === 'ready' || !!cur(k).path;
+    let card = (k, name, tag) => `<div class="listen-sim__item ${k === LS.pos ? 'is-on' : ''}" onclick="listenSimOpen(${k})"
+            title="${k === LS.pos ? 'Сейчас на дорожке — правьте выше' : 'Открыть на дорожке: править запись (готовый синтез встанет на место записи)'}">
+            <b>${escapeHtml(name)}</b>${tag}${st(k)}
+            <button type="button" class="btn-ghost btn-ghost--compact" onclick="event.stopPropagation(); listenSimPlay(${k})" ${can(k) ? '' : 'disabled'} title="В фразе: начало → ${escapeHtml(name)} → конец">&#9654;</button>
+            <button type="button" class="btn-ghost btn-ghost--compact" onclick="event.stopPropagation(); listenSimSynth(${k})" ${cur(k).synth === 'busy' ? 'disabled' : ''} title="Синтез «${escapeHtml(name)}» выбранным голосом (по образцу — эталон — запись на дорожке)">&#10022; Синтез</button>
+        </div>`;
     box.innerHTML = `<span class="listen-sim__label">Похожие фамилии</span>
-        <div class="listen-sim__list">${lSim.items.map(x => `<div class="listen-sim__item">
-            <b title="${escapeHtml(x.file || '')}">${escapeHtml(x.name)}</b><span class="listen-sim__pct">${x.pct}%</span>${st(x)}
-            <button type="button" class="btn-ghost btn-ghost--compact" onclick="listenSimPlay(${x.k})" ${can(x) ? '' : 'disabled'} title="В фразе: начало → ${escapeHtml(x.name)} → конец">&#9654;</button>
-            <button type="button" class="btn-ghost btn-ghost--compact" onclick="listenSimSynth(${x.k})" ${x.synth === 'busy' ? 'disabled' : ''} title="Синтез «${escapeHtml(x.name)}» выбранным голосом (по образцу — эталон — запись «${escapeHtml(lSim.name)}»)">&#10022; Синтез</button>
-        </div>`).join('')}</div>
-        <button type="button" class="listen-sim__save" onclick="listenSimSaveAll()" title="Сохранить «${escapeHtml(lSim.name)}» и все версии: готовый синтез встаёт файлом своей фамилии, запись без синтеза — отмечается сохранённой">Сохранить все версии (${lSim.items.length + 1})</button>`;
+        <div class="listen-sim__list">${card(lSim.k, lSim.name, '<span class="listen-sim__pct">оригинал</span>')}${lSim.items.map(x => card(x.k, x.name, `<span class="listen-sim__pct">${x.pct}%</span>`)).join('')}</div>
+        <button type="button" class="listen-sim__save" onclick="listenSimSaveAll()" title="Сохранить все версии: на дорожке — с правкой, готовый синтез встаёт файлом своей фамилии, запись без синтеза — отмечается сохранённой">Сохранить все версии (${lSim.items.length + 1})</button>`;
+}
+// Клик по карточке: эта фамилия — на дорожку для правки (готовый синтез сначала встаёт на место её записи)
+async function listenSimOpen(k) {
+    if (!LS || k === LS.pos) return;
+    if (!(await listenLeave())) return;
+    let row = LS.rows[k];
+    if (row && row.synth === 'ready') {
+        let r = await pywebview.api.listen_synth_take(k);
+        if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
+        let pos = LS.pos; LS = r.state; LS.pos = pos;
+        showToast(`«${row.name}»: синтез на дорожке${row.path ? ' (прежняя запись — в «_до_правок»)' : ''}`);
+    }
+    if (lEd) lEd.saved = listenSnap();                    // уже спросили выше — второй раз не спрашивать
+    await listenGo(k);
 }
 async function listenSimPlay(j) {
     listenStopHead();
@@ -1156,7 +1177,7 @@ async function listenSimSaveAll() {
         else if (!row.done) await pywebview.api.listen_mark_done(row.path, true);
     }
     listenStopHead(); pywebview.api.listen_stop();
-    let r = await pywebview.api.listen_similar_save(lSim.items.map(x => x.k));
+    let r = await pywebview.api.listen_similar_save(listenSimGroup().filter(k => k !== LS.pos));
     if (!r || r.error) { showToast(r && r.error || 'Не сохранилось'); return; }
     let pos = LS.pos; LS = r.state; LS.pos = pos; lAsm = {};
     listenRender(); listenSimilarEnsure(true);
@@ -1176,7 +1197,7 @@ function listenEvent(p) {
         if (p.variants && !p.variants.running && p.variants.done >= p.variants.total) showToast(`Варианты готовы: ${p.variants.done} файлов — папки вариант_1 / 2 / 3`, 8000);
         return;
     }
-    if (p.stage === 'synth' && lSim && !p.taken && lSim.items.some(x => x.k === p.k)) {   // синтез похожей фамилии
+    if (p.stage === 'synth' && lSim && !p.taken && listenSimGroup().includes(p.k)) {   // синтез похожей фамилии
         let name = LS && LS.rows[p.k] ? LS.rows[p.k].name : '';
         showToast(p.ok ? `Синтез «${name}» готов — ▶ рядом с фамилией` : `Синтез «${name}»: ${p.error}`, 4500);
         if (isShown('stage5-listen')) { listenMarkList(); listenSimilarEnsure(true); }

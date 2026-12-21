@@ -1517,6 +1517,8 @@
 :where(html[data-theme="light"]) .listen-sim{ background: var(--panel); box-shadow: var(--shadow-panel); }
 :where(html[data-theme="light"]) .listen-sim__label{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .listen-sim__item{ background: var(--panel-raised); border: 1px solid var(--border); }
+:where(html[data-theme="light"]) .listen-sim__item:hover{ border-color: rgba(91, 140, 255, 0.45); }
+:where(html[data-theme="light"]) .listen-sim__item.is-on{ border-color: #5b8cff; box-shadow: 0 0 0 1px #5b8cff inset; }
 :where(html[data-theme="light"]) .listen-sim__item b{ color: var(--text); }
 :where(html[data-theme="light"]) .listen-sim__pct{ color: var(--accent); }
 :where(html[data-theme="light"]) .listen-sim__st{ color: var(--text-faint); }
