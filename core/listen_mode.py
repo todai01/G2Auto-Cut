@@ -32,7 +32,7 @@ LISTEN_FLAG_FILE = '.gvox_listen_flags.json'    # «исправить пото�
 LISTEN_LANG_DIRS = {'ru': 'ru', 'rus': 'ru', 'рус': 'ru', 'русский': 'ru',
                     'kz': 'kz', 'kk': 'kz', 'kaz': 'kz', 'каз': 'kz', 'қаз': 'kz', 'казахский': 'kz'}
 LISTEN_HEADER_WORDS = {'имя', 'имена', 'name', 'names', 'переменная', 'переменные', 'значение', 'значения',
-                       'фио', 'название', 'названия'}
+                       'фио', 'название', 'названия', 'фамилия', 'фамилии'}
 
 
 def listen_norm(name):
@@ -395,6 +395,7 @@ class ListenMixin:
             return {"error": "В таблице не нашлось фраз с названиями файлов." if ls["mode"] == 'phrase'
                     else "В таблице не нашлось названий."}
         ls["table"], ls["table_names"], ls["texts"] = path, by_lang, texts
+        ls["table_src"] = None if ls["mode"] == 'phrase' else self._listen_table_src
         ls["rows"], ls["pos"], ls["synth"] = [], 0, {}
         self._listen_match()
         return {**self.listen_state(), "column": col, "skipped": skipped}
@@ -489,15 +490,18 @@ class ListenMixin:
                 if not col:
                     continue
                 vals = list(col.values())
-                score = (sum(1 for v in vals if any(k in index for k in listen_keys(v))), len(vals))
+                score = (sum(1 for v in vals if any(k in index for k in listen_keys(v))), head is not None, len(vals))  # при равных совпадениях — колонка с шапкой «Фамилия»
                 cands.append({"sheet": ws.title, "c": c, "col": col, "score": score,
+                              "named": head is not None or any(t in LISTEN_LANG_DIRS or t in ('аты', 'есімі', 'тегі')
+                                                               for t in re.split(r'[\W_]+', h.lower())),
                               "lang": self._listen_col_lang(head, vals),
                               "label": f"{ws.title} · колонка {chr(65 + c) if c < 26 else c + 1}"})
         wb.close()
         if not cands:
             return {}, None
         best = max(cands, key=lambda x: x["score"])
-        same = [x for x in cands if x["sheet"] == best["sheet"]]
+        # У колонки имён есть шапка («Фамилия») — соседняя без такой шапки («Отдел») не считается её вторым языком
+        same = [x for x in cands if x["sheet"] == best["sheet"] and (x["named"] or not best["named"])]
         rows = sorted(best["col"])
         out = {}
         for lang in ('ru', 'kz'):
@@ -507,6 +511,7 @@ class ListenMixin:
                 own = None
             own = own or max((x for x in same if x["lang"] == lang), key=lambda x: x["score"], default=None) or best
             out[lang] = [own["col"].get(i) or best["col"][i] for i in rows]
+        self._listen_table_src = {"sheet": best["sheet"], "rows": rows}       # откуда строки — для «Разделить» (номера с 0)
         labels = sorted({x["label"] for x in (best, *[x for x in same if x["lang"] in ('ru', 'kz')])})
         return out, ' / '.join(labels) if len(labels) > 1 else best["label"]
 

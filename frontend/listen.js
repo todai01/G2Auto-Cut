@@ -843,6 +843,32 @@ function listenSrcAt(t) {
     return null;
 }
 
+// ----- «Разделить»: таблица → части на сотрудников, похожие фамилии — в одной части -----
+async function listenSplit() {
+    if (!LS || !LS.table) { showToast('Сначала откройте таблицу'); return; }
+    let n = 3; try { n = +localStorage.getItem('gvox_listen_split') || 3; } catch (e) {}
+    let go = showBeautifulConfirm(`<b>Разделить таблицу</b><br><br>«${escapeHtml(LS.table)}»<br><br>`
+        + `<div class="bsynth-ask"><label>Сколько сотрудников<input type="number" id="listenSplitN" min="2" max="50" value="${n}" onkeydown="if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); closeCustomAlert(true); }"></label></div><br>`
+        + '<span class="tts-dim">Похожие фамилии («Умит» и «Үмит») останутся в одной части. Сама таблица не меняется.</span>', 'Разделить', 'Отмена');
+    let inp = lEl('listenSplitN');
+    if (inp) { inp.focus(); inp.select(); }
+    if (!(await go)) return;
+    n = Math.round(+inp.value || 0);
+    let r = await pywebview.api.listen_split_table(n);
+    if (!r || r.error === 'cancel') return;
+    if (r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+    try { localStorage.setItem('gvox_listen_split', n); } catch (e) {}
+    let open = await showBeautifulConfirm(`<b>Готово: частей ${r.parts.length}, фамилий ${r.total}</b><br><br>`
+        + r.parts.map((x, k) => `Часть ${k + 1} — <b>${x}</b>`).join('<br>') + '<br><br>'
+        + (r.torn ? `Очень длинный ряд похожих пришлось разделить: разошлись пары — <b>${r.torn}</b>. Например: ${r.torn_names.slice(0, 3).map(escapeHtml).join('; ')}. `
+            + 'Все — в «_разошлись.txt». Одинаковые по звучанию — вместе.'
+            : 'Все похожие фамилии — в одной части.')
+        + (r.parts.length < r.asked ? '<br>Частей меньше, чем просили: иначе разошлись бы похожие.' : '')
+        + (r.no_name ? `<br>Строк без фамилии: ${r.no_name} — в части не вошли.` : '')
+        + `<br><br><span class="tts-dim">${escapeHtml(r.dir)}</span>`, 'Открыть папку', 'Закрыть');
+    if (open) pywebview.api.audit_open_folder(r.dir);
+}
+
 // ----- финальная папка для сдачи -----
 async function listenExport() {
     if (!LS || !LS.rows.length) { showToast('Сначала откройте папку и таблицу'); return; }

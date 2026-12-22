@@ -46,6 +46,7 @@ from core.clone_prep import ClonePrepMixin
 from core.audit_fix import AuditFixMixin
 from core.listen_mode import ListenMixin
 from core.listen_similar import ListenSimilarMixin
+from core.listen_split import ListenSplitMixin
 from core.batch_synth import BatchSynthMixin
 from core.raw_sums import RawSumsMixin
 from core.rsum_audacity import RsumAudacityMixin
@@ -67,7 +68,7 @@ from utils.ffmpeg_setup import ensure_ffmpeg
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, ListenSimilarMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, RsumSynthMixin, TtsVarAsmMixin, TtsFindMixin):
+class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, ListenSimilarMixin, ListenSplitMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, RsumSynthMixin, TtsVarAsmMixin, TtsFindMixin):
     def __init__(self):
         super().__init__()
 
