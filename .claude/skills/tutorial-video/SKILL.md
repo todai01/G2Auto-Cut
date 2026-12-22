@@ -20,6 +20,7 @@ description: Переснять ролики обучения GVox (frontend/tut
 | c_ctor.py | constructor |
 | c_vars.py | vars_ready, vars_batch |
 | c_listen.py | listen (синтез — на `tools/demo/mock_synth.html`, запускать через `xvfb-run -a`) |
+| c_listen_split.py | отдельный mp4 «как разделить материал на сотрудников» (сборка «Прослушка») → `tools/demo/_work/listen_split.mp4`, не урок |
 | c_cut.py | cut_wav |
 | c_utils.py | rename_match, pptx, converter, clone, strip |
 
