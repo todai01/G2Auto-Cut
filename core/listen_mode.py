@@ -42,6 +42,16 @@ def listen_norm(name):
     return re.sub(r'[\W_]+', '', s.lower().replace('ё', 'е'))
 
 
+def listen_with_tail(text, tail):
+    """Имя + «в конце» для синтеза: «Гизат» + «?» → «Гизат?», «Гизат.» + «?» → «Гизат?», «Гизат» + «это вы?» → «Гизат это вы?»."""
+    text, tail = str(text or '').strip(), str(tail or '').strip()
+    if not text or not tail or text.endswith(tail):
+        return text
+    if re.match(r'\w', tail) or tail[0] in '—–-("«':
+        return f'{text} {tail}'
+    return (text.rstrip('.!?…,;: ') or text) + tail
+
+
 _NUM_WORDS = {}
 for _n, _ws in enumerate((
         'ноль нуль нөл', 'один одна одно одну бір', 'два две екі', 'три үш', 'четыре төрт', 'пять бес', 'шесть алты', 'семь жеті',
@@ -293,7 +303,7 @@ class ListenMixin:
         if not os.path.isdir(path):
             return {"error": "Папка не найдена."}
         self._listen_set_folder(path)
-        self._ls()["qmark"] = True                  # имена синтезируются с «?» (флажок можно снять на панели синтеза)
+        self._ls()["tail"] = '?'                    # имена синтезируются с «?» (поле «в конце» на панели синтеза)
         self._ls()["autosynth"] = True              # и сами, по мере прослушки (флажок «авто-синтез» на панели синтеза)
         return self.listen_state()
 
@@ -649,7 +659,7 @@ class ListenMixin:
             "split": bool(ls["lang_dirs"]),
             "tpl": {"from": ls["tpl"]["from"]} if ls.get("tpl") else None, "voice": ls.get("voice"),
             "sample": (lambda s: {"name": os.path.basename(s["path"]), "text": s["text"]} if s else None)(self._listen_sample()),
-            "qmark": bool(ls.get("qmark")), "autosynth": bool(ls.get("autosynth")), "variants": self._listen_variants_state(), "synth_busy": sum(1 for s in ls["synth"].values() if s.get("status") == 'busy'),
+            "tail": ls.get("tail") or '', "autosynth": bool(ls.get("autosynth")), "variants": self._listen_variants_state(), "synth_busy": sum(1 for s in ls["synth"].values() if s.get("status") == 'busy'),
             "flagged": self._listen_flagged(),
             "rows": [self._listen_row(k) for k in range(len(rows))],
             "found": sum(1 for r in rows if r["path"]),
@@ -1132,9 +1142,9 @@ class ListenMixin:
             pass
         return self.listen_set_voice(-2)
 
-    def listen_set_qmark(self, on):
-        """«?» в конце имени при синтезе («Гизат?») — интонация вопроса нужна сервису."""
-        self._ls()["qmark"] = bool(on)
+    def listen_set_tail(self, text):
+        """Что добавлять в конце каждого имени при синтезе: «?», «!», «…» или слова («это вы?»). Пусто — ничего."""
+        self._ls()["tail"] = ' '.join(str(text or '').split())[:200]
         return self.listen_state()
 
     def _listen_etalon(self, k, ref=None):
@@ -1223,7 +1233,7 @@ class ListenMixin:
         for i in range(1, n + 1):
             os.makedirs(os.path.join(root, self.LISTEN_VARIANT_DIR.format(i)), exist_ok=True)
         with open(os.path.join(root, 'имена.json'), 'w', encoding='utf-8') as f:
-            json.dump({"names": names, "stems": stems, "variants": n, "lang": lang, "qmark": bool(ls.get("qmark")),
+            json.dump({"names": names, "stems": stems, "variants": n, "lang": lang, "tail": ls.get("tail") or '',
                        "voice": v.get("label"), "created": _t.strftime('%Y-%m-%d %H:%M')}, f, ensure_ascii=False, indent=1)
         path_of = lambda i, vi: os.path.join(root, self.LISTEN_VARIANT_DIR.format(vi), f"{stems[i]}.wav")
         todo = [i for i in range(len(names)) if not all(os.path.exists(path_of(i, vi)) for vi in range(1, n + 1))]
@@ -1255,7 +1265,7 @@ class ListenMixin:
                     if st["stop"]:
                         return
                     page = worker.page_ready()
-                    text = names[i] if not ls.get("qmark") or names[i].endswith('?') else names[i].rstrip('.!,;: ') + '?'
+                    text = listen_with_tail(names[i], ls.get("tail"))
                     for vi in range(1, n + 1):
                         dst = path_of(i, vi)
                         failed = False
@@ -1331,8 +1341,7 @@ class ListenMixin:
         safe = listen_stem(row["name"]) or f'строка_{k + 1}'
         dst = os.path.join(out_dir, f"{safe}.wav")
         v = ls.get("voice") or {"index": SYNTH_PRESET_SEL["voice_index"], "label": None}
-        if ls.get("qmark") and not text.endswith('?'):
-            text = text.rstrip('.!,;: ') + '?'
+        text = listen_with_tail(text, ls.get("tail"))
         etalon, etalon_text, err = self._listen_etalon(k, ref)
         if err:
             return {"error": err}

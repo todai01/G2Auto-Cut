@@ -489,20 +489,39 @@ button:active{ transform: scale(0.98); }
 .stage-tts .tts-marks__name{ font-size: 16px; font-weight: 700; color: var(--text); max-width: 460px; }
 
 /* Прослушка: похожие фамилии (другое написание / язык) */
-.listen-sim{ width: 100%; max-width: 1180px; margin: 0 auto 8px; box-sizing: border-box; padding: 10px 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+.listen-sim{ width: 100%; max-width: 1180px; margin: 0 auto; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
     background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); }
 .listen-sim[hidden]{ display: none; }
+.listen-sim__head{ display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .listen-sim__label{ font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
-.listen-sim__list{ display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
-.listen-sim__item{ display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 10px; background: var(--panel-raised); border: 1px solid var(--border); }
-.listen-sim__item{ cursor: pointer; }
+.listen-sim__list{ display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+.listen-sim__item{ display: flex; align-items: center; gap: 7px; min-width: 0; padding: 4px 4px 4px 11px; border-radius: 10px; background: var(--panel-raised); border: 1px solid transparent; cursor: pointer; }
 .listen-sim__item:hover{ border-color: rgba(91,140,255,.45); }
-.listen-sim__item.is-on{ border-color: #5b8cff; box-shadow: 0 0 0 1px #5b8cff inset; cursor: default; }
-.listen-sim__item b{ font-weight: 600; color: var(--text); }
-.listen-sim__pct{ font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--accent); }
-.listen-sim__st{ font-size: var(--fs-xs); color: var(--text-faint); }
-.listen-sim__st.is-miss{ color: #e5484d; }
-.listen-sim__st.is-ready, .listen-sim__st.is-done{ color: #34d399; }
-.listen-sim__st.is-busy{ color: #fbbf24; }
-.listen-sim__save{ padding: 7px 14px; border-radius: 10px; border: none; background: #34d399; color: #0e1116; font: inherit; font-weight: 600; cursor: pointer; }
-.listen-sim__save:hover{ filter: brightness(1.06); }
+.listen-sim__item.is-on{ border-color: #5b8cff; cursor: default; }
+.listen-sim__item b{ flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--text); }
+.listen-sim__dot{ flex: none; width: 7px; height: 7px; border-radius: 50%; background: #e5484d; }
+.is-todo > .listen-sim__dot, .is-busy > .listen-sim__dot{ background: #fbbf24; }
+.is-done > .listen-sim__dot{ background: #34d399; }
+.is-ready > .listen-sim__dot{ background: #5b8cff; }
+.listen-sim__pct{ flex: none; font-size: 12px; color: var(--text-faint); }
+.listen-sim__item button{ flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 13px; cursor: pointer; }
+.listen-sim__item button:hover:not(:disabled){ background: var(--panel); color: var(--text); }
+.listen-sim__item button:disabled{ opacity: .3; cursor: default; }
+.listen-sim__save{ padding: 6px 14px; border-radius: 10px; border: none; background: #34d399; color: #0e1116; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.listen-sim__save:hover:not(:disabled){ filter: brightness(1.06); }
+.listen-sim__save:disabled{ background: var(--panel-raised); color: var(--text-faint); cursor: default; }
+
+/* Прослушка: меню вместо рядов кнопок и галочек */
+.tts-dd--left{ order: 0; }
+.tts-dd--left .tts-dd__menu{ right: auto; left: 0; }
+.listen-optmenu{ gap: 2px; }
+.listen-optmenu .listen-opt{ gap: 9px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; color: var(--text); }
+.listen-optmenu .listen-opt:hover{ background: var(--panel-raised); }
+.stage-listen .listen-chain{ display: none; }                    /* то же показывает волна под ней: клик по куску — править */
+.listen-asm.is-empty{ display: none; }
+.stage-listen .listen-decide{ grid-template-columns: 1fr 1.3fr; max-width: 560px; }
+.listen-tabs button[hidden]{ display: none; }
+.listen-list{ scrollbar-color: rgba(255, 255, 255, .2) transparent; }
+.listen-tail{ display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-dim); }
+.listen-tail input{ width: 150px; height: 32px; box-sizing: border-box; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--screen); color: var(--text); font: inherit; }
+.listen-decide__btn--ok kbd{ background: rgba(0, 0, 0, .16); color: inherit; border-color: transparent; opacity: 1; }

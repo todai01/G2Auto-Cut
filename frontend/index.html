@@ -7,8 +7,8 @@
 <script>try { if (localStorage.getItem('gvox_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
-    <link rel="stylesheet" href="gtime.css?v=39">
-    <link rel="stylesheet" href="light.css?v=12">
+    <link rel="stylesheet" href="gtime.css?v=40">
+    <link rel="stylesheet" href="light.css?v=13">
 
 </head>
 <body>
@@ -1597,12 +1597,18 @@
         <header class="workspace-header">
             <div class="header-actions">
                 <button class="btn-ghost" onclick="listenExit()">&#8592;&nbsp; Главное меню</button>
-                <button class="btn-ghost btn-ghost--info" onclick="listenPick('folder')" id="listenPickFolder" title="Папка с записями переменных">Папка</button>
-                <button class="btn-ghost btn-ghost--info" data-lvar onclick="listenPhrases()" title="Начало и конец фразы — из папки кусочков (Фразы_Переменные)">Начало / конец</button>
-                <button class="btn-ghost btn-ghost--info" onclick="listenPick('table')" id="listenPickTable" title="Таблица с названиями переменных">Таблица</button>
-                <button class="btn-ghost btn-ghost--info" data-lvar onclick="listenSplit()" title="Разделить таблицу на сотрудников: похожие фамилии остаются в одной части">Разделить</button>
-                <button class="btn-ghost btn-ghost--info" onclick="listenOvOpen()" title="Вся таблица: у какой строки есть запись в RU и в KZ, а где её нет">Обзор</button>
-                <button class="btn-ghost btn-ghost--info" data-lvar onclick="listenUni()" title="Марки без цифр (универсалы) — из папки ru в общую uni_mark: звучит и в RU, и в KZ">Универсалы</button>
+                <div class="tts-dd tts-dd--left" id="listenDdProject">
+                    <button class="btn-ghost tts-dd__btn" onclick="ttsDd(this, event)">Проект &#9662;</button>
+                    <div class="tts-dd__menu">
+                        <button class="btn-ghost" onclick="ttsDdClose(); listenPick('folder')" id="listenPickFolder" title="Папка с записями переменных">Папка записей…</button>
+                        <button class="btn-ghost" data-lvar onclick="ttsDdClose(); listenPhrases()" title="Начало и конец фразы — из папки кусочков (Фразы_Переменные)">Начало и конец фразы…</button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); listenPick('table')" id="listenPickTable" title="Таблица с названиями переменных">Таблица…</button>
+                        <hr>
+                        <button class="btn-ghost" data-lvar onclick="ttsDdClose(); listenSplit()" title="Похожие фамилии остаются в одной части">Разделить на сотрудников…</button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); listenOvOpen()" title="Вся таблица: у какой строки есть запись в RU и в KZ, а где её нет">Обзор таблицы</button>
+                        <button class="btn-ghost" data-lvar onclick="ttsDdClose(); listenUni()" title="Марки без цифр (универсалы) — из папки ru в общую uni_mark: звучит и в RU, и в KZ">Универсалы</button>
+                    </div>
+                </div>
                 <button class="btn-ghost btn-ghost--good" onclick="listenExport()" title="Собрать папку для сдачи: только готовые аудио, без служебных файлов">Финальная папка</button>
                 <button class="btn-ghost btn-ghost--compact tut-q" onclick="openTutorial('listen')" title="Обучение: ролик про прослушку">?</button>
             </div>
@@ -1636,11 +1642,17 @@
                         <span class="lp-top__spacer"></span>
                         <div class="listen-opts">
                             <span class="listen-lang listen-lang--sm" id="listenLangTop" title="Язык (L): пара начало / конец, записи из ru / kz и синтез — строка та же"></span>
-                            <label class="listen-opt" title="Автонастройка записи при открытии: срезка по голосу и громкость. Выключено — запись как есть; нужную настройку включите кнопкой «Авто» (A)"><input type="checkbox" id="listenAutoOn" onchange="listenSetAutoOn(this.checked)"> автонастройка</label>
-                            <label class="listen-opt" data-lvar title="Громкость имени сама подбирается под громкость начала и конца фразы (Фразы_Переменные)"><input type="checkbox" id="listenNorm" onchange="listenSetNorm(this.checked)"> громкость по фразам</label>
-                            <label class="listen-opt" data-lvar title="Звучит только конец начала и начало продолжения"><input type="checkbox" id="listenShort" onchange="listenSetShort(this.checked)"> кратко</label>
-                            <select class="listen-ctx" data-lvar id="listenCtx" onchange="listenSetCtx(this.value)" title="Сколько конца начала и начала продолжения звучит рядом с переменной">
-                                <option value="500">0,5 с</option><option value="1000">1 с</option><option value="1500">1,5 с</option><option value="2500">2,5 с</option></select>
+                            <div class="tts-dd" id="listenDdOpts">
+                                <button type="button" class="btn-ghost btn-ghost--compact tts-dd__btn" onclick="ttsDd(this, event)">Настройки &#9662;</button>
+                                <div class="tts-dd__menu listen-optmenu">
+                                    <label class="listen-opt" title="Срезка по голосу и громкость — сразу при открытии записи. Выключено — запись как есть; включить для одной — «Авто» (A)"><input type="checkbox" id="listenAutoOn" onchange="listenSetAutoOn(this.checked)"> автонастройка записи</label>
+                                    <label class="listen-opt" data-lvar title="Громкость имени подбирается под начало и конец фразы"><input type="checkbox" id="listenNorm" onchange="listenSetNorm(this.checked)"> громкость по фразам</label>
+                                    <label class="listen-opt" title="Имя без записи синтезируется само — это и два следующих"><input type="checkbox" id="listenAutoSynth" onchange="listenAutoSynthSet(this.checked)"> авто-синтез без записи</label>
+                                    <label class="listen-opt" data-lvar title="Звучит только конец начала и начало продолжения"><input type="checkbox" id="listenShort" onchange="listenSetShort(this.checked)"> кратко, фразы по
+                                        <select class="listen-ctx" id="listenCtx" onchange="listenSetCtx(this.value)" title="Сколько конца начала и начала продолжения звучит рядом с именем">
+                                            <option value="500">0,5 с</option><option value="1000">1 с</option><option value="1500">1,5 с</option><option value="2500">2,5 с</option></select></label>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="listen-now">
@@ -1657,8 +1669,6 @@
                     </div>
                     <div class="listen-decide">
                         <button class="listen-decide__btn listen-decide__btn--play" id="listenPlayBtn" onclick="listenPlayChain()" title="Слушать в фразе (P — только правку, ↑ / ↓ — строки)"><svg class="icon"><use href="#icon-play"></use></svg> Слушать <kbd>Space</kbd></button>
-                        <button class="listen-decide__btn listen-decide__btn--swap" onclick="listenSwap()" title="В записи звучит другое название (например, перепутаны марки) — поменять записи двух строк местами">&#8644; Поменять местами <kbd>M</kbd></button>
-                        <button class="listen-decide__btn listen-decide__btn--fix" onclick="listenFlag()" title="Пометить «исправить» и дальше — исправите вторым кругом («Помеченные» слева)">Исправить <kbd>Backspace</kbd></button>
                         <button class="listen-decide__btn listen-decide__btn--ok" onclick="listenSave(true)" title="Сохранить и сразу следующее (файл пишется в фоне)">Сохранить <kbd>Enter</kbd></button>
                     </div>
                 </div>
@@ -1900,7 +1910,7 @@
 
     <script src="edition.js?v=1"></script>
     <script src="script.js?v=89"></script>
-    <script src="tutorial.js?v=17"></script>
-    <script src="listen.js?v=36"></script>
+    <script src="tutorial.js?v=18"></script>
+    <script src="listen.js?v=37"></script>
 </body>
 </html>

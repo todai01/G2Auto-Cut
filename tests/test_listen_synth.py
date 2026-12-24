@@ -47,7 +47,7 @@ def test_sample_voice_and_qmark(lw, tmp_path):
     assert a.listen_set_sample(smp, '').get("error")                    # без транскрипции — нельзя
     st = a.listen_set_sample(smp, '  Меня зовут   Гизат ')
     assert st["voice"]["index"] == -2 and st["sample"] == {"name": 'образец.wav', "text": 'Меня зовут Гизат'}
-    a.listen_set_qmark(True)
+    a.listen_set_tail('?')
     k = idx(a, 'Mazda')
     r = a.listen_synth(k, 'Гизат', 'ru', take=True)
     assert r.get("queued") and len(w.jobs) == 1
@@ -156,7 +156,7 @@ def test_table_only_no_recordings(api, dialog, tmp_path, monkeypatch):
     dialog(str(xl), str(out))
     assert api.listen_pick_table()["rows"][0]["name"] == 'Гизат'      # таблица — до папки, записей нет
     st = api.listen_pick_output()
-    assert not st.get("error") and st["folder"] == str(out) and st["found"] == 0 and st["qmark"] is True
+    assert not st.get("error") and st["folder"] == str(out) and st["found"] == 0 and st["tail"] == '?'
     assert [r["name"] for r in st["rows"]] == ['Гизат', 'Айгерим', 'Нурлан'] and not any(r["path"] for r in st["rows"])
     api.listen_set_voice(0, 'голос 1')
     r = api.listen_synth(1, 'Айгерим', 'ru', take=True)
@@ -285,3 +285,17 @@ def test_variants_pause_between_requests(api, dialog, tmp_path, monkeypatch):
     for j in list(w.jobs):
         j(_Page())
     assert len(stamps) == 3 and all(b - a >= 0.38 for a, b in zip(stamps, stamps[1:]))
+
+
+def test_tail_any_text(lw):
+    """«В конце» — не только «?»: знаки — вплотную (вместо точки), слова — через пробел, пусто — имя как есть."""
+    from core.listen_mode import listen_with_tail as t
+    assert t('Гизат', '?') == 'Гизат?' and t('Гизат.', '?') == 'Гизат?' and t('Гизат?', '?') == 'Гизат?'
+    assert t('Гизат', '…') == 'Гизат…' and t('Гизат', ', это вы?') == 'Гизат, это вы?'
+    assert t('Гизат', 'это вы?') == 'Гизат это вы?' and t('Гизат', '  ') == 'Гизат' and t('', '?') == ''
+    a, w = lw
+    assert a.listen_set_tail('  это   вы? ')["tail"] == 'это вы?'
+    a.listen_set_voice(3)
+    k = idx(a, 'Mazda')
+    a.listen_synth(k, 'Mazda', 'ru')
+    assert a._ls()["synth"][k]["text"] == 'Mazda это вы?'

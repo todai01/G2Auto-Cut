@@ -116,6 +116,8 @@ function listenOpen() {
     if (lEl('listenGap')) lEl('listenGap').value = String(lAutoGap);
     let ctx = null; try { ctx = localStorage.getItem('gvox_listen_ctx'); } catch (e) {}
     if (ctx && +ctx !== LS.ctx_ms) listenSetCtx(ctx);
+    let tail = null; try { tail = localStorage.getItem('gvox_listen_tail'); } catch (e) {}
+    if (tail !== null && LS.mode !== 'phrase' && tail !== LS.tail) { LS.tail = tail; pywebview.api.listen_set_tail(tail); }
     lTarget = 'var';
     listenRender();
     listenLoadEditor();
@@ -152,6 +154,8 @@ function listenRender(light) {
     lEl('listenMeta').innerText = (phr ? [LS.folder_name && `папка «${LS.folder_name}» · ${LS.files} записей`, listenLangName(LS.lang)]
         : [LS.folder_name && `папка «${LS.folder_name}» · ${LS.files} записей`, listenLangName(LS.lang),
         LS.start ? `начало: ${LS.start}` : 'начало: нет', LS.end ? `конец: ${LS.end}` : 'конец: нет']).filter(Boolean).join(' · ');
+    lEl('listenAutoSynth').checked = !!LS.autosynth;
+    lEl('listenAsmCanvas').classList.toggle('is-empty', !LS.start_path && !LS.end_path && !(lRow() || {}).path);   // ни фраз, ни записи — не рисовать пустые рамки
     lEl('listenShort').checked = !!LS.short;
     lEl('listenNorm').checked = LS.norm !== false;
     lEl('listenAutoOn').checked = LS.auto_on !== false;
@@ -166,7 +170,7 @@ function listenRender(light) {
     listenStatusRender();
     lEl('listenFile').innerHTML = !r ? '' : r.path
         ? `${r.dir ? `<span class="listen-dir">${escapeHtml(r.dir)}/</span>` : ''}${escapeHtml(r.file)}${r.uni ? ' · <span class="listen-uni">универсал — RU и KZ</span>' : ''}${r.dups ? ` · <span class="listen-warn">в папке ещё ${r.dups} с тем же именем</span>` : ''}${r.edited ? ' · правилась' : ''}`
-        : 'записи с таким именем в папке нет — синтез (R)';
+        : '';
     if (phr) { listenRenderSynth(); return; }                     // фразы: цепочки начало → имя → конец нет
     let part = (t, label, name, ok) => `<button type="button" class="listen-part ${lTarget === t ? 'is-on' : ''} ${ok ? '' : 'is-miss'}" ${ok ? '' : 'disabled'}
             onclick="listenTarget('${t}')" title="${ok ? 'Править' + (t === 'var' ? ' запись переменной' : ' фразу целиком') : ''}">
@@ -210,7 +214,7 @@ function listenStatRender() {
     lEl('listenProgBar').style.width = LS.found ? `${Math.round(done / LS.found * 1000) / 10}%` : '0';
     lEl('listenStat').innerText = n ? [`не проверено ${LS.rows.filter(listenIsTodo).length}`, fl0 && `исправить ${fl0}`, n > LS.found && `без записи ${n - LS.found}`].filter(Boolean).join(' · ') : '';
     let fl = LS.rows.filter(r => r.flag).length, b = lEl('listenFlagMode');
-    if (b) { b.innerHTML = `Помеченные <b>${fl}</b>`; b.classList.toggle('is-on', lFlagOnly); }
+    if (b) { b.innerHTML = `Помеченные <b>${fl}</b>`; b.classList.toggle('is-on', lFlagOnly); b.hidden = !fl && !lFlagOnly; }
     let td = lEl('listenTodoMode');
     if (td) { td.innerHTML = `Не проверены <b>${LS.rows.filter(listenIsTodo).length}</b>`; td.classList.toggle('is-on', lTodoOnly); }
     if (lEl('listenFlagAll')) lEl('listenFlagAll').classList.toggle('is-on', !lFlagOnly && !lTodoOnly);
@@ -860,8 +864,8 @@ async function listenSplit() {
     try { localStorage.setItem('gvox_listen_split', n); } catch (e) {}
     let open = await showBeautifulConfirm(`<b>Готово: частей ${r.parts.length}, фамилий ${r.total}</b><br><br>`
         + r.parts.map((x, k) => `Часть ${k + 1} — <b>${x}</b>`).join('<br>') + '<br><br>'
-        + (r.torn ? `Очень длинный ряд похожих пришлось разделить: разошлись пары — <b>${r.torn}</b>. Например: ${r.torn_names.slice(0, 3).map(escapeHtml).join('; ')}. `
-            + 'Все — в «_разошлись.txt». Одинаковые по звучанию — вместе.'
+        + (r.torn ? 'Варианты одной фамилии («Умит» и «Үмит») — вместе.<br><br>'
+            + `<span class="tts-dim">Разные, но близкие по буквам могли попасть к разным сотрудникам (${escapeHtml(r.torn_names[0])}). Список — «_разошлись.txt».</span>`
             : 'Все похожие фамилии — в одной части.')
         + (r.parts.length < r.asked ? '<br>Частей меньше, чем просили: иначе разошлись бы похожие.' : '')
         + (r.no_name ? `<br>Строк без фамилии: ${r.no_name} — в части не вошли.` : '')
@@ -895,19 +899,20 @@ function listenRenderSynth() {
     if (!r) { box.innerHTML = ''; return; }
     let st = r.synth;
     let keep = lEl('listenSynthText'), sk = `${LS.lang}:${r.base}`, txt = keep && keep.dataset.k === sk ? keep.value : (LS.mode === 'phrase' && r.text) || r.name;
+    let tl = lEl('listenTail'), tail = tl && document.activeElement === tl ? tl.value : LS.tail || '';   // печатают — не затирать
+    let typing = tl && document.activeElement === tl ? [tl.selectionStart, tl.selectionEnd] : null;
     box.innerHTML = `<span class="listen-synth__label">Синтез ${listenLangName(LS.lang === 'uni' ? 'ru' : LS.lang)}</span>
         <input class="listen-synth__text" id="listenSynthText" data-k="${sk}" value="${escapeHtml(txt)}" title="Текст для синтеза — можно поправить (ударение, написание)">
+        <label class="listen-tail" title="Добавляется к каждому имени при синтезе: «?», «!», «…» или слова. Слова тоже прозвучат и попадут в запись имени">в конце
+            <input id="listenTail" value="${escapeHtml(tail)}" placeholder="ничего" maxlength="200" onchange="listenTailSet()" onkeydown="if (event.key === 'Enter') this.blur()"></label>
         <button class="listen-synth__go" onclick="listenSynthQuick()" ${st === 'busy' ? 'disabled' : ''} title="Синтез сразу встанет на дорожку вместо записи (прежняя — в «_до_правок»)">${st === 'busy' ? 'Синтезирую…' : 'Синтезировать <kbd>R</kbd>'}</button>
         ${st === 'ready' ? `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthPlay()">&#9654; в фразе</button>
             <button class="btn-ghost btn-ghost--compact btn-ghost--good" onclick="listenSynthTake()">Взять</button>
             <button class="btn-ghost btn-ghost--compact" onclick="listenSynthDrop()">Отклонить</button>` : ''}
         ${st === 'error' ? '<span class="listen-warn">не получился — ещё раз</span>' : ''}
         <button class="btn-ghost btn-ghost--compact" onclick="listenVoicePick()" title="Голос синтеза: свой образец (файл + транскрипция), запись на экране или готовый голос сервиса">голос: ${escapeHtml(LS.voice ? LS.voice.label : 'не выбран')} ✎</button>
-        <label class="listen-opt" title="В конце имени — знак вопроса («Гизат?»): так сервис даёт нужную интонацию"><input type="checkbox" ${LS.qmark ? 'checked' : ''} onchange="listenQmark(this.checked)"> «?» в конце</label>
-        <label class="listen-opt" title="Имя без записи синтезируется само — это и два следующих: после сохранения (Enter) следующее уже готово и сразу звучит в фразе"><input type="checkbox" ${LS.autosynth ? 'checked' : ''} onchange="listenAutoSynthSet(this.checked)"> авто-синтез</label>
-        ${listenVariantsHTML()}
-        ${LS.synth_busy ? `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthStop()" title="Снять очередь синтеза (идущий доделается)">Стоп (${LS.synth_busy})</button>`
-          : `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthAll()" title="Синтез всех строк без записи по очереди — каждое встанет на место записи (громкость — по начальной фразе, тишина и вдохи срезаны)">Синтезировать все без записи (${LS.rows.filter(x => !x.path && x.synth !== 'ready').length})</button>`}`;
+        ${LS.synth_busy ? `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthStop()" title="Снять очередь синтеза (идущий доделается)">Стоп (${LS.synth_busy})</button>` : ''}`;
+    if (typing) { let t = lEl('listenTail'); t.focus(); t.setSelectionRange(...typing); }
     listenStatusRender(); listenEdRender();
 }
 const listenLangName = l => l === 'uni' ? 'УНИВ' : l.toUpperCase();
@@ -1047,7 +1052,7 @@ async function listenVariantsStart() {
     if (!(await listenVoiceReady())) return;
     let n = LS.rows.length;
     if (!(await showBeautifulConfirm(`<b>3 варианта всех имён</b><br><br>Имён: <b>${n}</b> → синтезов: <b>${n * 3}</b>. Каждое имя синтезируется три раза подряд (сервис каждый раз даёт чуть разный результат), `
-        + `файлы — в папки «вариант_1», «вариант_2», «вариант_3» внутри «${escapeHtml(LS.folder_name || '')}», целые, громкость по start-фразе${LS.qmark ? ', с «?» в конце' : ''}.<br><br>`
+        + `файлы — в папки «вариант_1», «вариант_2», «вариант_3» внутри «${escapeHtml(LS.folder_name || '')}», целые, громкость по start-фразе${LS.tail ? `, в конце «${escapeHtml(LS.tail)}»` : ''}.<br><br>`
         + 'Можно остановить и запустить снова — готовое не пересинтезируется. Моноблок и браузер сервиса должны остаться открытыми.', 'Начать', 'Отмена'))) return;
     let pos = LS.pos, r = await pywebview.api.listen_variants_start(3);
     if (r && r.state) { LS = r.state; LS.pos = pos; }
@@ -1066,12 +1071,20 @@ async function listenAutoSynthSet(on) {
     listenRenderList(); listenRenderSynth();
     if (on) showToast('Авто-синтез: имена без записи синтезируются сами, по мере прослушки');
 }
-async function listenQmark(on) { let pos = LS.pos; LS = await pywebview.api.listen_set_qmark(on); LS.pos = pos; listenRenderSynth(); }
+// «В конце» — любой текст к каждому имени; запоминается (последний ввод уходит в синтез, даже если нажали R сразу)
+async function listenTailSet() {
+    let inp = lEl('listenTail');
+    if (!inp || !LS || inp.value.trim() === (LS.tail || '')) return;
+    let v = inp.value.trim();
+    LS.tail = v;
+    if (LS.mode !== 'phrase') try { localStorage.setItem('gvox_listen_tail', v); } catch (e) {}
+    await pywebview.api.listen_set_tail(v);
+}
 async function listenSynthAll() {
     if (!(await listenVoiceReady())) return;
     let n = LS.rows.filter(x => !x.path && x.synth !== 'ready').length;
     if (!n) { showToast('У всех строк уже есть запись'); return; }
-    if (!(await showBeautifulConfirm(`<b>Синтезировать все без записи: ${n}</b><br><br>Голос: ${escapeHtml(LS.voice.label)}${LS.qmark ? ' · с «?» в конце' : ''}.<br>`
+    if (!(await showBeautifulConfirm(`<b>Синтезировать все без записи: ${n}</b><br><br>Голос: ${escapeHtml(LS.voice.label)}${LS.tail ? ` · в конце «${escapeHtml(LS.tail)}»` : ''}.<br>`
         + 'Каждое имя встанет на место записи; громкость — по начальной фразе, тишина и вдохи по краям срезаны. Остановить — «Стоп».', 'Начать', 'Отмена'))) return;
     let pos = LS.pos, r = await pywebview.api.listen_synth_all(LS.lang);
     if (r && r.state) { LS = r.state; LS.pos = pos; }
@@ -1087,6 +1100,7 @@ async function listenSynthStop() {
 }
 async function listenVoiceReady() { return !!LS.voice || await listenVoicePick(); }
 async function listenSynth() {
+    await listenTailSet();
     if (!(await listenVoiceReady())) return;
     let r = await pywebview.api.listen_synth(LS.pos, lEl('listenSynthText').value, LS.lang, false, listenPart('var'));
     if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
@@ -1095,6 +1109,7 @@ async function listenSynth() {
 }
 // R: синтез этого имени — готовый сам встаёт вместо записи (на дорожку)
 async function listenSynthQuick() {
+    await listenTailSet();
     let row = lRow();
     if (!row) return;
     if (row.synth === 'busy') { showToast('Синтез уже идёт'); return; }
@@ -1150,20 +1165,19 @@ function listenSimilarRender() {
     if (!lSim || !lSim.items.length || !LS || LS.mode === 'phrase') { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
     let cur = k => LS.rows[k] || {};
-    let st = k => { let x = cur(k); return x.synth === 'busy' ? '<span class="listen-sim__st is-busy">синтез…</span>'
-        : x.synth === 'ready' ? '<span class="listen-sim__st is-ready">синтез готов</span>'
-        : x.path ? `<span class="listen-sim__st ${x.done ? 'is-done' : ''}">${x.done ? 'сохранена' : 'запись'}</span>`
-        : '<span class="listen-sim__st is-miss">нет записи</span>'; };
+    let st = k => { let x = cur(k); return x.synth === 'busy' ? ['is-busy', 'синтезируется'] : x.synth === 'ready' ? ['is-ready', 'синтез готов']
+        : x.path ? (x.done ? ['is-done', 'сохранена'] : ['is-todo', 'есть запись, не сохранена']) : ['is-miss', 'нет записи']; };
     let can = k => cur(k).synth === 'ready' || !!cur(k).path;
-    let card = (k, name, tag) => `<div class="listen-sim__item ${k === LS.pos ? 'is-on' : ''}" onclick="listenSimOpen(${k})"
-            title="${k === LS.pos ? 'Сейчас на дорожке — правьте выше' : 'Открыть на дорожке: править запись (готовый синтез встанет на место записи)'}">
-            <b>${escapeHtml(name)}</b>${tag}${st(k)}
-            <button type="button" class="btn-ghost btn-ghost--compact" onclick="event.stopPropagation(); listenSimPlay(${k})" ${can(k) ? '' : 'disabled'} title="В фразе: начало → ${escapeHtml(name)} → конец">&#9654;</button>
-            <button type="button" class="btn-ghost btn-ghost--compact" onclick="event.stopPropagation(); listenSimSynth(${k})" ${cur(k).synth === 'busy' ? 'disabled' : ''} title="Синтез «${escapeHtml(name)}» выбранным голосом (по образцу — эталон — запись на дорожке)">&#10022; Синтез</button>
-        </div>`;
-    box.innerHTML = `<span class="listen-sim__label">Похожие фамилии</span>
-        <div class="listen-sim__list">${card(lSim.k, lSim.name, '<span class="listen-sim__pct">оригинал</span>')}${lSim.items.map(x => card(x.k, x.name, `<span class="listen-sim__pct">${x.pct}%</span>`)).join('')}</div>
-        <button type="button" class="listen-sim__save" onclick="listenSimSaveAll()" title="Сохранить все версии: на дорожке — с правкой, готовый синтез встаёт файлом своей фамилии, запись без синтеза — отмечается сохранённой">Сохранить все версии (${lSim.items.length + 1})</button>`;
+    let card = (k, name, tag) => { let [c, t] = st(k); return `<div class="listen-sim__item ${c} ${k === LS.pos ? 'is-on' : ''}" onclick="listenSimOpen(${k})"
+            title="${escapeHtml(name)}: ${t}${k === LS.pos ? '. Сейчас на дорожке' : '. Клик — открыть на дорожке'}">
+            <i class="listen-sim__dot"></i><b>${escapeHtml(name)}</b><span class="listen-sim__pct">${tag}</span>
+            <button type="button" onclick="event.stopPropagation(); listenSimPlay(${k})" ${can(k) ? '' : 'disabled'} title="Слушать в фразе">&#9654;</button>
+            <button type="button" onclick="event.stopPropagation(); listenSimSynth(${k})" ${cur(k).synth === 'busy' ? 'disabled' : ''} title="Синтезировать">&#10022;</button>
+        </div>`; };
+    let n = listenSimGroup().filter(can).length;
+    box.innerHTML = `<div class="listen-sim__head"><span class="listen-sim__label">Похожие фамилии</span>
+            <button type="button" class="listen-sim__save" onclick="listenSimSaveAll()" ${n ? '' : 'disabled'} title="${n ? 'Та, что на дорожке, — с правкой; готовый синтез встаёт файлом своей фамилии' : 'Пока нечего сохранять: нет ни записей, ни синтеза'}">Сохранить все версии${n ? ` (${n})` : ''}</button></div>
+        <div class="listen-sim__list">${card(lSim.k, lSim.name, 'оригинал')}${lSim.items.map(x => card(x.k, x.name, `${x.pct}%`)).join('')}</div>`;
 }
 // Клик по карточке: эта фамилия — на дорожку для правки (готовый синтез сначала встаёт на место её записи)
 async function listenSimOpen(k) {
@@ -1188,6 +1202,7 @@ async function listenSimPlay(j) {
     setTimeout(() => { if (lPlay && performance.now() - lPlay.t0 >= lPlay.d - 50) listenStopHead(); }, r.duration * 1000);
 }
 async function listenSimSynth(j) {
+    await listenTailSet();
     if (!(await listenVoiceReady())) return;
     let r = await pywebview.api.listen_similar_synth(j, LS.pos, lRow() && lRow().path ? listenPart('var') : null, LS.lang === 'uni' ? null : LS.lang);
     if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
@@ -1252,7 +1267,7 @@ function listenEvent(p) {
 function listenKey(e) {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
     if (e.code === 'KeyG') { e.preventDefault(); listenAutoRun(); return; }
-    if (e.code === 'Backspace') { e.preventDefault(); listenFlag(); return; }  // пометить — автопрогон не останавливается
+    if (e.code === 'Backspace') { e.preventDefault(); if (lAuto) listenFlag(); return; }  // только в автопрогоне: «исправить потом», прогон идёт дальше
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') listenAutoPause();     // любая другая клавиша — пауза
     if (e.code === 'KeyR') { e.preventDefault(); listenSynthQuick(); return; }
     if (e.code === 'Space' || e.code === 'Numpad0') { e.preventDefault(); listenPlayChain(); return; }       // NumPad 0 — как Space
@@ -1264,7 +1279,6 @@ function listenKey(e) {
     if (e.code === 'Numpad4') { e.preventDefault(); listenEdgeStep(-1, e.shiftKey); return; }
     if (e.code === 'Numpad6') { e.preventDefault(); listenEdgeStep(1, e.shiftKey); return; }
     if (e.code === 'KeyP') { e.preventDefault(); listenPlayOnly(); return; }
-    if (e.code === 'KeyM') { e.preventDefault(); listenSwap(); return; }
     if (e.code === 'KeyL') { e.preventDefault(); listenLang(({ ru: 'kz', kz: LS.split && LS.mode !== 'phrase' ? 'uni' : 'ru', uni: 'ru' })[LS.lang]); return; }
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); listenStep(1); return; }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); listenStep(-1); return; }

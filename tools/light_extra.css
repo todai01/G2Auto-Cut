@@ -56,3 +56,5 @@ html[data-theme="light"] select option{ background: #fff; color: #161b24; }
 
 /* выбранная плитка-переключатель (RU / KZ / TR и т. п.): белый текст терялся на светлой заливке */
 .sum-logic-btn.btn-tile--solid-mode{ background: var(--accent-primary); color: #fff; }
+
+html[data-theme="light"] .listen-list{ scrollbar-color: rgba(16, 24, 40, .25) transparent; }
