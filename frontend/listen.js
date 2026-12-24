@@ -151,9 +151,9 @@ function listenRender(light) {
     lEl('listenPickFolder').title = phr ? 'Папка с записями фраз (внутри можно ru и kz)' : 'Папка с записями переменных';
     lEl('listenPickTable').title = phr ? 'Таблица с фразами: текст и название файла' : 'Таблица с названиями переменных';
     lEl('listenLangTop').innerHTML = listenLangBtns();
-    lEl('listenMeta').innerText = (phr ? [LS.folder_name && `папка «${LS.folder_name}» · ${LS.files} записей`, listenLangName(LS.lang)]
-        : [LS.folder_name && `папка «${LS.folder_name}» · ${LS.files} записей`, listenLangName(LS.lang),
-        LS.start ? `начало: ${LS.start}` : 'начало: нет', LS.end ? `конец: ${LS.end}` : 'конец: нет']).filter(Boolean).join(' · ');
+    lEl('listenMeta').innerText = [LS.folder_name && `${LS.folder_name} · записей ${LS.files}`,
+        !phr && (LS.start || LS.end ? [LS.start && `начало ${LS.start}`, LS.end && `конец ${LS.end}`].filter(Boolean).join(', ') : 'без начала и конца')].filter(Boolean).join(' · ');
+    lEl('stage5-listen').classList.toggle('is-norec', !!lRow() && !lRow().path);        // записи нет — главное действие «Синтезировать»
     lEl('listenAutoSynth').checked = !!LS.autosynth;
     lEl('listenAsmCanvas').classList.toggle('is-empty', !LS.start_path && !LS.end_path && !(lRow() || {}).path);   // ни фраз, ни записи — не рисовать пустые рамки
     lEl('listenShort').checked = !!LS.short;
@@ -190,7 +190,7 @@ function listenRenderList() {
     lEl('listenList').innerHTML = LS.rows.map((r, k) => ({ r, k })).filter(({ r }) => (!q || r.name.toLowerCase().includes(q)) && (!lFlagOnly || r.flag) && (!lTodoOnly || listenIsTodo(r))).map(({ r, k }) =>
         `<button type="button" class="listen-row ${k === LS.pos ? 'is-on' : ''} ${listenRowCls(r)}" data-k="${k}" onclick="listenGo(${k})">
             <span class="listen-row__dot"></span><span class="listen-row__name">${escapeHtml(r.name)}</span>
-            <span class="listen-row__tag">${r.synth === 'busy' ? 'синтез…' : r.synth === 'ready' ? 'синтез ✓' : r.edited ? 'правка' : r.path ? '' : 'нет'}</span></button>`).join('');
+            <span class="listen-row__tag">${r.synth === 'busy' ? 'синтез…' : r.synth === 'ready' ? 'синтез ✓' : r.edited ? 'правка' : ''}</span></button>`).join('');
     listenStatRender();
     let on = lEl('listenList').querySelector('.is-on');
     if (on) on.scrollIntoView({ block: 'nearest' });
@@ -210,8 +210,8 @@ function listenStatRender() {
     listenTotalsSoon();
     let n = LS.rows.length, done = LS.rows.filter(r => r.path && r.done).length;
     let fl0 = LS.rows.filter(r => r.flag).length;
-    lEl('listenProgNum').innerText = `${done} / ${LS.found}`;
-    lEl('listenProgBar').style.width = LS.found ? `${Math.round(done / LS.found * 1000) / 10}%` : '0';
+    lEl('listenProgNum').innerText = `${done} / ${n}`;
+    lEl('listenProgBar').style.width = n ? `${Math.round(done / n * 1000) / 10}%` : '0';
     lEl('listenStat').innerText = n ? [`не проверено ${LS.rows.filter(listenIsTodo).length}`, fl0 && `исправить ${fl0}`, n > LS.found && `без записи ${n - LS.found}`].filter(Boolean).join(' · ') : '';
     let fl = LS.rows.filter(r => r.flag).length, b = lEl('listenFlagMode');
     if (b) { b.innerHTML = `Помеченные <b>${fl}</b>`; b.classList.toggle('is-on', lFlagOnly); b.hidden = !fl && !lFlagOnly; }
@@ -228,7 +228,7 @@ function listenMarkList() {
         let r = LS.rows[LS.pos], tag = cur.querySelector('.listen-row__tag');
         cur.classList.remove('is-miss', 'is-todo', 'is-flag');
         let c = listenRowCls(r); if (c) cur.classList.add(c);
-        if (tag) tag.innerText = r.synth === 'busy' ? 'синтез…' : r.synth === 'ready' ? 'синтез ✓' : r.edited ? 'правка' : r.path ? '' : 'нет';
+        if (tag) tag.innerText = r.synth === 'busy' ? 'синтез…' : r.synth === 'ready' ? 'синтез ✓' : r.edited ? 'правка' : '';
         cur.scrollIntoView({ block: 'nearest' });
     }
 }
@@ -349,7 +349,7 @@ function listenEdRender() {
     lEl('listenEd').classList.toggle('is-empty', !lEd && !listenSynthBusy());
     if (!lEd) {
         lEl('listenEdTitle').innerText = listenSynthBusy() ? `Синтез «${lRow().name}»…`
-            : LS && LS.rows.length && lTarget === 'var' && !(lRow() || {}).path ? 'Записи нет — синтез ниже (R)' : '';
+            : LS && LS.rows.length && lTarget === 'var' && !(lRow() || {}).path ? 'Записи пока нет' : '';
         bar.innerHTML = '';
         listenEdDraw();
         return;
@@ -357,15 +357,15 @@ function listenEdRender() {
     let kind = { var: LS.mode === 'phrase' ? 'фраза' : 'переменная', start: 'начало фразы (целиком)', end: 'конец фразы (целиком)' }[lEd.target];
     let au = lEd.auto, sec = ms => (ms / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
     let autoTxt = au ? ` · <span class="listen-auto">срезано по голосу${au.breath ? ` · вдох / шум ${sec(au.breath)} с` : ''}${au.by_tpl ? ` · по шаблону «${escapeHtml(au.by_tpl)}»` : ''}</span>` : '';
-    lEl('listenEdTitle').innerHTML = listenSynthBusy() ? `Синтез «${escapeHtml(lRow().name)}»…`
-        : `${escapeHtml(lEd.name)} <span class="tts-dim">· ${kind}</span>${autoTxt}`;
     let sel = lEd.sel ? Math.round(lEd.sel.b - lEd.sel.a) : 0, len = lKept() / (lEd.tempo || 1);
+    lEl('listenEdTitle').innerHTML = listenSynthBusy() ? `Синтез «${escapeHtml(lRow().name)}»…`
+        : `${escapeHtml(lEd.name)} <span class="tts-dim">· ${kind}</span> · ${(len / 1000).toFixed(2).replace('.', ',')} с${sel ? ` · <span class="listen-selinfo">выделено ${sel} мс</span>` : ''}${autoTxt}`;
     bar.innerHTML = `
         <span class="lp-group">
             <button onclick="listenEdCut()" ${lEd.sel ? '' : 'disabled'} title="Убрать выделенное">Вырезать <kbd>X</kbd></button>
             <button onclick="listenEdKeep()" ${lEd.sel ? '' : 'disabled'} title="Оставить только выделенное">Оставить</button>
             <button onclick="listenEdUndo()" ${lEd.hist.length ? '' : 'disabled'} title="Отменить шаг (Ctrl+Z)">&#8630;</button>
-            <button onclick="listenEdReset()" title="Вся исходная запись, громкость 0, темп 100%">Как было</button></span>
+        </span>
         <span class="lp-group" title="Громкость: + / − на клавиатуре"><span>дБ</span><button onclick="listenKnob('gain', -1)">&minus;</button><b>${lEd.gain > 0 ? '+' : ''}${lEd.gain}</b><button onclick="listenKnob('gain', 1)">+</button></span>
         <span class="lp-group" title="Темп (без смены высоты): NumPad 8 — быстрее, NumPad 2 — медленнее"><span>темп</span><button onclick="listenKnob('tempo', -0.03)">&minus;</button><b>${Math.round(lEd.tempo * 100)}%</b><button onclick="listenKnob('tempo', 0.03)">+</button></span>
         <span class="lp-group lp-edges" title="Края дорожки с клавиатуры: NumPad 1 / 3 — выбрать левый / правый край, NumPad 4 / 6 — сдвинуть влево / вправо (шаг 10 мс, Shift — 50 мс), Esc — снять выбор"><span>край</span>
@@ -373,13 +373,16 @@ function listenEdRender() {
             <button class="${lEd.edge === 'b' ? 'is-on' : ''}" onclick="listenEdgeSet('b')">правый <kbd>3</kbd></button>
             <button onclick="listenEdgeStep(-1)" title="Край влево (4)">&#9664;</button><button onclick="listenEdgeStep(1)" title="Край вправо (6)">&#9654;</button></span>
         ${lEd.target === 'var' ? `<span class="lp-group"><button onclick="listenAuto()" title="Срезать по голосу: вдох и шум по краям — прочь, тишина, громкость и темп — по шаблону">Авто <kbd>A</kbd></button>
-        <button onclick="listenTplSet()" title="${LS.tpl ? `Сейчас шаблон — «${escapeHtml(LS.tpl.from)}». ` : 'Шаблона нет — первая сохранённая станет им. '}Тишина до / после голоса, громкость и темп этой записи — для остальных">Шаблон из этой</button></span>` : ''}
-        ${`<span class="lp-group"><button onclick="listenToAudacity()" title="Запись на экране (с правкой) — в Audacity, чистый проект">В Audacity</button>
-        <button onclick="listenFromAudacity()" title="Забрать из Audacity то, что на дорожках, в эту запись (прежняя — в «_до_правок»)">Из Audacity</button></span>`}
-        <span class="tts-ed__spacer"></span>
-        <span class="lp-len">${(len / 1000).toFixed(2)} с${sel ? ` · выделено ${sel} мс` : ''}</span>
-        ${lEd.target === 'var' && lRow() && lRow().done ? '<button class="lp-link" onclick="listenUnsave(LS.pos)" title="Запись — как до сохранения: подправить и сохранить заново (Ctrl+Z сразу после сохранения)">Отменить сохранение</button>'
-          : lEd.has_backup ? '<button class="lp-link" onclick="listenRestore()" title="Записать обратно исходник из «_до_правок»">Вернуть исходник</button>' : ''}`;
+</span>` : ''}
+        <span class="tts-dd tts-dd--up listen-more"><button type="button" class="btn-ghost btn-ghost--compact tts-dd__btn" onclick="ttsDd(this, event)">Ещё &#9662;</button>
+            <span class="tts-dd__menu">
+                <button class="btn-ghost" onclick="ttsDdClose(); listenEdReset()" title="Вся исходная запись, громкость 0, темп 100%">Как было</button>
+                ${lEd.target === 'var' ? `<button class="btn-ghost" onclick="ttsDdClose(); listenTplSet()" title="${LS.tpl ? `Сейчас шаблон — «${escapeHtml(LS.tpl.from)}». ` : 'Шаблона нет — первая сохранённая станет им. '}Тишина до / после голоса, громкость и темп этой записи — для остальных">Шаблон из этой записи</button>` : ''}
+                <button class="btn-ghost" onclick="ttsDdClose(); listenToAudacity()" title="Запись на экране (с правкой) — в Audacity, чистый проект">Открыть в Audacity</button>
+                <button class="btn-ghost" onclick="ttsDdClose(); listenFromAudacity()" title="То, что на дорожках Audacity, — в эту запись (прежняя — в «_до_правок»)">Забрать из Audacity</button>
+                ${lEd.target === 'var' && lRow() && lRow().done ? '<hr><button class="btn-ghost" onclick="ttsDdClose(); listenUnsave(LS.pos)" title="Запись — как до сохранения: подправить и сохранить заново (Ctrl+Z сразу после сохранения)">Отменить сохранение</button>'
+          : lEd.has_backup ? '<hr><button class="btn-ghost" onclick="ttsDdClose(); listenRestore()" title="Записать обратно исходник из «_до_правок»">Вернуть исходник</button>' : ''}
+            </span></span>`;
     listenEdDraw();
 }
 // Синтез этой строки идёт — на дорожке «дышащая» заглушка
@@ -425,7 +428,7 @@ function listenEdDraw() {
     if (!w) return;
     if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     let g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-    let css = getComputedStyle(document.documentElement), varColor = css.getPropertyValue('--accent-var').trim() || '#fbbf24';
+    let css = getComputedStyle(document.documentElement), varColor = css.getPropertyValue('--accent-primary').trim() || '#5b8cff';
     if (listenSynthBusy()) {
         let now = performance.now();
         if (!lSkel || lSkel.k !== LS.pos) lSkel = { k: LS.pos, t0: now };
@@ -444,7 +447,7 @@ function listenEdDraw() {
     let ease = 1 - Math.pow(1 - rv, 3);
     let x = ms => ms / lEd.dur * w, rul = 16, H = h - rul, mid = H / 2;
     let kept = t => lEd.ranges.some(([a, b]) => t >= a && t < b);
-    let bar = (x0, y0, bw, bh) => { if (g.roundRect && bw >= 2) { g.beginPath(); g.roundRect(x0, y0, bw, bh, Math.min(1.5, bw / 2)); g.fill(); } else g.fillRect(x0, y0, bw, bh); };
+    let bar = (x0, y0, bw, bh) => { if (g.roundRect && bw >= 2) { g.beginPath(); g.roundRect(x0, y0, bw, bh, Math.min(3, bw / 2)); g.fill(); } else g.fillRect(x0, y0, bw, bh); };
     g.fillStyle = ink(.05); g.fillRect(0, mid, w, 1);                      // нулевая линия
     let bw = w * lEd.bucket / lEd.dur, gap = bw > 3 ? 1 : 0;
     for (let t = 0; t < lEd.dur; t += lEd.bucket) {
@@ -454,7 +457,7 @@ function listenEdDraw() {
         bar(x(t), mid - y, Math.max(1, bw - gap), y * 2);
     }
     let a0 = lEd.ranges[0][0], b1 = lEd.ranges[lEd.ranges.length - 1][1];
-    g.fillStyle = 'rgba(0,0,0,.38)';                                                       // срезанное по краям — в тень
+    g.fillStyle = document.documentElement.dataset.theme === 'light' ? 'rgba(16,24,40,.09)' : 'rgba(0,0,0,.38)';                                                       // срезанное по краям — в тень
     g.fillRect(0, 0, x(a0), H); g.fillRect(x(b1), 0, w - x(b1), H);
     lEd.ranges.slice(1).forEach(([a], i) => {                                             // вырезанное в середине
         let b = lEd.ranges[i][1]; g.fillStyle = 'rgba(229, 72, 77,.16)'; g.fillRect(x(b), 0, x(a) - x(b), H);
@@ -462,8 +465,8 @@ function listenEdDraw() {
     });
     if (lEd.sel) {
         let s0 = x(lEd.sel.a), s1 = x(lEd.sel.b);
-        g.fillStyle = 'rgba(90,150,255,.22)'; g.fillRect(s0, 0, s1 - s0, H);
-        g.fillStyle = 'rgba(90,150,255,.8)'; g.fillRect(s0, 0, 1, H); g.fillRect(s1 - 1, 0, 1, H);
+        g.fillStyle = 'rgba(45,212,176,.2)'; g.fillRect(s0, 0, s1 - s0, H);
+        g.fillStyle = 'rgba(45,212,176,.9)'; g.fillRect(s0, 0, 1, H); g.fillRect(s1 - 1, 0, 1, H);
     }
     let ec = css.getPropertyValue('--accent-info').trim() || '#2dd4b0';
     [a0, b1].forEach((t, i) => {                                                          // ручки краёв
@@ -905,7 +908,7 @@ function listenRenderSynth() {
         <input class="listen-synth__text" id="listenSynthText" data-k="${sk}" value="${escapeHtml(txt)}" title="Текст для синтеза — можно поправить (ударение, написание)">
         <label class="listen-tail" title="Добавляется к каждому имени при синтезе: «?», «!», «…» или слова. Слова тоже прозвучат и попадут в запись имени">в конце
             <input id="listenTail" value="${escapeHtml(tail)}" placeholder="ничего" maxlength="200" onchange="listenTailSet()" onkeydown="if (event.key === 'Enter') this.blur()"></label>
-        <button class="listen-synth__go" onclick="listenSynthQuick()" ${st === 'busy' ? 'disabled' : ''} title="Синтез сразу встанет на дорожку вместо записи (прежняя — в «_до_правок»)">${st === 'busy' ? 'Синтезирую…' : 'Синтезировать <kbd>R</kbd>'}</button>
+        <button class="listen-synth__go" onclick="listenSynthQuick()" ${st === 'busy' ? 'disabled' : ''} title="Синтез сразу встанет на дорожку вместо записи (прежняя — в «_до_правок»)">${st === 'busy' ? 'Синтезирую…' : 'Синтезировать заново <kbd>R</kbd>'}</button>
         ${st === 'ready' ? `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthPlay()">&#9654; в фразе</button>
             <button class="btn-ghost btn-ghost--compact btn-ghost--good" onclick="listenSynthTake()">Взять</button>
             <button class="btn-ghost btn-ghost--compact" onclick="listenSynthDrop()">Отклонить</button>` : ''}
@@ -913,6 +916,9 @@ function listenRenderSynth() {
         <button class="btn-ghost btn-ghost--compact" onclick="listenVoicePick()" title="Голос синтеза: свой образец (файл + транскрипция), запись на экране или готовый голос сервиса">голос: ${escapeHtml(LS.voice ? LS.voice.label : 'не выбран')} ✎</button>
         ${LS.synth_busy ? `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthStop()" title="Снять очередь синтеза (идущий доделается)">Стоп (${LS.synth_busy})</button>` : ''}`;
     if (typing) { let t = lEl('listenTail'); t.focus(); t.setSelectionRange(...typing); }
+    let big = lEl('listenBigSynth');
+    big.disabled = st === 'busy';
+    big.innerHTML = st === 'busy' ? 'Синтезирую…' : '<span>&#10022;</span> Синтезировать <kbd>R</kbd>';
     listenStatusRender(); listenEdRender();
 }
 const listenLangName = l => l === 'uni' ? 'УНИВ' : l.toUpperCase();
@@ -1339,29 +1345,29 @@ function listenAsmDraw() {
     if (!w) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     let g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-    let css = getComputedStyle(document.documentElement), mono = css.getPropertyValue('--font-mono').trim() || 'monospace';
-    let col = { start: css.getPropertyValue('--accent-info').trim() || '#2dd4b0', var: css.getPropertyValue('--accent-var').trim() || '#fbbf24',
-                end: css.getPropertyValue('--accent-good').trim() || '#34d399' };
-    let label = { start: 'НАЧАЛО', var: 'ИМЯ', end: 'КОНЕЦ' };
+    let css = getComputedStyle(document.documentElement);
+    let font = css.getPropertyValue('--font-ui').trim() || 'sans-serif', acc = css.getPropertyValue('--accent-primary').trim() || '#5b8cff';
+    let col = { start: ink(.38), var: acc, end: ink(.38) }, label = { start: 'Начало', var: 'Имя', end: 'Конец' };
+    let box = (x, y, bw, bh, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, bw, bh, r); else g.rect(x, y, bw, bh); };
     let segs = lAsmParts().map(lAsmSeg), gap = 6, W = w - gap * 2;
     let total = segs.reduce((a, x) => a + Math.max(x.ms, 400), 0) || 1;
     let x0 = 0; lAsmHit = [];
     segs.forEach(sg => {
         let sw = Math.max(46, W * Math.max(sg.ms, 400) / total), c = col[sg.t], on = lTarget === sg.t;
         lAsmHit.push({ t: sg.t, x0, x1: x0 + sw, ok: !sg.miss });
-        g.fillStyle = on ? ink(.06) : ink(.025); g.fillRect(x0, 0, sw, h);
-        g.strokeStyle = on ? c : ink(.1); g.lineWidth = on ? 1.5 : 1; g.strokeRect(x0 + .5, .5, sw - 1, h - 1);
-        let mid = (h + 12) / 2, n = sg.peaks.length;
+        box(x0 + 1, 1, sw - 2, h - 2, 10); g.fillStyle = on ? ink(.06) : ink(.03); g.fill();
+        if (on) { g.strokeStyle = acc; g.lineWidth = 1.5; g.stroke(); }
+        let mid = (h + 16) / 2, n = sg.peaks.length;
         if (n) {
             let bw = sw / n;
-            g.fillStyle = on ? c : c + '99';
+            g.fillStyle = on ? acc : c;
             for (let i = 0; i < n; i++) {
-                let y = Math.max(1, sg.peaks[i] * (h - 22) / 2);
-                g.fillRect(x0 + i * bw, mid - y, Math.max(1, bw - (bw > 3 ? 1 : 0)), y * 2);
+                let y = Math.max(1, sg.peaks[i] * (h - 34) / 2);
+                box(x0 + i * bw, mid - y, Math.max(1, bw - (bw > 3 ? 1.5 : 0)), y * 2, Math.min(2, bw / 2)); g.fill();
             }
-        } else if (sg.miss) { g.fillStyle = ink(.25); g.font = '11px ' + mono; g.fillText('нет записи', x0 + 10, mid + 4); }
-        g.font = '10px ' + mono; g.textBaseline = 'top'; g.fillStyle = on ? c : ink(.4);
-        g.fillText(label[sg.t] + (sg.ms ? '  ' + (sg.ms / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' с' : ''), x0 + 7, 4);
+        } else if (sg.miss) { g.fillStyle = ink(.3); g.font = '12px ' + font; g.fillText('нет записи', x0 + 10, mid + 4); }
+        g.font = '600 11.5px ' + font; g.textBaseline = 'top'; g.fillStyle = on ? acc : ink(.45);
+        g.fillText(label[sg.t] + (sg.ms ? '  ' + (sg.ms / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' с' : ''), x0 + 11, 8);
         x0 += sw + gap;
     });
 }
@@ -1487,7 +1493,7 @@ let lTotT = null;
 function listenTotalsSoon() { clearTimeout(lTotT); lTotT = setTimeout(listenTotals, 350); }
 async function listenTotals() {
     let el = lEl('listenTotals');
-    if (!el || !LS || !LS.rows.length) { if (el) el.innerHTML = ''; return; }
+    if (!el || !LS || !LS.rows.length || !LS.split) { if (el) el.innerHTML = ''; return; }      // папка не делится на ru / kz — хватает «Проверено»
     let t = await pywebview.api.listen_totals();
     if (!t) return;
     let part = (k, label) => `<span class="${LS.lang === k ? 'is-on' : ''}" title="${label}: проверено / строк (записей найдено ${t[k][1]})">${label} <b>${t[k][0]}/${t[k][2]}</b></span>`;

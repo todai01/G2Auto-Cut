@@ -7,8 +7,8 @@
 <script>try { if (localStorage.getItem('gvox_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
-    <link rel="stylesheet" href="gtime.css?v=40">
-    <link rel="stylesheet" href="light.css?v=13">
+    <link rel="stylesheet" href="gtime.css?v=41">
+    <link rel="stylesheet" href="light.css?v=14">
 
 </head>
 <body>
@@ -1668,6 +1668,7 @@
                         <div class="listen-ed__bar" id="listenEdBar"></div>
                     </div>
                     <div class="listen-decide">
+                        <button class="listen-decide__btn listen-decide__btn--synth" id="listenBigSynth" onclick="listenSynthQuick()" title="Синтез выбранным голосом: готовый сам встанет на дорожку"><span>&#10022;</span> Синтезировать <kbd>R</kbd></button>
                         <button class="listen-decide__btn listen-decide__btn--play" id="listenPlayBtn" onclick="listenPlayChain()" title="Слушать в фразе (P — только правку, ↑ / ↓ — строки)"><svg class="icon"><use href="#icon-play"></use></svg> Слушать <kbd>Space</kbd></button>
                         <button class="listen-decide__btn listen-decide__btn--ok" onclick="listenSave(true)" title="Сохранить и сразу следующее (файл пишется в фоне)">Сохранить <kbd>Enter</kbd></button>
                     </div>
@@ -1910,7 +1911,7 @@
 
     <script src="edition.js?v=1"></script>
     <script src="script.js?v=89"></script>
-    <script src="tutorial.js?v=18"></script>
-    <script src="listen.js?v=37"></script>
+    <script src="tutorial.js?v=19"></script>
+    <script src="listen.js?v=38"></script>
 </body>
 </html>

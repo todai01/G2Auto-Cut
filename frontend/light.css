@@ -1535,6 +1535,31 @@
 :where(html[data-theme="light"]) .listen-tail{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .listen-tail input{ border: 1px solid var(--border); background: var(--screen); color: var(--text); }
 :where(html[data-theme="light"]) .listen-decide__btn--ok kbd{ background: rgba(16, 24, 40, 0.029); color: inherit; border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .constructor-title__sub{ color: var(--text-faint); }
+:where(html[data-theme="light"]) .stage-listen .lp-progress{ border: 0; background: none; box-shadow: none; }
+:where(html[data-theme="light"]) .stage-listen .lp-progress__head{ color: var(--text-dim); }
+:where(html[data-theme="light"]) .stage-listen .lp-search{ border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-row{ border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-row.is-on{ background: var(--tint-primary); border-color: transparent; box-shadow: none; }
+:where(html[data-theme="light"]) .stage-listen .listen-row.is-on .listen-row__name{ color: var(--text); }
+:where(html[data-theme="light"]) .stage-listen .listen-row.is-miss .listen-row__dot, :where(html[data-theme="light"]) .is-miss > .listen-sim__dot{ background: transparent; border: 1.5px solid #e5484d; }
+:where(html[data-theme="light"]) .stage-listen .lp-pos{ color: var(--text-faint); }
+:where(html[data-theme="light"]) .stage-listen .lp-status{ border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-now__name.is-miss{ color: var(--text); }
+:where(html[data-theme="light"]) .stage-listen .listen-asm{ background: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-ed__title{ color: var(--text-faint); }
+:where(html[data-theme="light"]) .stage-listen .lp-group{ border-color: transparent; background: var(--panel-raised); }
+:where(html[data-theme="light"]) .stage-listen .lp-group > button, :where(html[data-theme="light"]) .stage-listen .lp-group > span, :where(html[data-theme="light"]) .stage-listen .lp-group > b{ border-right-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .lp-group > button:not(:disabled):hover{ background: var(--fill-hi); }
+:where(html[data-theme="light"]) .listen-selinfo{ color: var(--accent-info); }
+:where(html[data-theme="light"]) .stage-listen .listen-decide__btn--play{ border-color: transparent; }
+:where(html[data-theme="light"]) .listen-decide__btn--synth{ background: var(--accent-primary); color: #fff; border: 0; box-shadow: 0 6px 18px rgba(91, 140, 255, 0.28); }
+:where(html[data-theme="light"]) .listen-decide__btn--synth kbd{ background: rgba(22, 27, 36, 0.17); color: inherit; border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-sim__label, :where(html[data-theme="light"]) .stage-listen .listen-synth__label{ color: var(--text-dim); }
+:where(html[data-theme="light"]) .stage-listen .listen-sim__item.is-on{ background: var(--tint-primary); border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-synth{ border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-synth__text, :where(html[data-theme="light"]) .stage-listen .listen-tail input{ border-color: transparent; }
+:where(html[data-theme="light"]) .stage-listen .listen-synth__go{ border-color: transparent; background: var(--tint-primary); }
 
 /* ===== ручная часть (tools/light_extra.css) ===== */
 /* Ручная часть светлой темы GVox (дописывается в конец frontend/light.css генератором tools/make_light_css.py). */
