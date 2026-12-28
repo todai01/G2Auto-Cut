@@ -8,6 +8,8 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR, MSO_AUTO_SIZE
 from pptx.enum.shapes import MSO_CONNECTOR
 
+from core import pptx_phrases
+
 PAUSE_COLOR = RGBColor(0xC0, 0x00, 0x00)
 TEXT_COLOR = RGBColor(0x00, 0x00, 0x00)
 CAPTION_COLOR = RGBColor(0x60, 0x60, 0x60)
@@ -194,6 +196,9 @@ class TableToPptxMixin:
         return self._table_pptx_load_sheet(lang, path, wb[sheet_name])
 
     def _table_pptx_load_sheet(self, lang, path, sheet):
+        phrases = pptx_phrases.read_phrases(sheet.iter_rows(values_only=True))
+        if phrases is not None:
+            return self._table_pptx_load_phrases(lang, path, sheet.title, phrases)
         rows_iter = sheet.iter_rows(values_only=True)
         try:
             header_row = next(rows_iter)
@@ -307,6 +312,31 @@ class TableToPptxMixin:
             "logic2_available": logic2_available,
             "ignored_columns": [headers[i] or '(без заголовка)' for i in sorted(blank_idxs)],
         }
+
+    def _table_pptx_load_phrases(self, lang, path, sheet_title, phrases):
+        if not phrases:
+            return {"error": "Под строкой «RU» / «KZ» нет ни одной фразы."}
+        if not hasattr(self, 'table_pptx_data'):
+            self.table_pptx_data = {}
+        self.table_pptx_data[lang] = {"phrases": phrases, "path": path}
+        return {"status": "ok", "phrases": True, "file": os.path.basename(path), "sheet": sheet_title,
+                "rows": len(phrases), "ru": sum(1 for p in phrases if p['lang'] == 'ru'),
+                "kz": sum(1 for p in phrases if p['lang'] == 'kz')}
+
+    def _table_pptx_export_phrases(self, data):
+        stem = os.path.splitext(os.path.basename(data['path']))[0]
+        picked = webview.windows[0].create_file_dialog(
+            webview.FileDialog.SAVE, save_filename=f'{stem}.pptx', file_types=('PowerPoint files (*.pptx)',))
+        if not picked:
+            return {"error": "cancel"}
+        path = picked if isinstance(picked, str) else picked[0]
+        if not path.lower().endswith('.pptx'):
+            path += '.pptx'
+        try:
+            res = pptx_phrases.build(data['phrases'], path)
+        except PermissionError:
+            return {"error": "Файл презентации открыт в PowerPoint — закройте его и повторите."}
+        return {"status": "ok", "path": path, **res}
 
     def _table_pptx_load_free(self, lang, path, sheet_title, free):
         if not hasattr(self, 'table_pptx_data'):
@@ -551,6 +581,8 @@ class TableToPptxMixin:
         data = getattr(self, 'table_pptx_data', {}).get(lang)
         if not data:
             return {"error": f"Сначала загрузите Excel для языка «{lang.upper()}»."}
+        if data.get("phrases"):
+            return self._table_pptx_export_phrases(data)
         if data.get("free"):
             opts = opts or {}
             return self._table_pptx_export_free(data, opts.get("starts"), opts.get("langs"))

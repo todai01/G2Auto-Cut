@@ -6471,6 +6471,14 @@ let isProcessing = false;
                 return;
             }
             if (result.free) { tablePptxRenderFree(result, label, info, btn); return; }
+            if (result.phrases) {
+                btn.innerText = 'Собрать презентацию';
+                btn.disabled = false;
+                label.innerText = `${result.file}${result.sheet ? ' · лист «' + result.sheet + '»' : ''}`;
+                info.innerHTML = `Фразы диктора: RU — <b>${result.ru}</b>, KZ — <b>${result.kz}</b>. Одна фраза — один слайд, сначала RU, потом KZ.`;
+                info.style.display = 'block';
+                return;
+            }
             btn.innerText = 'Собрать презентацию';
             label.innerText = `${result.file}${result.sheet ? ' · лист «' + result.sheet + '»' : ''} — строк: ${result.rows}`;
             let bits = [`Колонок в таблице: <b>${result.columns.length}</b> (${result.columns.map(escapeHtml).join(', ')})`];
@@ -6625,7 +6633,8 @@ let isProcessing = false;
 
             let box = document.getElementById('tablePptxResult');
             box.innerHTML = `${iconHTML('check-circle')} Готово — слайдов: <b>${result.slides}</b>`
-                + (result.files || [result.path]).map(f => `<br>${escapeHtml(f)}`).join('');
+                + (result.files || [result.path]).map(f => `<br>${escapeHtml(f)}`).join('')
+                + (result.small ? `<br>${iconHTML('alert-triangle')} Очень длинных фраз: <b>${result.small}</b> — на этих слайдах шрифт мелкий.` : '');
             box.style.display = 'block';
             showToast(`Презентация сохранена: ${result.path}`);
         }
