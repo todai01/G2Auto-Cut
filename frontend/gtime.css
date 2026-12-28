@@ -587,3 +587,7 @@ button:active{ transform: scale(0.98); }
 .stage-listen .listen-synth__text, .stage-listen .listen-tail input{ height: 36px; border-color: transparent; font-size: 14px; }
 .stage-listen .listen-synth__go{ height: 36px; border-color: transparent; background: var(--tint-primary); }
 .stage-listen .listen-synth .btn-ghost{ min-height: 36px; }
+
+/* поля многострочного текста в окнах: цвет по теме (по умолчанию был чёрный) */
+textarea{ color: var(--text); font: inherit; caret-color: var(--text); padding: 10px 12px; box-sizing: border-box; }
+textarea::placeholder{ color: var(--text-faint); }

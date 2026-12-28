@@ -1560,6 +1560,8 @@
 :where(html[data-theme="light"]) .stage-listen .listen-synth{ border-color: transparent; }
 :where(html[data-theme="light"]) .stage-listen .listen-synth__text, :where(html[data-theme="light"]) .stage-listen .listen-tail input{ border-color: transparent; }
 :where(html[data-theme="light"]) .stage-listen .listen-synth__go{ border-color: transparent; background: var(--tint-primary); }
+:where(html[data-theme="light"]) textarea{ color: var(--text); caret-color: var(--text); }
+:where(html[data-theme="light"]) textarea::placeholder{ color: var(--text-faint); }
 
 /* ===== ручная часть (tools/light_extra.css) ===== */
 /* Ручная часть светлой темы GVox (дописывается в конец frontend/light.css генератором tools/make_light_css.py). */
