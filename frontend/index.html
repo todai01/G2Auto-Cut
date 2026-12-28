@@ -5,6 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GVox | Студийный монтаж</title>
 <script>try { if (localStorage.getItem('gvox_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
+<script>
+/* Пустой тёмный экран = не заработал script.js. Показываем причину вместо пустоты. */
+(function () {
+    var errs = [];
+    window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && t.tagName === 'SCRIPT') errs.push('не загрузился файл ' + t.getAttribute('src'));
+        else if (e.message) errs.push(e.message + ' — ' + String(e.filename || '').split('/').pop() + ':' + e.lineno);
+    }, true);
+    window.addEventListener('load', function () {
+        setTimeout(function () {
+            var shown = ['stage1-loading', 'stage2-workspace', 'stage3-constructor', 'stage4-tts', 'stage5-listen'].some(function (id) {
+                var el = document.getElementById(id);
+                return el && getComputedStyle(el).display !== 'none';
+            });
+            if (shown) return;
+            var box = document.createElement('div');
+            box.id = 'bootError';
+            box.style.cssText = 'position:fixed;inset:0;z-index:99999;padding:40px;background:#0e1116;color:#f3f5f8;font:16px/1.6 Segoe UI,sans-serif;white-space:pre-wrap;user-select:text';
+            box.textContent = 'Интерфейс не запустился.\n\n' + (errs.join('\n') || 'Причина не определена.') +
+                '\n\nЗамените файлы в папке frontend из архива проекта и запустите снова.';
+            document.body.appendChild(box);
+        }, 3000);
+    });
+})();
+</script>
 <link rel="stylesheet" href="style.css?v=2">
     <link rel="stylesheet" href="ios.css?v=2">
     <link rel="stylesheet" href="gtime.css?v=41">
