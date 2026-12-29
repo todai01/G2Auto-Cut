@@ -2768,6 +2768,9 @@ class TtsFlowMixin:
         src = os.path.join(st["work_dir"], TTS_RECORDS_DIR, f"Audacity_{t.get('chunk', i)}_{time.time_ns()}.wav")
         os.makedirs(os.path.dirname(src), exist_ok=True)
         shutil.copy2(dst, src)
+        place = self._find_place(t)                          # где дубль лежал в исходной записи — для поиска «нет записи»
+        if place:
+            t["src"] = list(place)
         for k in ("clips", "clips_orig", "stitched", "edit"):
             t.pop(k, None)
         t["raw"], t["orig"], t["start_ms"] = src, [0, len(seg)], 0

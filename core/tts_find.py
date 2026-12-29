@@ -1,20 +1,24 @@
 """Студия: фраза таблицы, которую распознавание не нашло («нет записи»), — найти руками в исходной записи.
 
-«Найти в записи» кладёт в Audacity (чистый проект) ВСЮ исходную запись в моно, ничего не выделяя. Пользователь выделяет
-фразу на дорожке → «Забрать из Audacity»: выделенное становится новым дублем этой фразы на ленте и открывается в «Сборке»
-(ничего не выделено — забралась вся запись — ошибка)."""
+Диктор читает по порядку, поэтому «Исходник → Audacity» кладёт в чистый проект исходную запись (моно) С НАЧАЛА ПОСЛЕДНЕЙ
+СРЕЗАННОЙ фразы перед этой и до конца; ничего не выделено. Пользователь выделяет фразу на дорожке → «Забрать
+выделенное»: она становится новым дублем на ленте, а её место в исходнике запоминается (`src`) — следующий поиск
+начнётся уже с неё."""
 import os
 import shutil
 import tempfile
 import time
+from bisect import bisect_left
 from collections import Counter
 
 from pydub import AudioSegment
 
 from core.tts_flow import TTS_CHUNKS_DIR, TTS_RECORDS_DIR
-from utils.wav_io import export_like
+from utils.wav_io import export_like, wav_layout, wav_slice
 
 FIND_FULL_TOL_MS = 150      # забрали столько же, сколько отправили, — значит, ничего не выделили и не вырезали
+FIND_LEAD_MS = 500          # запас перед началом последней срезанной фразы
+FIND_NEAR = 12              # по скольким соседним фразам решаем, в какой записи искать
 
 
 class TtsFindMixin:
@@ -26,30 +30,120 @@ class TtsFindMixin:
                        if t.get("raw") and not t.get("rejected") and os.path.exists(t["raw"]))
         return raws.most_common(1)[0][0] if raws else None
 
+    def _find_place(self, t):
+        """(исходная запись, начало, конец в мс) дубля; правили в Audacity / найден руками — по запомненному `src`."""
+        if t.get("src"):
+            return tuple(t["src"])
+        if not t.get("raw") or t.get("audacity") or t.get("found_manual") or t.get("synth"):
+            return None
+        rg = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
+        return t["raw"], min(r[0] for r in rg), max(r[1] for r in rg)
+
+    def _find_prev(self, uid):
+        """(исходная запись, начало последней срезанной фразы перед uid, её номер) — номер None: перед ней ничего нет.
+
+        Дубль, стоящий в записи не по порядку таблицы (узнан не там), не в счёт: берётся самая длинная цепочка, где
+        и номера фраз, и время растут."""
+        st = self._tts()
+        norm = lambda p: os.path.normcase(os.path.abspath(p))
+        lang = self._tts_unit_lang(uid)
+        placed = []
+        for t in st["takes"]:
+            u = t.get("unit")
+            if u is None or u == uid or t.get("rejected") or self._tts_unit_lang(u) != lang:
+                continue
+            c = self._find_place(t)
+            if c and os.path.exists(c[0]):
+                placed.append((u, c[1], c[0]))
+        if not placed:
+            return self._find_main_raw(), 0, None
+        near = sorted(placed, key=lambda x: abs(x[0] - uid))[:FIND_NEAR]
+        key = Counter(norm(x[2]) for x in near).most_common(1)[0][0]
+        raw = next(x[2] for x in near if norm(x[2]) == key)
+        # одна фраза — не больше одного раза в цепочке: повторы идут по убыванию времени
+        seq = sorted(((u, a) for u, a, r in placed if norm(r) == key), key=lambda x: (x[0], -x[1]))
+        tails, ends, back = [], [], []
+        for i, (_u, a) in enumerate(seq):
+            k = bisect_left(tails, a)
+            back.append(ends[k - 1] if k else None)
+            if k == len(tails):
+                tails.append(a)
+                ends.append(i)
+            else:
+                tails[k], ends[k] = a, i
+        i = ends[-1]
+        while i is not None:
+            if seq[i][0] < uid:
+                return raw, seq[i][1], seq[i][0]
+            i = back[i]
+        return raw, 0, None
+
+    def _find_locate(self, f, seg):
+        """Где забранное лежит в исходнике (начало, конец в мс): тот же звук ищется кусками по 2 мин. Нет — None."""
+        try:
+            import numpy as np
+            from core.rsum_style import locate
+            from utils.wav_io import segment_to
+            rate = 8000
+            arr = lambda sg: np.array(segment_to(sg.set_sample_width(2).set_channels(1), rate, 1)
+                                      .get_array_of_samples(), dtype=np.float64) / 32768.0
+            fin, ms = arr(seg), len(seg)
+            lay = wav_layout(f["raw"])
+            if not lay:
+                return None
+            total = int(lay[2] / lay[3] * 1000 / lay[4])
+            tmp = os.path.join(tempfile.gettempdir(), f"gvox_find_loc_{os.getpid()}.wav")
+            best, a = None, int(f.get("cut") or 0)
+            step = 120000
+            while a < total:
+                if not wav_slice(f["raw"], tmp, a, min(total, a + step + ms + 1000)):
+                    break
+                hit = locate(arr(AudioSegment.from_file(tmp)), fin)
+                if hit and (best is None or hit[1] > best[1]):
+                    best = (a + int(hit[0] * 1000 / rate), hit[1])
+                    if hit[1] > 0.95:
+                        break
+                a += step
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return (best[0], best[0] + ms) if best and best[1] >= 0.6 else None
+        except Exception:
+            return None
+
     def tts_find_missing(self, uid):
-        """Вся исходная запись (моно) — в Audacity, чистый проект; фразу выделяет пользователь."""
+        """Исходная запись (моно) с последней срезанной фразы перед этой и до конца — в Audacity, чистый проект."""
         st = self._tts()
         if not (0 <= uid < len(st["units"])):
             return {"error": "Нет такой фразы."}
-        raw = self._find_main_raw()
+        raw, start, prev = self._find_prev(uid)
         if not raw:
             return {"error": "Нет исходной записи: лента не нарезана из файла."}
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает. Откройте его вручную и нажмите ещё раз."}
-        src = self._tts_mono_source(raw)                     # моно (стерео-исходник → «<имя>_моно.wav»)
-        name = st["units"][uid]["name"]
-        # вся исходная запись как есть: пользователь сам выделяет фразу на дорожке
-        dst = os.path.abspath(src)
+        src = os.path.abspath(self._tts_mono_source(raw))    # моно (стерео-исходник → «<имя>_моно.wav»)
+        cut = max(0, start - FIND_LEAD_MS) if prev is not None else 0
+        dst = src
+        if cut:
+            dst = os.path.join(tempfile.gettempdir(), f"gvox_find_{os.getpid()}_{time.time_ns()}.wav")
+            old, self._tts_find_tmp = getattr(self, '_tts_find_tmp', None), dst
+            if old and os.path.exists(old):
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass                                     # ещё занят Audacity
+            if not wav_slice(src, dst, cut, 10 ** 10):
+                AudioSegment.from_file(src)[cut:].export(dst, format="wav")
         sent = len(AudioSegment.from_file(dst))
         aud = self.audacity
         aud.send_command('SelectAll:')
         aud.send_command('RemoveTracks:')
         aud.send_command(f'Import2: Filename="{dst.replace(chr(92), "/")}"')
         aud.send_command('SelectNone:')
-        self._tts_find = {"uid": uid, "raw": src, "sent": sent, "file": dst, "cut": 0}
+        self._tts_find = {"uid": uid, "raw": src, "main": raw, "sent": sent, "file": dst, "cut": cut}
         st["find_src"] = dict(self._tts_find)               # переживает перезапуск: запись в Audacity та же
         self._tts_save()
-        return {"status": "ok", "name": name, "whole_s": round(sent / 1000.0, 1)}
+        return {"status": "ok", "name": st["units"][uid]["name"], "whole_s": round(sent / 1000.0, 1),
+                "from_s": round(cut / 1000.0, 1), "prev": st["units"][prev]["name"] if prev is not None else ''}
 
     FIND_AFTER_MS = 15000       # после дубля смотрим ещё столько — там обычно повтор диктора
     FIND_BEFORE_MS = 1500
@@ -77,7 +171,7 @@ class TtsFindMixin:
         aud.send_command('SelectAll:')
         aud.send_command('RemoveTracks:')
         aud.send_command(f'Import2: Filename="{src.replace(chr(92), "/")}"')
-        self._tts_find = {"uid": t["unit"], "raw": src, "sent": sent, "file": src, "cut": 0}
+        self._tts_find = {"uid": t["unit"], "raw": src, "main": main, "sent": sent, "file": src, "cut": 0}
         st["find_src"] = dict(self._tts_find)
         self._tts_save()
         out = {"status": "ok", "name": st["units"][t["unit"]]["name"], "whole_s": round(sent / 1000.0, 1), "located": False}
@@ -137,7 +231,8 @@ class TtsFindMixin:
         os.makedirs(os.path.dirname(src), exist_ok=True)
         shutil.copy2(os.path.join(wd, rel), src)
         ms = len(seg)
-        st["takes"].append({"file": rel, "start_ms": 0, "ms": ms, "orig": [0, ms], "raw": src, "heard": '',
+        pos = self._find_locate(f, seg)                      # место в исходнике — следующий поиск начнётся отсюда
+        st["takes"].append({**({"src": [f.get("main") or f["raw"], *pos]} if pos else {}), "file": rel, "start_ms": 0, "ms": ms, "orig": [0, ms], "raw": src, "heard": '',
                             "listened": False, "chunk": n, "unit": uid, "score": 1.0, "status": "manual",
                             "found_manual": True})
         st["index"] = len(st["takes"]) - 1
