@@ -8486,6 +8486,48 @@ let isProcessing = false;
             try { localStorage.setItem('gvox_tts_railf', f); } catch (e) {}
             ttsRenderRail();
         }
+        // «Принять уверенные»: программа сама подрезала и сохранила; проверяют их фильтром «Авто» — подряд, на слух.
+        const ttsIsAuto = t => !!(t.auto_ok && t.approved && t.unit_saved);
+        const ttsAutoTakes = () => tts.takes.filter(t => ttsIsAuto(t) && ttsLgOk(t.unit)).sort((a, b) => a.unit - b.unit);
+        let ttsAutoBusy = false;
+        async function ttsAutoAccept() {
+            if (ttsAutoBusy) return;
+            ttsAutoBusy = true;
+            try {
+                await ttsStopPlay();
+                showToast('Проверяю найденные фразы…', 8000);
+                let p = await pywebview.api.tts_auto_plan();
+                let undo = p.auto ? `<br><br><button type="button" class="custom-alert-btn btn-secondary" onclick="closeCustomAlert(false); ttsAutoUndo()">Отменить прежние «авто» (${p.auto})</button>` : '';
+                if (p.error) { showBeautifulAlert(escapeHtml(p.error) + undo); return; }
+                let rest = p.why.length ? `<br><br>Остаются вам:<br>${p.why.map(([w, n]) => `${n} — ${escapeHtml(w)}`).join('<br>')}` : '';
+                let pads = `<br><br><span class="tts-dim">Подрезка — как в ${p.pads.n} ваших фразах: тишины ${p.pads.left} мс до голоса и ${p.pads.right} мс после.</span>`;
+                if (!p.soft) { showBeautifulAlert(`<b>Уверенных фраз нет</b>${rest}${undo}`); return; }
+                let msg = `<b>Слово в слово: ${p.strict}</b>${p.soft > p.strict ? `<br>ещё ${p.soft - p.strict} — одно-два слова услышаны неточно` : ''}${rest}${pads}${undo}`;
+                let r = !p.strict ? ((await showBeautifulConfirm(msg, `Принять неточные: ${p.soft}`)) ? 'alt' : false)
+                    : p.soft > p.strict ? await showBeautifulChoice(msg, `Принять ${p.strict}`, `Вместе с неточными: ${p.soft}`, 'M')
+                    : ((await showBeautifulConfirm(msg, `Принять ${p.strict}`)) ? 'ok' : false);
+                if (!r) return;
+                showToast('Подрезаю и сохраняю…', 15000);
+                let s = await pywebview.api.tts_auto_accept(r === 'alt');
+                if (s.error) { showBeautifulAlert('⚠️ ' + escapeHtml(s.error)); return; }
+                tts = s; ttsRender();
+                if (await showBeautifulConfirm(`<b>Сохранено: ${s.accepted}</b>${s.failed ? `<br>не получилось: ${s.failed}` : ''}<br><br>Прослушайте их подряд перед сдачей: Enter — верно, следующая.`, 'Прослушать', 'Потом')) ttsAutoListen();
+            } catch (e) { showBeautifulAlert('⚠️ ' + escapeHtml(String(e && e.message || e))); }
+            finally { ttsAutoBusy = false; }
+        }
+        async function ttsAutoListen() {
+            ttsRailFilter('auto');
+            let t = ttsAutoTakes()[0];
+            if (t) await ttsRailClick(t.i);
+        }
+        async function ttsAutoUndo() {
+            let s = await pywebview.api.tts_auto_undo();
+            if (!s || s.error) { showToast(s && s.error || 'Не получилось'); return; }
+            tts = s;
+            if (ttsRailF === 'auto') ttsRailF = 'found';
+            ttsRender();
+            showToast(`Отменено: ${s.undone}. Файлы — в «_Корзина»`);
+        }
         function ttsRenderRailBar() {
             let bar = document.getElementById('ttsRailBar');
             if (!bar) return;
@@ -8501,7 +8543,11 @@ let isProcessing = false;
             let lgSeg = ttsTwoLangs() ? `<div class="tts-lang tts-railbar__lang">${[['all', 'Все языки'], ['ru', 'RU'], ['kz', 'KZ']].map(([k, l]) =>
                 `<button type="button" class="${ttsRailLg === k ? 'is-on' : ''}" onclick="ttsRailLang('${k}')">${l}</button>`).join('')}</div>` : '';
             let miss = tbl.filter(u => !have.has(u.id) && !u.saved).length;
-            bar.innerHTML = lgSeg + `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', tbl.length)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.filter(t => ttsLgOk(t.unit)).length)}</div>
+            let autoN = ttsAutoTakes().length;
+            bar.innerHTML = lgSeg + `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', tbl.length)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.filter(t => ttsLgOk(t.unit)).length)}${autoN || ttsRailF === 'auto' ? seg('auto', 'Авто', autoN) : ''}</div>
+                ${ttsRailF === 'auto' ? '<span class="tts-dim" style="font-size:12px">Enter — верно, дальше · Del — удалить</span>' : ''}
+                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact tts-railbar__exp" onclick="ttsAutoAccept()"
+                    title="Фразы, распознанные слово в слово, — подрезать по образцу ваших и сохранить с меткой «авто»">Принять уверенные</button>
                 <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportRaw()"
                     title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз, по языкам (ru / kz); повторы одной фразы — в папку «_повторы»">Выгрузить</button>
                 <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportMissing()"
@@ -8578,7 +8624,7 @@ let isProcessing = false;
                     <span class="tts-take__num">${row}${n > 1 ? `<span class="tts-take__reps">×${n}</span>` : ''}</span>
                     <span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
                     <span class="tts-take__text">${escapeHtml(u.text || '')}</span>
-                    <span class="tts-take__meta">${saved ? 'сохранено' : Math.round((t.score || 0) * 100) + '%'}</span>
+                    <span class="tts-take__meta">${gr.takes.some(ttsIsAuto) ? 'сохранено · авто' : saved ? 'сохранено' : Math.round((t.score || 0) * 100) + '%'}</span>
                 </button>`;
             }).join('');
             // Текущий дубль без фразы — тоже виден (в конце), чтобы не потерять, что открыто.
@@ -8690,16 +8736,16 @@ let isProcessing = false;
             ttsRenderRailBar();
             let f = ttsRailF;
             if (f === 'found') { ttsRenderRailTable(rail); return; }
-            let shown = tts.takes.filter(t => t.i === tts.index || ((f === 'all' || (f === 'none') === ttsTakeLoose(t)) && ttsLgOk(t.unit)));
+            let shown = f === 'auto' ? ttsAutoTakes() : tts.takes.filter(t => t.i === tts.index || ((f === 'all' || (f === 'none') === ttsTakeLoose(t)) && ttsLgOk(t.unit)));
             rail.innerHTML = (shown.length > (shown.includes(ttsCurTake()) && f !== 'all' ? 1 : 0) || f === 'all' ? '' :
-                `<div class="tts-rail__empty">${f === 'found' ? 'Найденных фраз нет' : 'Дублей без фразы нет'}</div>`) + shown.map(t => `
+                `<div class="tts-rail__empty">${f === 'auto' ? 'Все «авто» проверены' : f === 'found' ? 'Найденных фраз нет' : 'Дублей без фразы нет'}</div>`) + shown.map(t => `
                 <button type="button" class="tts-take ${ttsTakeClass(t)} ${t.i === tts.index ? 'is-current' : ''} ${t.kind === 'piece' ? 'is-chain' : ''} ${t.raw_var && !t.raw_var_rail ? 'is-rawvar' : ''}"
                         data-i="${t.i}" onclick="ttsRailClick(${t.i})" draggable="true"
                         ondragstart="ttsTakeDragStart(event, ${t.i})" ondragend="ttsTakeDragEnd()" data-tip="${escapeHtml(t.name || '—')}" data-tip2="${escapeHtml((t.heard || 'тишина / шум') + (t.raw_var && !t.raw_var_rail ? ' · в «Переменных»: ' + t.raw_var : ''))}">
                     <span class="tts-take__num">${String(t.chunk || t.i + 1).padStart(3, '0')}${t.split ? '<span class="tts-take__cut">✂</span>' : ''}</span>
                     <span class="tts-take__name">${t.name ? escapeHtml(t.name) : '—'}</span>
                     <span class="tts-take__text ${t.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(t))}</span>
-                    <span class="tts-take__meta">${t.raw_var && !t.raw_var_rail ? '<span class="tts-take__rv" title="Перенесён в «Переменные» (Фразы_Переменные/' + escapeHtml(t.raw_var) + ')">→ Перем.</span> ' : ''}${t.ready ? 'готовый' : t.status === 'manual' && t.unit !== null ? 'вручную' : (t.unit !== null ? Math.round(t.score * 100) + '%' : '')}${t.take_total > 1 ? ` · ${t.take_no}/${t.take_total}` : ''}</span>
+                    <span class="tts-take__meta">${t.raw_var && !t.raw_var_rail ? '<span class="tts-take__rv" title="Перенесён в «Переменные» (Фразы_Переменные/' + escapeHtml(t.raw_var) + ')">→ Перем.</span> ' : ''}${ttsIsAuto(t) ? 'авто' : t.ready ? 'готовый' : t.status === 'manual' && t.unit !== null ? 'вручную' : (t.unit !== null ? Math.round(t.score * 100) + '%' : '')}${t.take_total > 1 ? ` · ${t.take_no}/${t.take_total}` : ''}</span>
                 </button>`).join('');
             // Готовые фразы с переменными, которых нет на ленте, — добавить для правки.
             let offRail = ttsRec.on ? 0 : tts.units.filter(u => u.kind === 'piece' && u.saved && !(u.takes || []).length).length;
@@ -8746,6 +8792,7 @@ let isProcessing = false;
         }
 
         function ttsTakeStatus(t) {
+            if (ttsIsAuto(t)) return ['Принят сам — проверьте', 'info'];
             if (t.unit_saved) return t.approved ? ['Сохранён этот дубль', 'good'] : ['Фраза уже сохранена другим дублем', 'good'];
             return TTS_STATUS[t.status] || TTS_STATUS.none;
         }
@@ -8987,7 +9034,7 @@ let isProcessing = false;
             let [label, tone] = ttsTakeStatus(t);
             // Ничего своего не поменялось (например, только кончилась прослушка) — не
             // перерисовываем: иначе волны пропадают и загружаются заново (мигают).
-            let key = JSON.stringify([t.i, t.file, t.ms, t.unit, t.approved, t.unit_saved, t.status, t.gain_db, t.tempo,
+            let key = JSON.stringify([t.i, t.file, t.ms, t.unit, t.approved, t.unit_saved, !!t.auto_ok, t.status, t.gain_db, t.tempo,
                 t.audacity, !!t.reuse, t.clips || null, t.edit || null, blocks, label, tts.takes.length, ttsTierBackHere(t), ttsAsmMode]);
             ttsAsmPlayBtn(t);
             if (el.dataset.key === key && el.firstElementChild) return;
@@ -10305,6 +10352,7 @@ let isProcessing = false;
         function ttsRailOrder() {
             if (ttsRailF === 'found') return ttsTableGroups().filter(g => g.takes.length || !(ttsUnit(g.unit) || {}).saved)
                 .map(g => ({ unit: g.unit, rep: g.takes.length ? ttsGroupRep(g.takes) : null, takes: g.takes }));   // rep null — «нет записи»
+            if (ttsRailF === 'auto') return ttsAutoTakes().map(x => ({ unit: x.unit, rep: x, takes: [x] }));
             return tts.takes.filter(x => (ttsRailF === 'all' || (ttsRailF === 'loose') === ttsTakeLoose(x)) && ttsLgOk(x.unit))
                 .map(x => ({ unit: x.unit, rep: x, takes: [x] }));
         }
@@ -10357,7 +10405,9 @@ let isProcessing = false;
                 else {
                     // Следующая фраза ПО ЛЕНТЕ (порядок таблицы, выбранный язык) — открывается и сразу звучит она,
                     // а не только что сохранённая.
-                    let nx = ttsNextAfterSave(t);
+                    let left = ttsRailF === 'auto' ? ttsAutoTakes() : null;
+                    let nx = left ? (x => x ? { unit: x.unit, rep: x } : null)(left.find(x => x.unit > t.unit) || left[0]) : ttsNextAfterSave(t);
+                    if (left && !nx) { ttsRailFilter('found'); showToast('Все «авто» проверены'); }
                     if (nx && !nx.rep) await ttsMissOpen(nx.unit);        // записи нет — пустая дорожка, а не пропуск
                     else if (nx && nx.rep.i !== tts.index) { await ttsSelect(nx.rep.i); ttsTogglePlay(); }
                 }
@@ -10487,6 +10537,10 @@ let isProcessing = false;
             ttsLoadPrompt();
             showToast(`Удалён: ${res.deleted} — Ctrl+Z вернёт`);
             if (ttsCutMode && !ttsRec.on) ttsCutNext(t.i - 1);
+            if (ttsRailF === 'auto' && !ttsRec.on) {
+                let x = ttsAutoTakes(); x = x.find(q => q.unit > t.unit) || x[0];
+                if (x) await ttsRailClick(x.i); else ttsRailFilter('found');
+            }
         }
         async function ttsUndoDelete() {
             await ttsStopPlay();

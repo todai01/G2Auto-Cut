@@ -1889,6 +1889,16 @@ class TtsFlowMixin:
         if t.get("unit") is None:
             return {"error": "Дубль не привязан к фразе — выберите фразу."}
         # Сохранять можно и без прослушивания — вы сами решаете, что дубль верный.
+        unit, twins, tiers_out = self._tts_approve_take(i)
+        st["index"] = self._tts_next(i)
+        self._tts_save()
+        return {**self.tts_state(), "saved_kind": unit["kind"], "saved_name": unit["name"], "twins": twins,
+                "tiers_saved": tiers_out}
+
+    def _tts_approve_take(self, i):
+        """Дубль i — готовым файлом своей фразы. → (фраза, копии под другими названиями, ярусы)."""
+        st = self._tts()
+        t = st["takes"][i]
         unit = st["units"][t["unit"]]
         tiers_out = None
         if unit.get("tiers"):                          # строка переменных — каждый ярус своим эталоном
@@ -1903,13 +1913,10 @@ class TtsFlowMixin:
         for other in st["takes"]:
             if other.get("unit") == t["unit"]:
                 other["approved"] = False
+                other.pop("auto_ok", None)             # сохранили сами — фраза проверена
         t["approved"] = True
         t["rejected"] = False
-        twins = self._tts_twin_spread(t["unit"])
-        st["index"] = self._tts_next(i)
-        self._tts_save()
-        return {**self.tts_state(), "saved_kind": unit["kind"], "saved_name": unit["name"], "twins": twins,
-                "tiers_saved": tiers_out}
+        return unit, self._tts_twin_spread(t["unit"]), tiers_out
 
     def tts_take_to_raw_vars(self, i):
         """Дубль с ленты — «сырым» в папку «Фразы_Переменные» проекта (без привязки к фразе и вопросов).
@@ -2252,6 +2259,7 @@ class TtsFlowMixin:
         for t in st["takes"]:
             if t.get("unit") == unit_id:
                 t["approved"] = False
+                t.pop("auto_ok", None)
         self._tts_save()
         return self.tts_state()
 
@@ -2376,7 +2384,15 @@ class TtsFlowMixin:
         st = self._tts()
         if not (0 <= i < len(st["takes"])):
             return {"error": "Нет такого дубля."}
-        t = st["takes"][i]
+        r = self._tts_cut_take(st["takes"][i], a, b, cuts)
+        if r.get("error"):
+            return r
+        self._tts_save()
+        return self.tts_state()
+
+    def _tts_cut_take(self, t, a, b, cuts):
+        """Файл дубля — заново из исходника [a, b] без cuts (мс записи)."""
+        st = self._tts()
         self._tts_orig(t)
         a, b = int(a), int(b)
         cuts = [[int(c0), int(c1)] for c0, c1 in (cuts or []) if int(c1) > int(c0)]
@@ -2392,8 +2408,7 @@ class TtsFlowMixin:
         t["ms"] = sum(e - s for s, e in ranges)
         t["listened"] = False
         t.pop("audacity", None)
-        self._tts_save()
-        return self.tts_state()
+        return {"status": "ok"}
 
     def tts_editor_reset(self, i):
         """Вернуть дубль как его нарезала программа."""
