@@ -2,13 +2,14 @@
 // Действия — прежние: пункты берутся из homeItems() и запускаются radialRun() (script.js).
 // Анимации появления играют один раз при входе в меню (homeEnter), а не при каждой перерисовке.
 const HOME_NAV = [
-    { cat: 'new', title: 'Записи' },
-    { cat: 'vars', title: 'Переменные', order: ['Разбор записи переменных', 'Прослушка', 'Пакетная сборка', 'Готовая папка', 'Конструктор'] },
-    { cat: 'tools', title: 'Утилиты' },
+    { cat: 'new', title: 'Записи', icon: 'mic' },
+    { cat: 'vars', title: 'Переменные', icon: 'tenge', order: ['Разбор записи переменных', 'Прослушка', 'Пакетная сборка', 'Готовая папка', 'Конструктор'] },
+    { cat: 'tools', title: 'Утилиты', icon: 'zap' },
 ];
 const HOME_SHORT = { 'Разбор записи переменных': 'Разбор записи' };
 const HOME_MAX_CELLS = 200;
-let homeSt = { name: '', nameP: null, proj: null, projKey: '', others: {}, open: false, entered: false, token: 0 };
+let homeSt = { name: '', nameP: null, proj: null, projKey: '', others: {}, open: false, entered: false, token: 0,
+    group: (() => { try { return localStorage.getItem('gvox_home_group') ?? 'new'; } catch (e) { return 'new'; } })() };   // раскрытый раздел панели
 
 const homeEl = id => document.getElementById(id);
 function homePlural(n, one, few, many) {
@@ -54,6 +55,8 @@ function homeInit() {
     nav.addEventListener('click', e => {
         let gear = e.target.closest('.hs__gear');
         if (gear) { homeEl('homeVarOpts').classList.toggle('is-open'); gear.classList.toggle('is-on'); return; }
+        let head = e.target.closest('.hs__head');
+        if (head) { homeGroup(head.dataset.g === homeSt.group ? '' : head.dataset.g); return; }
         let row = e.target.closest('.hs__item[data-cat]');
         let it = row && (radial.homeItems[row.dataset.cat] || [])[+row.dataset.k];
         if (!it) return;
@@ -62,7 +65,7 @@ function homeInit() {
     });
     // Подсветка скользит за курсором от пункта к пункту.
     nav.addEventListener('pointerover', e => {
-        let row = e.target.closest('.hs__row'), pill = nav.querySelector('.hs__pill');
+        let row = e.target.closest('.hs__row, .hs__head'), pill = nav.querySelector('.hs__pill');
         if (!row || !pill) return;
         let first = !pill.classList.contains('is-on');
         if (first) pill.style.transition = 'none';
@@ -80,6 +83,23 @@ function homeInit() {
     homeStripBind(homeEl('homeCard'));
     if (window.pywebview && pywebview.api) homeLoadName(); else window.addEventListener('pywebviewready', homeLoadName);
     homeEnter();
+}
+
+// Разделы панели раскрываются по одному: открыли другой — прежний сворачивается.
+function homeGroup(g) {
+    homeSt.group = g;
+    try { localStorage.setItem('gvox_home_group', g); } catch (e) {}
+    let pill = document.querySelector('.hs__pill');
+    if (pill) pill.classList.remove('is-on');              // строки сейчас поедут — подсветка вернётся с движением мыши
+    homeGroupApply();
+}
+function homeGroupApply() {
+    document.querySelectorAll('#homeNav .hs__group').forEach(el => {
+        let on = el.dataset.g === homeSt.group;
+        el.classList.toggle('is-open', on);
+        let h = el.querySelector('.hs__head');
+        if (h) h.setAttribute('aria-expanded', on);
+    });
 }
 
 // ---------- имя ----------
@@ -140,12 +160,14 @@ function homeRender() {
         if (g.order) list.sort((a, b) => g.order.indexOf(a.title) - g.order.indexOf(b.title));
         radial.homeItems[g.cat] = list;
         if (!list.length) return '';
-        return `<div class="hs__group"><h6>${g.title}</h6>${list.map((it, k) => {
+        // В разделе один пункт (отдельные сборки) — раскрывать нечего, показываем его сразу.
+        let one = list.length === 1;
+        return `<div class="hs__group ${one ? 'is-one' : ''}" data-g="${g.cat}">${one ? '' : `<button type="button" class="hs__head" style="--i:${k0++}" data-g="${g.cat}" title="${g.title}">${iconHTML(g.icon)}<span>${g.title}</span>${iconHTML('chevron')}</button>`}<div class="hs__items"><div>${list.map((it, k) => {
             let opts = it.title === 'Пакетная сборка' && !document.documentElement.dataset.edition;
             return `<div class="hs__row" style="--i:${k0++}"><button type="button" class="hs__item" data-cat="${g.cat}" data-k="${k}" title="${escapeHtml(radialDesc(it))}">${iconHTML(it.icon)}<span>${escapeHtml(HOME_SHORT[it.title] || it.title)}</span></button>${
                 opts ? `<button type="button" class="hs__gear" title="Настройки пакетной сборки">${iconHTML('sliders')}</button>` : ''}</div>${
                 opts ? '<div class="hs__opts" id="homeVarOpts"><div></div></div>' : ''}`;
-        }).join('')}</div>`;
+        }).join('')}</div></div></div>`;
     }).join('');
     let nav = homeEl('homeNav');
     if (nav.dataset.html !== html) {
@@ -153,6 +175,7 @@ function homeRender() {
         if (keep) document.querySelector('.menu-grid .menu-row--var').appendChild(keep);
         homeSet(nav, '<span class="hs__pill"></span>' + html);
         nav.dataset.html = html;
+        homeGroupApply();
     }
     radialExtraRender();
     homeSet(homeEl('homeActs'), [

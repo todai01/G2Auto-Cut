@@ -20,8 +20,23 @@
 #home .hs__pill{ position: absolute; left: 0; right: 0; top: 0; height: 35px; border-radius: 10px; background: var(--fill); opacity: 0;
     transition: transform .22s var(--e), opacity .18s; pointer-events: none; }
 #home .hs__pill.is-on{ opacity: 1; }
-#home .hs__group{ margin-bottom: 10px; }
-#home .hs__group h6{ margin: 0; padding: 7px 10px 5px; font-size: 12px; font-weight: 600; color: var(--text-dim); }
+#home .hs__group{ margin-bottom: 3px; }
+#home .hs__head{ position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: none; box-shadow: none;
+    color: var(--text); font-size: 14.5px; font-weight: 600; text-align: left; cursor: pointer; }
+#home .hs__head .icon:first-child{ color: var(--text-dim); transition: color .18s; }
+#home .hs__head:hover .icon:first-child, #home .is-open > .hs__head .icon:first-child{ color: var(--accent-primary); }
+#home .hs__head .icon:last-child{ width: 15px; height: 15px; margin-left: auto; color: var(--text-dim); transform: rotate(-90deg); transition: transform .28s var(--e); }
+#home .is-open > .hs__head .icon:last-child{ transform: none; }
+#home .hs__items{ display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s var(--e); }
+#home .hs__items > div{ min-height: 0; overflow: hidden; visibility: hidden; opacity: 0; transition: visibility .3s, opacity .22s; }
+#home .is-open > .hs__items, #home .is-one > .hs__items{ grid-template-rows: 1fr; }
+#home .is-open > .hs__items > div, #home .is-one > .hs__items > div{ visibility: visible; opacity: 1; }
+/* пункты раздела — под его названием, без значков, с тонкой направляющей */
+#home .hs__group:not(.is-one) .hs__item{ padding-left: 39px; }
+#home .hs__group:not(.is-one) .hs__item .icon{ display: none; }
+#home .hs__opts{ position: relative; }
+#home .hs__group:not(.is-one) .hs__opts::before, #home .hs__group:not(.is-one) .hs__row::before{ content: ''; position: absolute; left: 18px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+#home .hs__group:not(.is-one) .hs__row:hover::before{ background: var(--accent-primary); }
 #home .hs__row{ position: relative; display: flex; align-items: center; }
 #home .hs__item, #home .hs__bottom button{ display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; width: 100%; height: 35px; padding: 0 10px; border: 0; border-radius: 10px;
     background: none; box-shadow: none; color: var(--text-dim); font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; transition: color .15s, transform .15s; }
@@ -37,7 +52,7 @@
 #home .hs__opts.is-open{ grid-template-rows: 1fr; }
 #home .hs__opts > div{ overflow: hidden; min-height: 0; visibility: hidden; transition: visibility .25s; }
 #home .hs__opts.is-open > div{ visibility: visible; }
-#home .hs__opts .menu-row__opts{ display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin: 0; padding: 5px 8px 8px 38px; }
+#home .hs__opts .menu-row__opts{ display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin: 0; padding: 5px 8px 8px 39px; }
 #home .hs__bottom{ border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
 #home .hs__bottom button:hover{ background: var(--fill); }
 
@@ -129,7 +144,7 @@
 #home.is-enter .ha__b{ animation: hUp .5s var(--e) both; animation-delay: calc(400ms + var(--i) * 70ms); }
 #home.is-enter .ho{ animation: hUp .5s var(--e) .62s both; }
 #home.is-enter .hs__logo{ animation: hSide .45s var(--e) both; }
-#home.is-enter .hs__row{ animation: hSide .42s var(--e) both; animation-delay: calc(50ms + var(--i) * 22ms); }
+#home.is-enter .hs__row, #home.is-enter .hs__head{ animation: hSide .42s var(--e) both; animation-delay: calc(60ms + var(--i) * 40ms); }
 #home.is-enter .hs__bottom{ animation: hUp .5s var(--e) .4s both; }
 #home .hc__strip.is-in i{ animation: hCell .46s var(--e) both; animation-delay: calc(300ms + 750ms * var(--i) / var(--n)); }
 #home .hc__strip.is-in{ overflow: visible; }
@@ -141,9 +156,11 @@
     .radial.is-home{ padding-left: 56px; }
     #home .hs{ width: 64px; }
     #home .hs__logo{ font-size: 15px; padding: 0 2px 12px; text-align: center; }
-    #home .hs__item span, #home .hs__bottom span, #home .hs__gear, #home .hs__opts, #home .hs__resume{ display: none; }
-    #home .hs__group h6{ height: 1px; margin: 6px 8px; padding: 0; overflow: hidden; background: var(--line); color: transparent; }
+    #home .hs__item span, #home .hs__head span, #home .hs__head .icon:last-child, #home .hs__bottom span, #home .hs__gear, #home .hs__opts, #home .hs__resume,
+    #home .hs__group:not(.is-one) .hs__row::before{ display: none; }
+    #home .hs__group:not(.is-one) .hs__item{ padding-left: 10px; }
+    #home .hs__group:not(.is-one) .hs__item .icon{ display: block; width: 16px; height: 16px; margin: 0 auto; }
+    #home .is-open{ border-radius: 12px; background: var(--fill-lo); }
     #home .hc__top{ flex-wrap: wrap; }
 }
-@media (max-height: 900px){ #home .hs__item, #home .hs__bottom button{ height: 32px; } #home .hs__group{ margin-bottom: 5px; } }
 @media (prefers-reduced-motion: reduce){ #home *, .hc__tip{ animation: none !important; transition: none !important; } }
