@@ -608,6 +608,7 @@ class TtsVarAsmMixin:
             files.append(dst)
         a = self.audacity
         a.send_command('SelectAll:')
+        self._find_forget()
         a.send_command('RemoveTracks:')
         a.send_command('NewMonoTrack:')
         a.send_command(f'SetTrack: Track=0 Name="{VA_TRACK}"')

@@ -60,7 +60,7 @@ def test_find_take_needs_source_once(studio, monkeypatch):
     a, st, U, wd = studio
     a._tts_find = None
     st.pop("find_src", None)
-    assert 'Найти в записи' in a.tts_find_take(0)["error"]
+    assert 'нет исходной записи' in a.tts_find_take(0)["error"]
 
 
 def test_find_in_source_selects_take_and_after(studio, monkeypatch):
@@ -119,3 +119,35 @@ def test_find_place_survives_audacity_edit(studio, tmp_path):
         AudioSegment.from_file(os.path.join(wd, t["file"])).export(tmp, format='wav')
         a._tts_take_apply_audio(i, tmp)
         assert t["raw"] != raw and a._find_place(t) == was
+
+
+def test_replace_take_with_selection(studio, monkeypatch):
+    """Замена записи дубля выделенным: тот же дубль, прежний звук — в корзине, «Проверенные» и исходник не тронуты."""
+    a, st, U, wd = studio
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    aud = a.audacity = _Aud()
+    raw = a._find_main_raw()
+    i = next(k for k, t in enumerate(st["takes"]) if t.get("unit") is not None and t.get("raw") == raw)
+    t = st["takes"][i]
+    t.update(gain_db=3.0, approved=True)
+    path = os.path.join(wd, t["file"])
+    before = open(path, 'rb').read()
+    saved = a._tts_target(st["units"][t["unit"]])
+    os.makedirs(os.path.dirname(saved), exist_ok=True)
+    open(saved, 'wb').write(before)
+    a.tts_find_in_source(i)
+    src = AudioSegment.from_file(raw)
+    aud.next = src                                                       # ничего не выделено — дубль не меняется
+    assert a.tts_find_replace(i)["error"] and open(path, 'rb').read() == before
+    aud.next = src[3000:4400]
+    n, unit = len(st["takes"]), t["unit"]
+    r = a.tts_find_replace(i)
+    assert r["index"] == i and len(st["takes"]) == n and t["unit"] == unit and abs(t["ms"] - 1400) < 30
+    assert not t.get("approved") and "gain_db" not in t
+    assert abs(t["src"][1] - 3000) < 40 and t["src"][0] == raw
+    trash = os.path.join(wd, '_Корзина')
+    assert any(open(os.path.join(trash, x), 'rb').read() == before for x in os.listdir(trash))
+    assert open(saved, 'rb').read() == before and len(AudioSegment.from_file(raw)) == len(src)
+    assert a.tts_find_in_source(i)["located"]                            # место заменённого дубля известно
+    a.tts_send_to_audacity(i)                                            # в Audacity теперь дубль, а не исходник
+    assert 'нет исходной записи' in a.tts_find_replace(i)["error"]

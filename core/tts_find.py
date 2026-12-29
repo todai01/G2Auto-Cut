@@ -158,8 +158,8 @@ class TtsFindMixin:
         t = st["takes"][i]
         if t.get("unit") is None:
             return {"error": "Дубль без фразы — сначала выберите фразу (F)."}
-        raw = t.get("raw") if t.get("raw") and os.path.exists(t["raw"]) and not t.get("audacity") \
-            and not t.get("found_manual") and not t.get("synth") else None
+        place = self._find_place(t)                          # и у поправленного в Audacity / забранного руками
+        raw = place[0] if place and os.path.exists(place[0]) else None
         main = raw or self._find_main_raw()
         if not main:
             return {"error": "Нет исходной записи: лента не нарезана из файла."}
@@ -176,10 +176,10 @@ class TtsFindMixin:
         self._tts_save()
         out = {"status": "ok", "name": st["units"][t["unit"]]["name"], "whole_s": round(sent / 1000.0, 1), "located": False}
         if raw:
-            rg = self._tts_take_ranges(t) or [tuple(self._tts_orig(t))]
-            a, b = min(x[0] for x in rg), max(x[1] for x in rg)
-            nxt = [min(y[0] for y in (self._tts_take_ranges(o) or [tuple(self._tts_orig(o))]))
-                   for o in st["takes"] if o is not t and o.get("raw") == raw and not o.get("rejected") and o.get("unit") is not None]
+            a, b = place[1], place[2]
+            nxt = [self._find_place(o) for o in st["takes"]
+                   if o is not t and not o.get("rejected") and o.get("unit") is not None]
+            nxt = [x[1] for x in nxt if x and x[0] == raw]
             nxt = [x for x in nxt if x > b + 300]
             end = min(min(nxt) + 1000, b + 30000) if nxt else b + self.FIND_AFTER_MS
             end = min(sent, max(end, b + 5000))
@@ -194,20 +194,23 @@ class TtsFindMixin:
             aud.send_command('SelectNone:')
         return out
 
-    def tts_find_take(self, uid):
-        """«Забрать из Audacity»: выделенное (или всё, что осталось на дорожке) — новым дублем фразы uid на ленте."""
-        st = self._tts()
-        # исходник отправляется в Audacity один раз — дальше любую фразу «нет записи» выделяют там же и забирают
-        f = getattr(self, '_tts_find', None) or st.get("find_src") or {}
+    def _find_forget(self):
+        """В Audacity ушло другое (дубль, сборка) — исходной записи там больше нет."""
+        self._tts_find = None
+        self._tts().pop("find_src", None)
+
+    def _find_grab(self):
+        """Выделенное на дорожке исходника → (что отправляли, звук, файл) или {"error"}."""
+        # исходник отправляется в Audacity один раз — дальше любую фразу выделяют там же и забирают
+        f = getattr(self, '_tts_find', None) or self._tts().get("find_src") or {}
         if not f.get("raw"):
-            return {"error": "Сначала «Найти в записи» — исходная запись откроется в Audacity (один раз для всех фраз)."}
-        if not (0 <= uid < len(st["units"])):
-            return {"error": "Нет такой фразы."}
+            return {"error": "В Audacity нет исходной записи. Откройте её: «Audacity ▾ → Найти в исходнике» или, "
+                             "для красной карточки, «Исходник → Audacity»."}
         tmp = os.path.join(tempfile.gettempdir(), f"gvox_find_take_{os.getpid()}.wav")
         if os.path.exists(tmp):
             os.remove(tmp)
         aud = self.audacity
-        aud.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')   # выделенное; ничего не выделено — вся дорожка
+        aud.send_command(f'Export2: Filename="{tmp.replace(chr(92), "/")}" NumChannels=1')   # ничего не выделено — вся дорожка
         for _ in range(50):
             if os.path.exists(tmp) and os.path.getsize(tmp) > 44:
                 break
@@ -219,9 +222,48 @@ class TtsFindMixin:
         if len(seg) < 200:
             return {"error": "Забралось слишком мало — выделите фразу в Audacity."}
         if f.get("sel") and abs(len(seg) - f["sel"]) <= FIND_FULL_TOL_MS:
-            return {"error": "Забрался весь подсвеченный участок. Выделите в Audacity только правильный повтор фразы и нажмите ещё раз."}
+            return {"error": "Забрался весь подсвеченный участок. Выделите в Audacity только саму фразу и нажмите ещё раз."}
         if abs(len(seg) - f.get("sent", -10 ** 9)) <= FIND_FULL_TOL_MS:
             return {"error": "Ничего не выделено — забралась вся запись. Выделите фразу на дорожке в Audacity и нажмите ещё раз."}
+        return f, seg, tmp
+
+    def tts_find_replace(self, i):
+        """«Заменить выделенным»: звук дубля i — выделенное на дорожке исходника. Прежний звук — копией в «_Корзина»;
+        сохранённый файл в «Проверенных» не трогается до «Сохранить»."""
+        st = self._tts()
+        if not (0 <= i < len(st["takes"])):
+            return {"error": "Нет такого дубля."}
+        got = self._find_grab()
+        if isinstance(got, dict):
+            return got
+        f, seg, tmp = got
+        t = st["takes"][i]
+        old = os.path.join(st["work_dir"], t["file"])
+        if os.path.exists(old):
+            keep = os.path.join(tempfile.gettempdir(), f"{os.path.splitext(os.path.basename(old))[0]}_до_замены.wav")
+            shutil.copy2(old, keep)
+            self._tts_trash(keep)
+        pos = self._find_locate(f, seg)
+        self._tts_aud_saved = None
+        self._tts_take_apply_audio(i, tmp)
+        for k in ("gain_db", "tempo", "ptt", "ptt_raw", "synth", "synth_of", "src"):    # всё это — про прежний звук
+            t.pop(k, None)
+        if pos:
+            t["src"] = [f.get("main") or f["raw"], *pos]
+        t.update(heard='', score=1.0, status="manual", found_manual=True, approved=False, rejected=False)
+        st["index"] = i
+        self._tts_save()
+        return {**self.tts_state(), "index": i, "ms": len(seg)}
+
+    def tts_find_take(self, uid):
+        """«Забрать выделенное»: выделенное на дорожке исходника — новым дублем фразы uid на ленте."""
+        st = self._tts()
+        if not (0 <= uid < len(st["units"])):
+            return {"error": "Нет такой фразы."}
+        got = self._find_grab()
+        if isinstance(got, dict):
+            return got
+        f, seg, _tmp = got
         wd = st["work_dir"]
         n = max([t.get("chunk", 0) for t in st["takes"]] + [0]) + 1
         os.makedirs(os.path.join(wd, TTS_CHUNKS_DIR), exist_ok=True)

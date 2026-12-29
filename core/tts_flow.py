@@ -2670,6 +2670,7 @@ class TtsFlowMixin:
             return {"error": "Нет такого дубля."}
         if not self._ensure_audacity_ready():
             return {"error": "Audacity не отвечает. Откройте его вручную и нажмите ещё раз."}
+        self._find_forget()
         t = st["takes"][i]
         u = st["units"][t["unit"]] if t.get("unit") is not None and t["unit"] < len(st["units"]) else None
         saved = self._tts_target(u) if (u and t.get("approved") and st.get("work_dir")) else None
