@@ -69,9 +69,8 @@ button:active{ transform: scale(0.98); }
 .btn-ghost--good{ background: var(--tint-good); box-shadow: none; }
 .btn-ghost--danger, .btn-alert{ background: var(--tint-trash); box-shadow: none; }
 .btn-ghost--var:hover, .btn-ghost--info:hover, .btn-ghost--good:hover, .btn-ghost--danger:hover, .btn-alert:hover{ filter: brightness(1.18); }
-.tts-rbtn--stop, .tts-rbtn--start{ background: var(--tint-trash); box-shadow: none; }
-.tts-rbtn--go{ background: var(--tint-good); box-shadow: none; }
-.tts-rbtn--live.is-on, .tts-rbtn--fast.is-on, .tts-rbtn.is-on{ background: var(--tint-var); box-shadow: none; }
+
+.tts-rbtn--fast.is-on, .tts-rbtn.is-on{ background: var(--tint-var); box-shadow: none; }
 .custom-alert-btn{ border-radius: 13px; }
 .btn-secondary{ background: var(--panel-raised) !important; box-shadow: inset 0 0 0 1px var(--line) !important; }
 .help-btn, .modal-close{ background: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--line); }
@@ -99,14 +98,13 @@ button:active{ transform: scale(0.98); }
 }
 
 /* ---------- карточки: тень вместо рамки ---------- */
-.lp-card, .listen-side, .lp-progress, .tts-rail-wrap, .tts-recbar, .stat-row, .stat-card, .loading-card, .option-card, .audit-path{
+.lp-card, .listen-side, .lp-progress, .stat-row, .stat-card, .loading-card, .option-card, .audit-path{
     border-color: transparent;
 }
-.lp-card, .listen-side, .tts-rail-wrap, .tts-recbar{ border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); }
+.lp-card, .listen-side{ border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); }
 .stat-card{ background: var(--panel); }
 .stat-row{ border-radius: 12px; }
-.tts-take{ background: var(--panel-raised); }
-.tts-take:hover{ background: #262c37; }
+
 .audit-path{ background: var(--panel-raised); }
 
 /* ---------- окна и тосты ---------- */
@@ -350,20 +348,6 @@ button:active{ transform: scale(0.98); }
 .rsum-ctor__save{ width: 100%; margin-top: 10px; }
 
 /* Лента дублей: фильтр «Найденные / Без фразы / Все» и полный текст текущего дубля */
-.tts-rail-col{ display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
-.stage-tts.is-prompter .tts-rail-col .tts-rail{ flex: none; }
-.tts-railbar{ display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-.tts-railbar:empty{ display: none; }
-.tts-railbar__seg{ flex: none; }
-.tts-railbar__seg button b{ font-family: var(--font-mono); font-weight: 600; opacity: .7; margin-left: 3px; }
-.tts-railbar__text{ flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; color: var(--text); padding-top: 4px;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; user-select: text; }
-.tts-railbar__num{ font-family: var(--font-mono); color: var(--text-dim); margin-right: 6px; }
-.tts-railbar__text .is-heard, .tts-take__text.is-heard{ color: var(--text-faint); font-style: italic; }
-.tts-take, .stage-tts.is-prompter .tts-take{ width: 176px; }
-.tts-take__text{ font-size: 11px; line-height: 1.3; color: var(--text-dim); white-space: normal;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 28px; }
-.tts-railbar__exp{ flex: none; }
 
 /* Студия, «Сборка»: индикатор громкости проигрывания (RMS — полоса, пик — метка) */
 .tts-meter{ display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 9px; border-radius: 9px;
@@ -375,18 +359,9 @@ button:active{ transform: scale(0.98); }
 .tts-meter[data-lvl="mid"] .tts-meter__bar{ background: var(--accent-var); }
 .tts-meter[data-lvl="hot"] .tts-meter__bar{ background: var(--accent-trash); }
 .tts-meter[data-lvl="hot"] b{ color: var(--accent-trash); }
-.tts-snd__spacer{ flex: 1; }
-.tts-snd .tts-meter{ margin-left: auto; }
-.tts-take__reps{ margin-left: 6px; padding: 0 5px; border-radius: 6px; background: rgba(91, 140, 255, 0.18); color: #5b8cff; font-size: 10.5px; }
-.tts-railbar__reps{ flex: none; display: flex; align-items: center; gap: 4px; padding-top: 2px; font-size: 12px; }
-.tts-railbar__reps button{ min-width: 26px; padding: 3px 7px; border-radius: 8px; border: 0; background: var(--panel-raised); color: var(--text-dim);
-    font: 600 12px var(--font-mono); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
-.tts-railbar__reps button:hover{ color: var(--text); }
-.tts-railbar__reps button.is-saved{ color: #34d399; }
-.tts-railbar__reps button.is-on{ background: #5b8cff; color: #fff; box-shadow: none; }
 
 /* «Сборка» — Фраза с переменной: начало · переменная · конец */
-.tts-asm-mode{ margin-left: 8px; }
+
 .tts-va{ display: flex; flex-direction: column; gap: 8px; }
 .tts-va__grid{ display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 10px; }
 .tts-va__slot{ background: var(--panel-raised); border-radius: 13px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
@@ -407,10 +382,6 @@ button:active{ transform: scale(0.98); }
 .tts-va__base{ flex: 1; max-width: 340px; }
 .tts-va__value{ font-family: inherit; font-size: 20px; font-weight: 700; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
 .tts-va__words{ display: block; font-size: 12px; font-weight: 500; color: var(--text-dim); margin-top: 2px; }
-.tts-take.is-missing{ --tk: #e5484d; background: rgba(229, 72, 77, 0.12); opacity: 1; }
-.tts-take.is-missing .tts-take__meta{ color: #e5484d; }
-.tts-take.is-nofile{ opacity: 1; }
-.tts-railbar__miss{ flex: none; padding: 4px 9px; border-radius: 8px; background: rgba(229, 72, 77, 0.15); color: #e5484d; font-size: 12px; font-weight: 600; }
 
 /* Студия: меньше кнопок — «Проект ▾» в шапке, «Режим ▾» в строке записи; карточка «Переменные» убрана (есть «Сборка» с переменной) */
 #ttsVarCard{ display: none !important; }
@@ -424,9 +395,9 @@ button:active{ transform: scale(0.98); }
 .tts-dd__n:empty{ display: none; }
 .tts-dd__n{ min-width: 16px; padding: 0 5px; border-radius: 8px; background: rgba(251, 191, 36, .2); color: #fbbf24; font-size: 11px; }
 .tts-dd.is-open .tts-dd__btn{ background: var(--panel-raised); }
-.tts-railbar__lang{ flex: none; }
+
 .tts-va__slot.is-drop{ box-shadow: inset 0 0 0 2px #2dd4b0; background: rgba(45, 212, 176, .1); }
-.stage-tts.is-asm-drop .tts-assembly, .stage-tts.is-asm-drop:not(.show-assembly) .tts-recbar{ box-shadow: 0 0 0 2px #2dd4b0, var(--shadow-panel); }
+
 .tts-va__shared{ display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); cursor: pointer; }
 .tts-va__shared .is-done{ color: #34d399; }
 .tts-va__slot.is-saved{ box-shadow: inset 0 0 0 2px #34d399; background: rgba(52, 211, 153, .10); }
@@ -436,14 +407,13 @@ button:active{ transform: scale(0.98); }
 @keyframes ttsVaFlash{ 0%{ background: rgba(52, 211, 153, .55); box-shadow: inset 0 0 0 2px #34d399, 0 0 24px rgba(52, 211, 153, .7); }
     100%{ background: rgba(52, 211, 153, .10); box-shadow: inset 0 0 0 2px #34d399; } }
 /* «По таблице»: сохранённая фраза — всегда ярко-зелёная (не бледная «is-done») */
-#ttsRail .tts-take.is-saved{ opacity: 1; --tk: #34d399; background: rgba(52, 211, 153, .16); }
-#ttsRail .tts-take.is-saved .tts-take__meta{ color: #34d399; }
+
 .tts-dd--up .tts-dd__menu{ top: auto; bottom: calc(100% + 6px); }
 .tts-dd__head{ padding: 4px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
 .tts-va__tag{ display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(91, 140, 255, .18); color: #5b8cff; font-size: 11px; font-weight: 600; vertical-align: middle; }
 /* «Нет записи»: та же «Сборка», дорожка пустая и красная, кнопки поиска — на ней */
 .tts-pill--miss{ background: rgba(229, 72, 77, .16); color: #e5484d; }
-.tts-blocks.is-miss .tts-block.is-current{ border-color: transparent; background: rgba(229, 72, 77, .08); box-shadow: inset 0 0 0 1px rgba(229, 72, 77, .5); }
+
 .tts-void{ position: relative; min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
     padding: 52px 16px; border-radius: 9px; background: rgba(229, 72, 77, .08); box-shadow: inset 0 0 0 1px rgba(229, 72, 77, .5); }
 .tts-void::before{ content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(229, 72, 77, .45); }
@@ -453,7 +423,6 @@ button:active{ transform: scale(0.98); }
 .tts-void__btns{ position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .tts-void__btns .btn-ghost{ background: #1f2530; }
 .tts-void__btns .btn-ghost.is-main{ background: #e5484d; color: #fff; border-color: transparent; }
-.tts-take.is-missing.is-current{ box-shadow: 0 0 0 2px #e5484d; }
 
 /* «Таблица → PowerPoint»: свободная таблица сумм — начальные фразы RU / KZ */
 .pptx-sect{ margin:14px 0 6px; font-weight:600; }
@@ -489,7 +458,6 @@ button:active{ transform: scale(0.98); }
 
 /* суфлёр Студии: без «Дальше …», название файла крупнее и жирным */
 #ttsPromptNext{ display: none !important; }
-.stage-tts .tts-marks__name{ font-size: 16px; font-weight: 700; color: var(--text); max-width: 460px; }
 
 /* Прослушка: похожие фамилии (другое написание / язык) */
 .listen-sim{ width: 100%; max-width: 1180px; margin: 0 auto; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;

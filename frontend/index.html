@@ -31,11 +31,12 @@
     });
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=2">
-    <link rel="stylesheet" href="ios.css?v=3">
-    <link rel="stylesheet" href="gtime.css?v=44">
-    <link rel="stylesheet" href="light.css?v=17">
+<link rel="stylesheet" href="style.css?v=3">
+    <link rel="stylesheet" href="ios.css?v=4">
+    <link rel="stylesheet" href="gtime.css?v=45">
+    <link rel="stylesheet" href="light.css?v=18">
     <link rel="stylesheet" href="home.css?v=2">
+    <link rel="stylesheet" href="studio.css?v=1">
 
 </head>
 <body>
@@ -72,6 +73,15 @@
         <symbol id="icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.6-3 4"/><path d="M12 17.5h.01"/></symbol>
         <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
         <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.5M12 20v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M1.5 12H4M20 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></symbol>
+        <symbol id="icon-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+        <symbol id="icon-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+        <symbol id="icon-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+        <symbol id="icon-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+        <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+        <symbol id="icon-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+        <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></symbol>
+        <symbol id="icon-speed" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/></symbol>
+        <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
         <symbol id="icon-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
         <symbol id="icon-tenge" viewBox="0 0 24 24"><line x1="5" y1="4" x2="19" y2="4"/><line x1="5" y1="9" x2="19" y2="9"/><line x1="12" y1="9" x2="12" y2="21"/></symbol>
     </svg>
@@ -1755,15 +1765,27 @@
         </div>
     </div>
 
-    <div id="stage4-tts" class="stage stage-tts" style="display: none;">
-        <header class="workspace-header tts-header">
-            <div class="header-actions">
-                <button class="btn-ghost" onclick="showMenu()">&#8592;&nbsp; Главное меню</button>
+    <!-- Студия: шапка → полоска таблицы → список фраз + сцена («Срезка» = .show-assembly, «Запись» = суфлёр). Вид — studio.css, отрисовка — studio.js -->
+    <div id="stage4-tts" class="stage st" style="display: none;">
+        <header class="st-head">
+            <button type="button" class="st-ib" onclick="showMenu()" title="Главное меню"><svg class="icon"><use href="#icon-back"></use></svg></button>
+            <div class="st-name"><b id="ttsMeta">Таблица не загружена</b></div>
+            <button class="btn-ghost btn-alert btn-ghost--compact" id="ttsMarksBtn" style="display:none" onclick="ttsMarksRetry()" title="Отметки start/end и переменных ещё не записаны в таблицу (например, она открыта в Excel)"></button>
+            <div class="st-seg" id="stSeg">
+                <i class="st-seg__pill"></i>
+                <button type="button" data-m="cut" onclick="stMode('cut')" title="Слушать, подрезать и сохранять дубли"><svg class="icon"><use href="#icon-scissors"></use></svg>Срезка</button>
+                <button type="button" data-m="rec" onclick="stMode('rec')" title="Суфлёр и микрофон"><svg class="icon"><use href="#icon-mic"></use></svg>Запись</button>
+            </div>
+            <div class="st-head__r">
                 <div class="tts-dd" id="ttsDdProject">
-                    <button class="btn-ghost tts-dd__btn" onclick="ttsDd(this, event)">Проект &#9662;</button>
+                    <button type="button" class="st-b tts-dd__btn" onclick="ttsDd(this, event)">Проект <svg class="icon"><use href="#icon-chevron"></use></svg></button>
                     <div class="tts-dd__menu">
                         <button class="btn-ghost" onclick="ttsDdClose(); ttsLoadExcel()" title="Таблица с фразами (лист с колонкой &lt;phrase&gt;) и листами переменных">Таблица…</button>
                         <button class="btn-ghost" onclick="ttsDdClose(); ttsLoadRecording()" title="Готовый сырой WAV: нарежу на дубли и сверю каждый с таблицей">Запись из файла…</button>
+                        <hr>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsExportRaw()" title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, по языкам (ru / kz); повторы — в папку «_повторы»">Выгрузить дубли…</button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsExportMissing()" title="Фразы, которых нет в «Проверенных»: все их дубли как записаны, без автосрезки">Выгрузить недостающие…</button>
+                        <hr>
                         <button class="btn-ghost" onclick="ttsDdClose(); ttsImportExisting()" title="Папка с уже записанным: найду там фразы и значения по таблице (все листы, все вложенные папки) и положу копии на свои места в проекте — суфлёр будет считать их записанными">Готовые записи…</button>
                         <button class="btn-ghost" onclick="ttsDdClose(); ttsImportVars()" title="Папка с готовыми значениями переменных (файл на значение, внутри могут быть ru и kz): положу в «Значения» и выведу строки на ленту — править вместе с началом и концом фразы">Папка переменных…</button>
                         <button class="btn-ghost" onclick="ttsDdClose(); ttsOpenVars()" title="Фразы с переменными (папка «Фразы_Переменные»): кусочки, сырые файлы, «Сборка переменной»">Фразы с переменными</button>
@@ -1771,107 +1793,92 @@
                         <button class="btn-ghost" onclick="ttsDdClose(); ttsResetProject()" title="Закрыть текущий проект студии (он сохранён на диске) и начать новый — без перезапуска программы">Новый проект</button>
                     </div>
                 </div>
-                <button class="btn-ghost btn-ghost--rec" id="ttsRecBtn" onclick="ttsToggleRec()" title="Записывать с микрофона: готовые фразы появляются на ленте прямо во время записи">● Записывать <kbd>R</kbd></button>
-                <button class="btn-ghost btn-ghost--info" onclick="ttsOpenUnits()">Все фразы <kbd>F</kbd></button>
-                <button class="btn-ghost btn-ghost--compact tts-fs-btn" onclick="toggleFullscreen()" title="Полный экран (F11)">&#x26F6; <kbd>F11</kbd></button>
-                <button class="btn-ghost btn-ghost--compact tut-q" onclick="openTutorial(ttsTutTopic())" title="Обучение: ролики по Студии записи">?</button>
-                <button class="btn-ghost btn-alert btn-ghost--compact" id="ttsMarksBtn" style="display:none" onclick="ttsMarksRetry()" title="Отметки start/end и переменных ещё не записаны в таблицу (например, она открыта в Excel)"></button>
-            </div>
-            <div class="tts-title">
-                <span class="tts-title__main">Студия записи</span>
-                <span class="tts-title__sub"><span id="ttsMeta">Таблица не загружена</span>
-                    <span class="tts-lang" id="ttsLang" title="Язык распознавания речи">
-                        <button type="button" data-l="ru" onclick="ttsSetLang('ru')">RU</button><button type="button" data-l="kz" onclick="ttsSetLang('kz')">KZ</button>
-                    </span></span>
-            </div>
-            <div class="stat-row">
-                <span class="stat-good"><span id="ttsStatLabel">Сохранено</span>: <span id="ttsStatSaved">0</span> / <span id="ttsStatUnits">0</span></span>
-                <span class="stat-var">Сомнительных: <span id="ttsStatDoubt">0</span></span>
-                <button class="btn-ghost btn-alert btn-ghost--compact" id="ttsMissingBtn" onclick="ttsOpenUnits('missing')">Не найдено: <span id="ttsStatMissing">0</span></button>
-                <button class="btn-ghost btn-ghost--info btn-ghost--compact" id="ttsReuseBtn" style="display:none" onclick="ttsShowReuse()" title="Фразы, которые частично (от 40%) уже звучат в записанных — дописать только новое">Из записанного: <span id="ttsReuseN">0</span></button>
-                <button class="btn-ghost btn-ghost--info btn-ghost--compact" id="ttsTwinsBtn" style="display:none" onclick="ttsTwinsFill()" title="Тот же текст под другим названием уже записан — скопировать файл под эти названия">Одинаковые: <span id="ttsTwinsN">0</span></button>
+                <div class="tts-dd" id="ttsDdMode">
+                    <button type="button" class="st-ib tts-dd__btn" onclick="ttsDd(this, event)" title="Ещё"><svg class="icon"><use href="#icon-more"></use></svg><span class="tts-dd__n" id="ttsDdModeN"></span></button>
+                    <div class="tts-dd__menu">
+                        <div class="tts-dd__head">Список</div>
+                        <button class="btn-ghost" data-railf="none" onclick="ttsDdClose(); ttsRailFilter(ttsRailF === 'none' ? 'found' : 'none')" title="Речь, которая не похожа ни на одну фразу таблицы">Дубли без фразы <b id="stLooseN"></b></button>
+                        <button class="btn-ghost" data-railf="all" onclick="ttsDdClose(); ttsRailFilter(ttsRailF === 'all' ? 'found' : 'all')" title="Все дубли в порядке записи">Все дубли <b id="stAllN"></b></button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); ttsOpenUnits()">Вся таблица <kbd>F</kbd></button>
+                        <button class="btn-ghost" id="ttsReuseBtn" style="display:none" onclick="ttsDdClose(); ttsShowReuse()" title="Фразы, которые частично (от 40%) уже звучат в записанных — дописать только новое">Из записанного <b id="ttsReuseN">0</b></button>
+                        <button class="btn-ghost" id="ttsTwinsBtn" style="display:none" onclick="ttsDdClose(); ttsTwinsFill()" title="Тот же текст под другим названием уже записан — скопировать файл под эти названия">Одинаковые <b id="ttsTwinsN">0</b></button>
+                        <hr>
+                        <div class="tts-dd__head">Запись</div>
+                        <button class="tts-rbtn tts-rbtn--fast" id="ttsNoAsrBtn" onclick="ttsNoAsrToggle()" title="Без распознавания: вы читаете фразу с суфлёра — отпустили Space, дубль сразу привязан к ней (без ожидания, без модели). Оговорки ловите на слух в «Сборке» или аудитом в конце">Без распознавания</button>
+                        <button class="tts-rbtn tts-rbtn--fast" id="ttsFastBtn" onclick="ttsFastToggle()" title="Не ждать распознавания: отпустили Space — суфлёр сразу на следующей фразе, распознавание идёт в фоне; что не распозналось — сохранится жёлтым (сомнительный)">Не ждать распознавания</button>
+                        <button class="tts-rbtn tts-rbtn--fast" id="ttsAutoAsmBtn" onclick="ttsAutoAsmToggle()" title="Записали фразу (отпустили Space) — «Сборка» открывается сама: дубль звучит, подрезаете, Enter — сохранить и читать дальше">Проверять сразу</button>
+                        <button class="tts-rbtn tts-rbtn--mon" id="ttsMonBtn" onclick="ttsMonitorPick()" title="Микрофон диктора и ваши наушники">Устройства…</button>
+                        <button class="tts-rbtn" onclick="ttsPromptSynth()" title="Фразу на суфлёре целиком — синтезом. Образец голоса — ваша прошлая записанная фраза (её звук и текст), иначе эталон «Синтеза сумм». В конце — слово-запас: сервис срезает конец, вы срезаете запас">Синтез фразы с суфлёра</button>
+                        <div class="st-lang"><span>Распознавание</span>
+                            <span class="tts-lang" id="ttsLang" title="Язык распознавания речи">
+                                <button type="button" data-l="ru" onclick="ttsSetLang('ru')">RU</button><button type="button" data-l="kz" onclick="ttsSetLang('kz')">KZ</button></span></div>
+                        <button class="tts-rbtn" onclick="asrDeviceCheck()" title="На чём идёт распознавание: видеокарта NVIDIA или процессор. Клик — проверить">Видеокарта…</button>
+                        <hr>
+                        <button class="btn-ghost" onclick="ttsDdClose(); toggleFullscreen()">Полный экран <kbd>F11</kbd></button>
+                        <button class="btn-ghost" onclick="ttsDdClose(); openTutorial(ttsTutTopic())">Обучение</button>
+                    </div>
+                </div>
             </div>
         </header>
 
-        <div class="tts-recbar" id="ttsRecBar" ondragover="ttsAsmDragOver(event)" ondragleave="ttsAsmDragLeave(event)" ondrop="ttsAsmDrop(event)">
-            <div class="tts-recbar__row">
-                <span class="tts-recbar__dot"></span>
-                <span class="tts-recbar__time" id="ttsRecTime">00:00</span>
-                <span class="tts-recbar__meter"><span id="ttsRecLevel"></span></span>
-                <div class="tts-live" id="ttsLive"></div>
-                <span class="tts-ed__spacer"></span>
-                <span class="tts-recbar__info" id="ttsRecInfo"></span>
-                <div class="tts-recbar__btns">
-                    <button class="tts-rbtn tts-rbtn--start" onclick="ttsToggleRec()" title="Включить микрофон и продолжить запись">&#9679; Записывать <kbd>R</kbd></button>
-                    <button class="tts-rbtn tts-rbtn--hold" id="ttsHoldBtn" title="Держите — идёт запись фразы; отпустите — распознаю (то же — Space или зажать текст)">&#9679; Запись <kbd>Space</kbd></button>
-                    <button class="tts-rbtn tts-rbtn--live tts-rbtn--go" onclick="ttsLiveAction('commit')" title="Зафиксировать последний кусок как эту фразу — даже если распознавание его не поняло или ещё думает">&#10003; Зафиксировать <kbd>Enter</kbd></button>
-                    <button class="tts-rbtn tts-rbtn--live" onclick="ttsLiveAction('redo')" title="Отменить сразу (даже пока держите Space или идёт распознавание) — фраза с начала; иначе удалить последнюю запись">&#8634; Заново <kbd>Backspace</kbd></button>
-                    <div class="tts-dd tts-dd--rec" id="ttsDdMode">
-                        <button class="tts-rbtn tts-dd__btn" onclick="ttsDd(this, event)" title="Режим записи: без распознавания, не ждать, проверять сразу, устройства, синтез">&#9881; Режим <span class="tts-dd__n" id="ttsDdModeN"></span> &#9662;</button>
-                        <div class="tts-dd__menu">
-                    <button class="tts-rbtn tts-rbtn--fast" id="ttsNoAsrBtn" onclick="ttsNoAsrToggle()" title="Без распознавания: вы читаете фразу с суфлёра — отпустили Space, дубль сразу привязан к ней (без ожидания, без модели). Оговорки ловите на слух в «Сборке» или аудитом в конце">Без распознавания</button>
-                    <button class="tts-rbtn tts-rbtn--fast" id="ttsFastBtn" onclick="ttsFastToggle()" title="Не ждать распознавания: отпустили Space — суфлёр сразу на следующей фразе, распознавание идёт в фоне; что не распозналось — сохранится жёлтым (сомнительный)">&#9889; Не ждать</button>
-                    <button class="tts-rbtn tts-rbtn--mon" id="ttsMonBtn" onclick="ttsMonitorPick()" title="Микрофон диктора и ваши наушники">&#127911; Устройства</button>
-                    <button class="tts-rbtn tts-rbtn--fast" id="ttsAutoAsmBtn" onclick="ttsAutoAsmToggle()" title="Записали фразу (отпустили Space) — «Сборка» открывается сама: дубль звучит, подрезаете, Enter — сохранить и читать дальше">&#9986; Проверять сразу</button>
-                    <button class="tts-rbtn" onclick="ttsPromptSynth()" title="Фразу на суфлёре целиком — синтезом. Образец голоса — ваша прошлая записанная фраза (её звук и текст), иначе эталон «Синтеза сумм». В конце — слово-запас: сервис срезает конец, вы срезаете запас">&#10022; Синтез фразы</button>
-                    <button class="tts-rbtn" onclick="asrDeviceCheck()" title="На чём идёт распознавание: видеокарта NVIDIA или процессор. Клик — проверить">&#9881; Видеокарта…</button>
-                    </div>
-                    </div>
-                    <button class="tts-rbtn" onclick="ttsShowAssembly()" title="Сборка последнего/выбранного дубля — обрезка и вырезы, не останавливая запись (клик по ячейке внизу — тоже)">&#9986; Сборка</button>
-                    <button class="tts-rbtn tts-rbtn--live" onclick="ttsLiveAction('play')" title="Прослушать то, что только что записалось">&#9654; Прослушать <kbd>P</kbd></button>
-                    <button class="tts-rbtn" onclick="ttsPromptMove(-1)" title="Предыдущая фраза (↑ или колёсико мыши над текстом)">&#8593;</button>
-                    <button class="tts-rbtn" onclick="ttsPromptMove(1)" title="Следующая фраза (↓ или колёсико мыши над текстом)">&#8595;</button>
-                    <button class="tts-rbtn tts-rbtn--stop tts-rbtn--live" onclick="ttsToggleRec()" title="Остановить запись">&#9632; Стоп <kbd>R</kbd></button>
+        <div class="st-bar">
+            <div class="st-big"><b id="stSaved">0</b><span id="stOf"></span></div>
+            <div class="st-strip" id="stStrip"></div>
+        </div>
+
+        <div class="st-main">
+            <aside class="st-side">
+                <div class="st-find">
+                    <label class="st-search"><svg class="icon"><use href="#icon-search"></use></svg><input type="text" id="stFind" placeholder="Найти фразу или название" spellcheck="false" autocomplete="off" oninput="stFindInput()" onkeydown="stFindKey(event)"></label>
+                    <div class="tts-lang" id="stLangs"></div>
                 </div>
-            </div>
-            <div class="tts-prompter__pause" id="ttsPromptPause" style="display:none">Пауза — ничего не фиксирую. Нажмите <b>Space</b>, чтобы продолжить</div>
-            <div class="tts-prompter" id="ttsPrompter">
-                <div class="tts-prompter__meta" id="ttsPromptMeta"></div>
-                <div class="tts-prompter__text" id="ttsPromptText"></div>
-                <div class="tts-prompter__next" id="ttsPromptNext"></div>
-                <div class="tts-marks" id="ttsMarks"></div>
-                <div class="tts-prompter__hint">Держите <kbd>Space</kbd> (или зажмите текст мышью) и читайте — отпустите, когда закончите. Сбились — отпустите и продолжите с подсвеченного места. <kbd>Backspace</kbd> — отменить сразу, <kbd>Enter</kbd> — зафиксировать как есть</div>
-            </div>
-        </div>
+                <div class="st-filters" id="ttsRailBar"></div>
+                <div class="st-list" id="ttsRail"></div>
+                <button type="button" class="st-auto" id="stAuto" onclick="ttsAutoAccept()" title="Фразы, распознанные слово в слово, — подрезать по образцу ваших и сохранить с меткой «авто»"><svg class="icon"><use href="#icon-check"></use></svg>Принять уверенные</button>
+            </aside>
 
-        <div class="tts-rail-wrap">
-            <div class="tts-rail-col">
-                <div class="tts-railbar" id="ttsRailBar"></div>
-                <div class="tts-rail" id="ttsRail"></div>
-            </div>
-            <button class="tts-varcard" id="ttsVarCard" ondragover="ttsVarDragOver(event)" ondragleave="this.classList.remove('is-drop')" ondrop="ttsVarDrop(event)" onclick="ttsOpenVars()" title="Фразы с переменными (папка «Фразы_Переменные»). Перетащите сюда карточку дубля: кусочек фразы с переменной сохранится как кусочек, любой другой — сырым файлом в эту папку (без вопросов)">
-                <span class="tts-varcard__icon"><svg class="icon"><use href="#icon-folder"></use></svg></span>
-                <span class="tts-varcard__text">
-                    <span class="tts-varcard__title">Переменные</span>
-                    <span class="tts-varcard__desc" id="ttsVarDesc">Фразы с переменными</span>
-                </span>
-                <span class="tts-varcard__count" id="ttsVarCount">0 / 0</span>
-            </button>
-        </div>
-
-        <div class="tts-body">
-            <div class="tts-left">
-                <section class="tts-current" id="ttsCurrent"></section>
-            </div>
-
-            <div class="tts-right">
-                <section class="tts-assembly" id="ttsAssembly" ondragover="ttsAsmDragOver(event)" ondragleave="ttsAsmDragLeave(event)" ondrop="ttsAsmDrop(event)"></section>
-                <div class="audacity-embed-area tts-embed" id="ttsEmbedArea">
-                    <div class="audacity-embed-area__label">Здесь окно Audacity</div>
-                    <button class="btn-ghost btn-ghost--info tts-embed__btn" id="ttsEmbedBtn" onclick="toggleEmbedAudacity()">Прикрепить Audacity</button>
+            <main class="st-stage" id="stStage">
+                <section class="st-cut" id="ttsAssembly" ondragover="ttsAsmDragOver(event)" ondragleave="ttsAsmDragLeave(event)" ondrop="ttsAsmDrop(event)"></section>
+                <div class="st-play" id="stPlayer">
+                    <button type="button" class="st-nb" id="stPrev" onclick="ttsStep(-1)"><svg class="icon"><use href="#icon-prev"></use></svg><span><small></small><em></em></span></button>
+                    <div class="st-ctr">
+                        <button type="button" class="st-pb tts-asm-play" onclick="ttsTogglePlay()" title="Слушать (Space)"><svg class="icon"><use href="#icon-play"></use></svg><svg class="icon"><use href="#icon-stop"></use></svg></button>
+                        <button type="button" class="st-sv" id="ttsAsmSaveBtn" onclick="ttsApprove()">Сохранить <kbd>Enter</kbd></button>
+                    </div>
+                    <button type="button" class="st-nb st-nb--next" id="stNext" onclick="ttsStep(1)"><span><small></small><em></em></span><svg class="icon"><use href="#icon-next"></use></svg></button>
                 </div>
-            </div>
-        </div>
 
-        <div class="tts-keys">
-            <span><kbd>R</kbd> запись</span>
-            <span class="tts-keys__rec">при записи: держите <kbd>Space</kbd> — запись <kbd>Backspace</kbd> заново <kbd>P</kbd> прослушать <kbd>&#8593;</kbd><kbd>&#8595;</kbd> фразы <kbd>1</kbd>–<kbd>5</kbd> разметка</span>
-            <span><kbd>Space</kbd> слушать</span>
-            <span><kbd>Enter</kbd> сохранить</span>
-            <span><kbd>&#8592;</kbd><kbd>&#8594;</kbd> дубли</span>
-            <span><kbd>Del</kbd> удалить дубль</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> вернуть</span>
-            <span><kbd>F</kbd> привязать к фразе</span>
-            <span><kbd>X</kbd> вырезать выделенное</span>
+                <section class="st-rec" id="ttsRecBar" ondragover="ttsAsmDragOver(event)" ondragleave="ttsAsmDragLeave(event)" ondrop="ttsAsmDrop(event)">
+                    <div class="st-rec__top">
+                        <span class="st-rec__chip"><i></i><span>Запись</span> <b id="ttsRecTime">00:00</b></span>
+                        <div class="tts-prompter__meta" id="ttsPromptMeta"></div>
+                        <span class="st-rec__info" id="ttsRecInfo"></span>
+                    </div>
+                    <div class="tts-prompter__pause" id="ttsPromptPause" style="display:none">Пауза — ничего не фиксирую. Нажмите <b>Space</b>, чтобы продолжить</div>
+                    <div class="st-prompter" id="ttsPrompter">
+                        <div class="tts-prompter__text" id="ttsPromptText"></div>
+                        <div class="tts-marks" id="ttsMarks"></div>
+                    </div>
+                    <canvas class="st-level" id="stLevel"></canvas>
+                    <div class="st-rec__bot">
+                        <div class="st-rec__next">
+                            <span class="st-updn"><button type="button" onclick="ttsPromptMove(-1)" title="Предыдущая фраза (↑ или колёсико мыши над текстом)"><svg class="icon"><use href="#icon-chevron"></use></svg></button><button type="button" onclick="ttsPromptMove(1)" title="Следующая фраза (↓ или колёсико мыши над текстом)"><svg class="icon"><use href="#icon-chevron"></use></svg></button></span>
+                            <div class="tts-prompter__next" id="ttsPromptNext"></div>
+                        </div>
+                        <div class="st-rec__ctr">
+                            <button type="button" class="st-ib st-live" onclick="ttsLiveAction('redo')" title="Заново: отменить сразу, даже пока держите Space, — фраза с начала; иначе удалить последнюю запись (Backspace)"><svg class="icon"><use href="#icon-undo"></use></svg></button>
+                            <div class="st-hold st-live" id="ttsHoldBtn" title="Держите Space, эту кнопку или текст фразы — идёт запись; отпустите — распознаю"><div class="tts-live" id="ttsLive"></div></div>
+                            <button type="button" class="st-start" onclick="ttsToggleRec()" title="Включить микрофон"><svg class="icon"><use href="#icon-mic"></use></svg>Записывать <kbd>R</kbd></button>
+                            <button type="button" class="st-ib st-live" onclick="ttsLiveAction('commit')" title="Зафиксировать последний кусок как эту фразу, даже если распознавание его не поняло (Enter)"><svg class="icon"><use href="#icon-check"></use></svg></button>
+                            <button type="button" class="st-ib st-live" onclick="ttsLiveAction('play')" title="Прослушать то, что только что записалось (P)"><svg class="icon"><use href="#icon-play"></use></svg></button>
+                        </div>
+                        <button type="button" class="st-stop st-live" id="ttsRecBtn" onclick="ttsToggleRec()" title="Остановить запись"><i></i>Стоп <kbd>R</kbd></button>
+                    </div>
+                </section>
+
+                <div class="st-busy" id="stBusy"></div>
+                <div class="audacity-embed-area" id="ttsEmbedArea" hidden><button id="ttsEmbedBtn" onclick="toggleEmbedAudacity()">Прикрепить Audacity</button></div>
+            </main>
         </div>
     </div>
 
@@ -1943,7 +1950,8 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=96"></script>
+    <script src="script.js?v=97"></script>
+    <script src="studio.js?v=1"></script>
     <script src="home.js?v=2"></script>
     <script src="tutorial.js?v=19"></script>
     <script src="listen.js?v=38"></script>

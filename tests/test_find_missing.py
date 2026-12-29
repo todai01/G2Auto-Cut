@@ -151,3 +151,21 @@ def test_replace_take_with_selection(studio, monkeypatch):
     assert a.tts_find_in_source(i)["located"]                            # место заменённого дубля известно
     a.tts_send_to_audacity(i)                                            # в Audacity теперь дубль, а не исходник
     assert 'нет исходной записи' in a.tts_find_replace(i)["error"]
+
+
+def test_rec_map_shows_place_and_gap(studio):
+    """Полоска исходной записи: место дубля, длина записи; для фразы без записи — промежуток после предыдущей."""
+    a, st, U, wd = studio
+    raw = a._find_main_raw()
+    total = len(AudioSegment.from_file(raw))
+    found = sorted({t["unit"] for t in st["takes"] if t.get("unit") is not None and t.get("raw") == raw})
+    i = next(k for k, t in enumerate(st["takes"]) if t.get("unit") == found[1])
+    r = a.tts_rec_map(i, None)
+    assert abs(r["total"] - total) < 30 and 0 <= r["cur"][0] < r["cur"][1] <= total + 30
+    assert any(s[3] == i and s[:2] == r["cur"] for s in r["spans"])
+    uid = found[2]
+    prev_end = r["cur"][1]
+    st["takes"] = [t for t in st["takes"] if t.get("unit") != uid]
+    m = a.tts_rec_map(None, uid)
+    assert m["after"] == st["units"][found[1]]["name"] and m["cur"][0] == prev_end and m["cur"][1] > m["cur"][0]
+    assert a.tts_rec_map(10 ** 6, None) is None and a.tts_rec_map(None, 10 ** 6) is None

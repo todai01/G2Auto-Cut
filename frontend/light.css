@@ -608,50 +608,15 @@
 :where(html[data-theme="light"]) .stage-loading .progress-panel progress::-webkit-progress-value{ background: linear-gradient(90deg, var(--accent-primary) 0%, #8bbcf5 50%, var(--accent-primary) 100%) 0 0 / 200% 100%; }
 :where(html[data-theme="light"]) .stage-loading .progress-panel progress:indeterminate::-webkit-progress-bar{ background: linear-gradient(90deg, transparent, rgba(91, 140, 255, 0.6), transparent) 0 0 / 40% 100% no-repeat, rgba(22, 27, 36, 0.043); }
 :where(html[data-theme="light"]) .option-card--tts .option-icon{ color: var(--accent-primary); border-color: rgba(91, 140, 255, 0.35); }
-:where(html[data-theme="light"]) .tts-title__sub{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-dim{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-rail-wrap{ background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-panel); }
-:where(html[data-theme="light"]) .tts-rail__empty{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .tts-take--add{ border-style: dashed; }
-:where(html[data-theme="light"]) .tts-take{ background: var(--screen); border: 1px solid var(--border-soft); color: var(--text); }
-:where(html[data-theme="light"]) .tts-take::before{ background: var(--tk, var(--border)); }
-:where(html[data-theme="light"]) .tts-take:hover{ border-color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-take__num{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-take__meta{ color: var(--tk, var(--text-faint)); }
-:where(html[data-theme="light"]) .tts-take.is-ok{ --tk: var(--accent-good); }
-:where(html[data-theme="light"]) .tts-take.is-doubt{ --tk: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-take.is-manual{ --tk: var(--accent-info); }
-:where(html[data-theme="light"]) .tts-take.is-none, :where(html[data-theme="light"]) .tts-take.is-noise{ --tk: var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-take.is-saved{ --tk: var(--accent-good); background: var(--tint-good); }
-:where(html[data-theme="light"]) .tts-take.is-chain .tts-take__name::after{ color: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-take.is-current{ border-color: var(--accent-primary); box-shadow: 0 0 0 2px var(--accent-primary); }
-:where(html[data-theme="light"]) .tts-rail.is-playing .tts-take.is-current{ border-color: var(--accent-good); box-shadow: 0 0 0 2px var(--accent-good); }
 :where(html[data-theme="light"]) .tts-take--ghost{ box-shadow: 0 0 0 2px var(--accent-var), var(--shadow-pop); }
-:where(html[data-theme="light"]) .tts-current{ background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-panel); }
-:where(html[data-theme="light"]) .tts-current__empty{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-current__score{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-current__num{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-current__heard{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-current__file{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-current__actions .btn-tile.is-active{ border-color: var(--accent-good); color: var(--accent-good); }
-:where(html[data-theme="light"]) .tts-current__hint{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .tts-var{ color: var(--accent-var); border: 1px solid rgba(251, 191, 36, 0.5); background: var(--tint-var); }
 :where(html[data-theme="light"]) .tts-pill--good{ color: var(--accent-good); background: var(--tint-good); }
 :where(html[data-theme="light"]) .tts-pill--var{ color: var(--accent-var); background: var(--tint-var); }
 :where(html[data-theme="light"]) .tts-pill--info{ color: var(--accent-info); background: var(--tint-info); }
 :where(html[data-theme="light"]) .tts-pill--trash{ color: var(--accent-trash); background: var(--tint-trash); }
-:where(html[data-theme="light"]) .tts-varcard{ color: var(--text); background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-panel); }
-:where(html[data-theme="light"]) .tts-varcard:hover{ border-color: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-varcard__icon{ background: var(--tint-var); color: var(--accent-var); border: 1px solid rgba(251, 191, 36, 0.35); }
-:where(html[data-theme="light"]) .tts-varcard__desc{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-varcard__count{ color: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-assembly{ background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-panel); }
-:where(html[data-theme="light"]) .tts-block{ background: var(--screen); border: 1px solid var(--border-soft); }
 :where(html[data-theme="light"]) .tts-block--var{ border-style: dashed; border-color: rgba(251, 191, 36, 0.5); background: var(--tint-var); }
-:where(html[data-theme="light"]) .tts-block__role{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-block__name{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-block--var .tts-block__name{ color: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-keys{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .tts-list-search{ background: var(--screen); border: 1px solid var(--border); color: var(--text); }
 :where(html[data-theme="light"]) .tts-list-search:focus{ outline: none; border-color: var(--accent-primary); }
 :where(html[data-theme="light"]) .tts-unit{ border: 1px solid var(--border-soft); background: var(--panel); }
@@ -662,10 +627,6 @@
 :where(html[data-theme="light"]) .tts-unit__x:hover{ color: var(--accent-trash); }
 :where(html[data-theme="light"]) .tts-varsheets{ background: var(--tint-var); }
 :where(html[data-theme="light"]) .tts-varsheet b{ color: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-take__cut{ color: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-block.is-current{ border-color: var(--accent-primary); box-shadow: 0 0 0 1px var(--accent-primary); }
-:where(html[data-theme="light"]) .tts-block.is-saved .tts-block__role{ color: var(--accent-good); }
-:where(html[data-theme="light"]) .tts-block.is-saved:hover{ border-color: var(--accent-good); }
 :where(html[data-theme="light"]) .tts-ed__canvas{ background: var(--screen); border: 1px solid var(--border-soft); }
 :where(html[data-theme="light"]) .tts-ed__time{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .custom-alert-box.tts-vars-box{ border-top-color: var(--accent-var); }
@@ -692,19 +653,11 @@
 :where(html[data-theme="light"]) .btn-ghost--rec{ color: var(--accent-trash); border-color: rgba(229, 72, 77, 0.4); }
 :where(html[data-theme="light"]) .btn-ghost--rec:hover{ border-color: var(--accent-trash); background: var(--tint-trash); }
 :where(html[data-theme="light"]) .btn-ghost--rec.is-recording{ background: var(--accent-trash); color: #fff; border-color: var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-recbar{ background: var(--panel); border: 1px solid rgba(229, 72, 77, 0.45); box-shadow: var(--shadow-panel); }
-:where(html[data-theme="light"]) .tts-recbar__dot{ background: var(--accent-trash); box-shadow: 0 0 8px var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-recbar__meter{ background: var(--screen); }
-:where(html[data-theme="light"]) .tts-recbar__meter span{ background: var(--accent-good); }
-:where(html[data-theme="light"]) .tts-recbar__meter span.is-hot{ background: var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-recbar__info{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-prompter__meta{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-prompter__name{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .tts-prompter__wait{ color: var(--accent-var); }
 :where(html[data-theme="light"]) .tts-prompter__text{ color: var(--text); }
 :where(html[data-theme="light"]) .tts-prompter__next{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-recbar.is-paused{ border-color: rgba(251, 191, 36, 0.5); }
-:where(html[data-theme="light"]) .tts-recbar.is-paused .tts-recbar__dot{ background: var(--accent-var); box-shadow: 0 0 8px var(--accent-var); }
 :where(html[data-theme="light"]) .tts-prompter__pause{ background: var(--tint-var); color: var(--accent-var); }
 :where(html[data-theme="light"]) .tts-prompter__pause b{ color: var(--text); }
 :where(html[data-theme="light"]) .tts-live{ background: var(--screen); border: 1px solid var(--border); color: var(--text-dim); }
@@ -731,46 +684,18 @@
 :where(html[data-theme="light"]) .tts-mark--var.is-on{ background: var(--tint-var); border-color: var(--accent-var); color: var(--accent-var); }
 :where(html[data-theme="light"]) .tts-rbtn{ background: transparent; border: 1px solid var(--border-soft); color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-rbtn:hover{ border-color: var(--text-faint); color: var(--text); background: var(--panel-raised); }
-:where(html[data-theme="light"]) .tts-rbtn--stop{ color: var(--accent-trash); border-color: rgba(229, 72, 77, 0.35); }
-:where(html[data-theme="light"]) .tts-rbtn--stop:hover{ color: #fff; background: var(--accent-trash); border-color: var(--accent-trash); }
 :where(html[data-theme="light"]) .tts-prompter__meta b{ color: var(--text); }
 :where(html[data-theme="light"]) .tts-slot{ border: 1px dashed rgba(251, 191, 36, 0.6); color: var(--accent-var); background: rgba(251, 191, 36, 0.06); }
 :where(html[data-theme="light"]) .tts-prompter__next-label{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .stage-tts.is-prompter .tts-recbar{ border-color: var(--border); background: var(--panel); }
-:where(html[data-theme="light"]) .stage-tts.is-prompter .tts-prompter__text{ color: #14181f; }
-:where(html[data-theme="light"]) .stage-tts.is-prompter .tts-prompter__next{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .tts-prompter__progress{ background: var(--border-soft); }
 :where(html[data-theme="light"]) .tts-prompter__progress i{ background: var(--accent-good); }
-:where(html[data-theme="light"]) .tts-rbtn--go{ color: var(--accent-good); border-color: rgba(52, 211, 153, 0.4); }
-:where(html[data-theme="light"]) .tts-rbtn--go:hover{ color: #06281a; background: var(--accent-good); border-color: var(--accent-good); }
-:where(html[data-theme="light"]) .stage-tts.is-recording .tts-prompter__text:hover{ background: rgba(52, 211, 153, 0.06); box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.25); }
-:where(html[data-theme="light"]) .stage-tts.is-recording .tts-prompter__text:active{ background: rgba(52, 211, 153, 0.12); }
-:where(html[data-theme="light"]) .tts-prompter__hint{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-rbtn--hold{ color: #fff; background: var(--accent-trash); border-color: var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-rbtn--hold:hover{ background: #f26b61; color: #fff; border-color: #f26b61; }
-:where(html[data-theme="light"]) .tts-recbar.is-holding{ border-color: var(--accent-trash) !important; box-shadow: 0 0 0 1px var(--accent-trash), 0 0 28px rgba(229, 72, 77, 0.25); }
-:where(html[data-theme="light"]) .tts-recbar.is-holding .tts-rbtn--hold{ box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.35); }
 :where(html[data-theme="light"]) .tts-live.is-rec{ color: #fff; background: var(--accent-trash); border-color: var(--accent-trash); }
 :where(html[data-theme="light"]) .lv-recdot{ background: #ffffff; }
-:where(html[data-theme="light"]) .stage-tts.is-recording .tts-recbar.is-holding .tts-prompter__text{ background: rgba(229, 72, 77, 0.05); box-shadow: 0 0 0 1px rgba(229, 72, 77, 0.3); }
 :where(html[data-theme="light"]) .tts-done{ color: var(--accent-good); }
 :where(html[data-theme="light"]) .tts-resume{ color: #06281a; background: var(--accent-good); }
 :where(html[data-theme="light"]) .tts-rest{ color: #1a1a1a; }
-:where(html[data-theme="light"]) .stage-tts.is-recording .tts-prompter__text:hover{ background: rgba(229, 72, 77, 0.04); box-shadow: 0 0 0 1px rgba(229, 72, 77, 0.2); }
-:where(html[data-theme="light"]) .stage-tts.is-recording .tts-prompter__text:active{ background: rgba(229, 72, 77, 0.08); }
-:where(html[data-theme="light"]) .tts-asm-close{ border: 1px solid var(--border); background: var(--screen); color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-asm-close:hover{ color: var(--text); border-color: var(--text-faint); }
-:where(html[data-theme="light"]) .stage-tts.is-prompter.show-assembly .tts-assembly{ border-color: rgba(91, 140, 255, 0.5); box-shadow: var(--shadow-pop), 0 0 0 1px rgba(91, 140, 255, 0.25); }
-:where(html[data-theme="light"]) .stage-tts.is-prompter:not(.is-recording) .tts-recbar{ border-color: var(--border); }
-:where(html[data-theme="light"]) .stage-tts:not(.is-recording) .tts-recbar__dot{ background: var(--text-faint); box-shadow: none; }
-:where(html[data-theme="light"]) .tts-rbtn--start{ color: var(--accent-trash); border-color: rgba(229, 72, 77, 0.45); }
-:where(html[data-theme="light"]) .tts-rbtn--start:hover{ color: #fff; background: var(--accent-trash); border-color: var(--accent-trash); }
 :where(html[data-theme="light"]) .tts-live.is-off{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-live.is-off b{ color: var(--text); }
-:where(html[data-theme="light"]) .stage-tts:not(.is-recording) .tts-prompter__text{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .stage-tts.is-prompter .tts-rail-wrap .tts-varcard{ box-shadow: none; background: var(--screen); border-style: dashed; }
-:where(html[data-theme="light"]) .tts-varcard.is-drop{ border-color: var(--accent-var); border-style: solid; background: var(--tint-var); }
-:where(html[data-theme="light"]) .stage-tts.is-prompter.show-assembly .tts-current{ border-color: rgba(91, 140, 255, 0.5); box-shadow: var(--shadow-pop), 0 0 0 1px rgba(91, 140, 255, 0.25); }
 :where(html[data-theme="light"]) .tts-live.is-off .lv-dot, :where(html[data-theme="light"]) .tts-live.is-miss .lv-dot{ background: var(--text-faint); box-shadow: none; }
 :where(html[data-theme="light"]) .tts-lang{ border: 1px solid var(--border); }
 :where(html[data-theme="light"]) .tts-lang button{ border: 0; background: transparent; color: var(--text-faint); }
@@ -785,13 +710,8 @@
 :where(html[data-theme="light"]) .tts-redo-chip{ color: var(--accent-var); background: var(--tint-var); border: 1px solid rgba(251, 191, 36, 0.45); }
 :where(html[data-theme="light"]) .tts-redo-chip:hover{ border-color: var(--accent-var); }
 :where(html[data-theme="light"]) .tts-redo-here{ color: #2a1c00; background: var(--accent-var); }
-:where(html[data-theme="light"]) .tts-snd{ border-top: 1px solid var(--border-soft); }
-:where(html[data-theme="light"]) .tts-snd__item{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-snd__item input{ accent-color: var(--accent-info); }
-:where(html[data-theme="light"]) .tts-snd__item b{ color: var(--text); }
 :where(html[data-theme="light"]) .tts-here--done{ color: #06281a; background: var(--accent-good); }
 :where(html[data-theme="light"]) .tts-here--wait{ color: var(--accent-info); border: 1px solid rgba(91, 140, 255, 0.5); }
-:where(html[data-theme="light"]) .stage-tts.is-prompter .tts-prompter__text.is-recorded{ color: #333937; }
 :where(html[data-theme="light"]) .tts-syn__setup{ border: 1px solid var(--border-soft); background: var(--screen); }
 :where(html[data-theme="light"]) .tts-syn__lbl{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-syn__ettext{ color: var(--text); background: var(--panel); border: 1px solid var(--border); }
@@ -1172,8 +1092,6 @@
 :where(html[data-theme="light"]) .bsynth-ask label{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .bsynth-ask input{ border: 1px solid var(--border); background: var(--screen); color: var(--text); }
 :where(html[data-theme="light"]) .bsynth-reps i{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-take.is-rawvar{ --tk: var(--accent-info); border-color: rgba(45, 212, 176, 0.55); background: rgba(45, 212, 176, 0.07); }
-:where(html[data-theme="light"]) .tts-take__rv{ color: var(--accent-info); }
 :where(html[data-theme="light"]) .tts-vraw{ border: 1px solid var(--border-soft); }
 :where(html[data-theme="light"]) .tts-tip{ background: var(--panel-raised, #fefefe); color: var(--text); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(16, 24, 40, 0.126); }
 :where(html[data-theme="light"]) .tts-tip small{ color: var(--text-dim); }
@@ -1230,17 +1148,9 @@
 :where(html[data-theme="light"]) .option-card:hover{ border-color: transparent; background: var(--panel-raised); }
 :where(html[data-theme="light"]) .tts-rbtn{ background: var(--fill); border-color: transparent; color: var(--text); }
 :where(html[data-theme="light"]) .tts-rbtn:hover{ background: var(--fill-hi); border-color: transparent; }
-:where(html[data-theme="light"]) .tts-rbtn--stop, :where(html[data-theme="light"]) .tts-rbtn--start{ background: var(--tint-trash); border-color: transparent; color: var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-rbtn--go{ background: var(--tint-good); border-color: transparent; color: var(--accent-good); }
-:where(html[data-theme="light"]) .tts-rbtn--live.is-on, :where(html[data-theme="light"]) .tts-rbtn--fast.is-on, :where(html[data-theme="light"]) .tts-rbtn.is-on{ background: var(--tint-var); border-color: transparent; color: var(--accent-var); }
+:where(html[data-theme="light"]) .tts-rbtn--fast.is-on, :where(html[data-theme="light"]) .tts-rbtn.is-on{ background: var(--tint-var); border-color: transparent; color: var(--accent-var); }
 :where(html[data-theme="light"]) .tts-live{ border-color: transparent !important; background-color: var(--fill-lo); }
 :where(html[data-theme="light"]) .tts-live.is-rec{ background: var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-rail-wrap{ border-color: transparent; box-shadow: var(--shadow-panel); }
-:where(html[data-theme="light"]) .tts-take{ border-color: transparent; background: var(--panel-raised); }
-:where(html[data-theme="light"]) .tts-take:hover{ border-color: transparent; background: #fefefe; }
-:where(html[data-theme="light"]) .tts-take.is-saved{ background: rgba(52, 211, 153, 0.16); }
-:where(html[data-theme="light"]) .tts-take.is-current{ border-color: transparent; box-shadow: 0 0 0 2px var(--accent-primary); }
-:where(html[data-theme="light"]) .tts-rail.is-playing .tts-take.is-current{ border-color: transparent; }
 :where(html[data-theme="light"]) .tts-mark{ border-color: transparent !important; background: var(--fill-lo); }
 :where(html[data-theme="light"]) .tts-mark:hover{ background: var(--fill); }
 :where(html[data-theme="light"]) .tts-mark.is-on{ background: var(--tint-primary); }
@@ -1250,11 +1160,8 @@
 :where(html[data-theme="light"]) .tts-lang button.is-on{ background: #fefefe; color: #1a1a1a; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.098); }
 :where(html[data-theme="light"]) .audit-path{ border-color: transparent; background: var(--fill-lo); }
 :where(html[data-theme="light"]) .tts-lang button + button{ border-left: 0; }
-:where(html[data-theme="light"]) .tts-header button[onclick="showMenu()"]{ background: transparent; color: var(--accent-primary); }
-:where(html[data-theme="light"]) .tts-header button[onclick="showMenu()"]:hover{ background: var(--fill-lo); color: var(--accent-primary); }
 :where(html[data-theme="light"]) .stat-row{ border-color: transparent; background: var(--panel); box-shadow: var(--shadow-panel); }
 :where(html[data-theme="light"]) .stat-good::before, :where(html[data-theme="light"]) .stat-var::before{ box-shadow: none; }
-:where(html[data-theme="light"]) .tts-recbar{ border-color: transparent !important; box-shadow: var(--shadow-panel); }
 :where(html[data-theme="light"]) .workspace-header button[onclick="showMenu()"], :where(html[data-theme="light"]) .workspace-header button[onclick^="backTo"], :where(html[data-theme="light"]) .workspace-header button[onclick^="goBack"]{ background: transparent; color: var(--accent-primary); }
 :where(html[data-theme="light"]) .workspace-header button[onclick="showMenu()"]:hover{ background: var(--fill-lo); color: var(--accent-primary); }
 :where(html[data-theme="light"]) .listen-phrase{ background: var(--fill, rgba(22, 27, 36, 0.051)); color: var(--text); }
@@ -1284,9 +1191,7 @@
 :where(html[data-theme="light"]) .btn-ghost--info{ background: var(--tint-info); box-shadow: none; }
 :where(html[data-theme="light"]) .btn-ghost--good{ background: var(--tint-good); box-shadow: none; }
 :where(html[data-theme="light"]) .btn-ghost--danger, :where(html[data-theme="light"]) .btn-alert{ background: var(--tint-trash); box-shadow: none; }
-:where(html[data-theme="light"]) .tts-rbtn--stop, :where(html[data-theme="light"]) .tts-rbtn--start{ background: var(--tint-trash); box-shadow: none; }
-:where(html[data-theme="light"]) .tts-rbtn--go{ background: var(--tint-good); box-shadow: none; }
-:where(html[data-theme="light"]) .tts-rbtn--live.is-on, :where(html[data-theme="light"]) .tts-rbtn--fast.is-on, :where(html[data-theme="light"]) .tts-rbtn.is-on{ background: var(--tint-var); box-shadow: none; }
+:where(html[data-theme="light"]) .tts-rbtn--fast.is-on, :where(html[data-theme="light"]) .tts-rbtn.is-on{ background: var(--tint-var); box-shadow: none; }
 :where(html[data-theme="light"]) .btn-secondary{ background: var(--panel-raised) !important; box-shadow: inset 0 0 0 1px var(--line) !important; }
 :where(html[data-theme="light"]) .help-btn, :where(html[data-theme="light"]) .modal-close{ background: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--line); }
 :where(html[data-theme="light"]) .search-input, :where(html[data-theme="light"]) select.search-input, :where(html[data-theme="light"]) textarea{ background-color: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--line); }
@@ -1295,11 +1200,9 @@
 :where(html[data-theme="light"]) .listen-lang button, :where(html[data-theme="light"]) .tts-lang button, :where(html[data-theme="light"]) .listen-tabs button{ border: 0; background: transparent; color: var(--text-dim); }
 :where(html[data-theme="light"]) .listen-lang button + button, :where(html[data-theme="light"]) .tts-lang button + button{ border-left: 0; }
 :where(html[data-theme="light"]) .listen-lang button.is-on, :where(html[data-theme="light"]) .tts-lang button.is-on, :where(html[data-theme="light"]) .listen-tabs button.is-on{ background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(16, 24, 40, 0.098); }
-:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side, :where(html[data-theme="light"]) .lp-progress, :where(html[data-theme="light"]) .tts-rail-wrap, :where(html[data-theme="light"]) .tts-recbar, :where(html[data-theme="light"]) .stat-row, :where(html[data-theme="light"]) .stat-card, :where(html[data-theme="light"]) .loading-card, :where(html[data-theme="light"]) .option-card, :where(html[data-theme="light"]) .audit-path{ border-color: transparent; }
-:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side, :where(html[data-theme="light"]) .tts-rail-wrap, :where(html[data-theme="light"]) .tts-recbar{ box-shadow: var(--shadow-panel); }
+:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side, :where(html[data-theme="light"]) .lp-progress, :where(html[data-theme="light"]) .stat-row, :where(html[data-theme="light"]) .stat-card, :where(html[data-theme="light"]) .loading-card, :where(html[data-theme="light"]) .option-card, :where(html[data-theme="light"]) .audit-path{ border-color: transparent; }
+:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side{ box-shadow: var(--shadow-panel); }
 :where(html[data-theme="light"]) .stat-card{ background: var(--panel); }
-:where(html[data-theme="light"]) .tts-take{ background: var(--panel-raised); }
-:where(html[data-theme="light"]) .tts-take:hover{ background: #fefefe; }
 :where(html[data-theme="light"]) .audit-path{ background: var(--panel-raised); }
 :where(html[data-theme="light"]) .custom-alert-overlay{ background: rgba(16, 24, 40, 0.076) !important; }
 :where(html[data-theme="light"]) .custom-alert-box, :where(html[data-theme="light"]) .custom-alert-overlay .custom-alert-box{ background: var(--panel); box-shadow: var(--shadow-pop); }
@@ -1426,10 +1329,6 @@
 :where(html[data-theme="light"]) .rsum-rows__now{ color: #768bab; }
 :where(html[data-theme="light"]) .rsum-rows__now b{ color: #1a1a1a; }
 :where(html[data-theme="light"]) .rsum-ctxlen{ color: #545b65; }
-:where(html[data-theme="light"]) .tts-railbar__text{ color: var(--text); }
-:where(html[data-theme="light"]) .tts-railbar__num{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-railbar__text .is-heard, :where(html[data-theme="light"]) .tts-take__text.is-heard{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .tts-take__text{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-meter{ background: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--line); }
 :where(html[data-theme="light"]) .tts-meter__track{ background: var(--track); }
 :where(html[data-theme="light"]) .tts-meter__bar{ background: var(--accent-good); }
@@ -1438,11 +1337,6 @@
 :where(html[data-theme="light"]) .tts-meter[data-lvl="mid"] .tts-meter__bar{ background: var(--accent-var); }
 :where(html[data-theme="light"]) .tts-meter[data-lvl="hot"] .tts-meter__bar{ background: var(--accent-trash); }
 :where(html[data-theme="light"]) .tts-meter[data-lvl="hot"] b{ color: var(--accent-trash); }
-:where(html[data-theme="light"]) .tts-take__reps{ background: rgba(91, 140, 255, 0.18); color: #0040d5; }
-:where(html[data-theme="light"]) .tts-railbar__reps button{ border: 0; background: var(--panel-raised); color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--line); }
-:where(html[data-theme="light"]) .tts-railbar__reps button:hover{ color: var(--text); }
-:where(html[data-theme="light"]) .tts-railbar__reps button.is-saved{ color: #19805a; }
-:where(html[data-theme="light"]) .tts-railbar__reps button.is-on{ background: #5b8cff; color: #fff; box-shadow: none; }
 :where(html[data-theme="light"]) .tts-va__slot{ background: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--line); }
 :where(html[data-theme="light"]) .tts-va__slot.is-current{ box-shadow: inset 0 0 0 2px #5b8cff; }
 :where(html[data-theme="light"]) .tts-va__slot--var{ box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45); }
@@ -1453,9 +1347,6 @@
 :where(html[data-theme="light"]) .tts-va__value{ color: #9a6f00; }
 :where(html[data-theme="light"]) .tts-va__input, :where(html[data-theme="light"]) .tts-va__voice{ background: var(--screen); color: var(--text); border: 0; box-shadow: inset 0 0 0 1px var(--line); }
 :where(html[data-theme="light"]) .tts-va__words{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .tts-take.is-missing{ --tk: #e5484d; background: rgba(229, 72, 77, 0.12); }
-:where(html[data-theme="light"]) .tts-take.is-missing .tts-take__meta{ color: #971216; }
-:where(html[data-theme="light"]) .tts-railbar__miss{ background: rgba(229, 72, 77, 0.15); color: #971216; }
 :where(html[data-theme="light"]) .tts-dd__menu{ background: #fefefe; box-shadow: 0 12px 32px rgba(16, 24, 40, 0.154), inset 0 0 0 1px var(--line); }
 :where(html[data-theme="light"]) .tts-dd__menu > button{ background: transparent; box-shadow: none; }
 :where(html[data-theme="light"]) .tts-dd__menu > button:hover{ background: var(--panel-raised); }
@@ -1463,18 +1354,14 @@
 :where(html[data-theme="light"]) .tts-dd__n{ background: rgba(251, 191, 36, 0.2); color: #9a6f00; }
 :where(html[data-theme="light"]) .tts-dd.is-open .tts-dd__btn{ background: var(--panel-raised); }
 :where(html[data-theme="light"]) .tts-va__slot.is-drop{ box-shadow: inset 0 0 0 2px #2dd4b0; background: rgba(45, 212, 176, 0.1); }
-:where(html[data-theme="light"]) .stage-tts.is-asm-drop .tts-assembly, :where(html[data-theme="light"]) .stage-tts.is-asm-drop:not(.show-assembly) .tts-recbar{ box-shadow: 0 0 0 2px #2dd4b0, var(--shadow-panel); }
 :where(html[data-theme="light"]) .tts-va__shared{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .tts-va__shared .is-done{ color: #19805a; }
 :where(html[data-theme="light"]) .tts-va__slot.is-saved{ box-shadow: inset 0 0 0 2px #34d399; background: rgba(52, 211, 153, 0.1); }
 :where(html[data-theme="light"]) .tts-va__slot.is-saved.is-current{ box-shadow: inset 0 0 0 2px #34d399, 0 0 0 2px #5b8cff; }
 :where(html[data-theme="light"]) .tts-va__ok{ color: #19805a; }
-:where(html[data-theme="light"]) #ttsRail .tts-take.is-saved{ --tk: #34d399; background: rgba(52, 211, 153, 0.16); }
-:where(html[data-theme="light"]) #ttsRail .tts-take.is-saved .tts-take__meta{ color: #19805a; }
 :where(html[data-theme="light"]) .tts-dd__head{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .tts-va__tag{ background: rgba(91, 140, 255, 0.18); color: #0040d5; }
 :where(html[data-theme="light"]) .tts-pill--miss{ background: rgba(229, 72, 77, 0.16); color: #971216; }
-:where(html[data-theme="light"]) .tts-blocks.is-miss .tts-block.is-current{ border-color: transparent; background: rgba(229, 72, 77, 0.08); box-shadow: inset 0 0 0 1px rgba(229, 72, 77, 0.5); }
 :where(html[data-theme="light"]) .tts-void{ background: rgba(229, 72, 77, 0.08); box-shadow: inset 0 0 0 1px rgba(229, 72, 77, 0.5); }
 :where(html[data-theme="light"]) .tts-void::before{ background: rgba(229, 72, 77, 0.45); }
 :where(html[data-theme="light"]) .tts-void__msg{ color: var(--text-dim); }
@@ -1482,7 +1369,6 @@
 :where(html[data-theme="light"]) .tts-void__msg span b{ color: var(--text); }
 :where(html[data-theme="light"]) .tts-void__btns .btn-ghost{ background: #edf0f4; }
 :where(html[data-theme="light"]) .tts-void__btns .btn-ghost.is-main{ background: #e5484d; color: #fff; border-color: transparent; }
-:where(html[data-theme="light"]) .tts-take.is-missing.is-current{ box-shadow: 0 0 0 2px #e5484d; }
 :where(html[data-theme="light"]) .pptx-start{ background: var(--panel-raised); }
 :where(html[data-theme="light"]) .pptx-start__f input{ border: 1px solid var(--border); background: var(--screen); color: var(--text); }
 :where(html[data-theme="light"]) .pptx-start__f input:focus{ outline: none; border-color: var(--accent-primary); }
@@ -1494,7 +1380,6 @@
 :where(html[data-theme="light"]) .rsum-synth__ctx input{ border: 1px solid var(--border); background: var(--screen); color: var(--text); }
 :where(html[data-theme="light"]) .rsum-synth__prev{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .rsum-synth__prev b{ color: var(--text); }
-:where(html[data-theme="light"]) .stage-tts .tts-marks__name{ color: var(--text); }
 :where(html[data-theme="light"]) .listen-sim{ background: var(--panel); box-shadow: var(--shadow-panel); }
 :where(html[data-theme="light"]) .listen-sim__label{ color: var(--text-faint); }
 :where(html[data-theme="light"]) .listen-sim__item{ background: var(--panel-raised); border: 1px solid transparent; }

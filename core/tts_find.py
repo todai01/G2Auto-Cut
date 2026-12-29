@@ -110,6 +110,44 @@ class TtsFindMixin:
         except Exception:
             return None
 
+    def tts_rec_map(self, i=None, uid=None):
+        """Полоска исходной записи под волной: где в ней лежит дубль `i` (или где искать фразу `uid` без записи).
+
+        {name, total, spans: [[начало, конец, сохранён, дубль]], cur: [начало, конец], after: имя предыдущей фразы}, мс."""
+        st = self._tts()
+        norm = lambda p: os.path.normcase(os.path.abspath(p))
+        gap, after = None, ''
+        if uid is not None:
+            if not (0 <= uid < len(st["units"])):
+                return None
+            raw, start, prev = self._find_prev(uid)
+        else:
+            place = self._find_place(st["takes"][i]) if i is not None and 0 <= i < len(st["takes"]) else None
+            raw = place[0] if place else None
+        if not raw or not os.path.exists(raw):
+            return None
+        key, spans = norm(raw), []
+        for k, t in enumerate(st["takes"]):
+            c = None if t.get("rejected") else self._find_place(t)
+            if c and norm(c[0]) == key:
+                spans.append([int(c[1]), int(c[2]), bool(t.get("approved")), k, t.get("unit")])
+        stat = os.stat(raw)
+        cache = self.__dict__.setdefault("_rec_len", {})
+        sig = (stat.st_size, stat.st_mtime_ns)
+        if cache.get(key, (None,))[0] != sig:
+            cache[key] = (sig, self._tts_raw_length(raw))
+        total = cache[key][1]
+        if uid is not None:
+            a = 0
+            if prev is not None:
+                a = max((s[1] for s in spans if s[4] == prev and s[0] == start), default=int(start))
+                after = st["units"][prev]["name"]
+            gap = [a, min([s[0] for s in spans if s[0] >= a] + [total])]
+        else:
+            gap = [int(place[1]), int(place[2])]
+        return {"name": os.path.basename(raw), "total": total, "cur": gap, "after": after,
+                "spans": sorted(s[:4] for s in spans)}
+
     def tts_find_missing(self, uid):
         """Исходная запись (моно) с последней срезанной фразы перед этой и до конца — в Audacity, чистый проект."""
         st = self._tts()

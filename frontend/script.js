@@ -8165,7 +8165,7 @@ let isProcessing = false;
             embedAreaId = 'ttsEmbedArea';
             embedBtnId = 'ttsEmbedBtn';
             showStage('stage4-tts');
-            document.getElementById('stage4-tts').classList.add('is-prompter');
+            stOpen();
             ttsRender();
             ttsLoadPrompt();
             ttsLiveRender();
@@ -8270,14 +8270,6 @@ let isProcessing = false;
             ttsShowBusy('Режу запись на дубли…', 0);
         }
 
-        function ttsShowBusy(text, pct) {
-            let cur = document.getElementById('ttsRail');
-            cur.innerHTML = `<div class="tts-busy">
-                <div class="progress-head"><span class="progress-spinner" aria-hidden="true"></span>
-                <div class="progress-text">${escapeHtml(text)}</div><span class="progress-pct">${pct ? pct + '%' : ''}</span></div>
-                <progress max="100" value="${pct || 0}"></progress>
-                <button class="btn-ghost btn-ghost--compact" onclick="pywebview.api.tts_stop()">Остановить</button></div>`;
-        }
 
         // Python шлёт сюда ход нарезки и распознавания.
         function ttsProgress(p) {
@@ -8333,6 +8325,7 @@ let isProcessing = false;
             } else if (p.stage === 'done') {
                 tts = p.state;
                 ttsRender();
+                ttsShowAssembly(true);
                 let s = tts.stats;
                 showToast(`Готово: ${tts.takes.length} дублей. Сомнительных — ${s.doubt}, не найдено фраз — ${s.missing}`);
             }
@@ -8344,7 +8337,7 @@ let isProcessing = false;
         function ttsMissUnit() {
             if (!ttsMiss || !tts) return null;
             let u = tts.units[ttsMiss.uid];
-            if (!u || u.saved || tts.index !== ttsMiss.idx || ttsRailF !== 'found' || !ttsLgOk(u.id)
+            if (!u || u.saved || tts.index !== ttsMiss.idx || !['found', 'miss'].includes(ttsRailF) || !ttsLgOk(u.id)
                 || tts.takes.some(t => t.unit === u.id && !ttsTakeLoose(t))) { ttsMiss = null; return null; }
             return u;
         }
@@ -8354,13 +8347,12 @@ let isProcessing = false;
         function ttsRender() {
             if (!tts) return;
             let s = tts.stats;
-            document.getElementById('ttsMeta').innerText = tts.loaded
-                ? `${tts.excel_name}${tts.project ? ' · ' + tts.project : ''}` : 'Таблица не загружена';
+            let meta = document.getElementById('ttsMeta');
+            meta.innerText = tts.loaded ? (tts.project || tts.excel_name.replace(/\.[^.]+$/, '')) : 'Таблица не загружена';
+            meta.title = tts.loaded ? `Таблица: ${tts.excel_name}` : '';
             document.getElementById('ttsLang').style.display = tts.loaded ? '' : 'none';
             ttsLangShow(ttsLangNow || tts.lang);
             ttsRenderStats();
-            let cats = Object.values(tts.var_sheets || {}).map(v => v.label).join(', ');
-            document.getElementById('ttsVarDesc').innerText = cats ? `Фразы с переменными · ${cats}` : 'Фразы с переменными';
             ttsRenderRail();
             ttsRenderCurrent();
             ttsRenderAssembly();
@@ -8404,7 +8396,7 @@ let isProcessing = false;
                 : `<b>Распознавание — на процессоре</b><br><br>${escapeHtml(r && r.why || 'Видеокарта недоступна')}`);
         }
         function ttsDdModeCount() {
-            let n = [...document.querySelectorAll('#ttsDdMode .tts-dd__menu .is-on')].filter(b => getComputedStyle(b).display !== 'none').length;
+            let n = [...document.querySelectorAll('#ttsDdMode .tts-rbtn.is-on')].filter(b => getComputedStyle(b).display !== 'none').length;
             let el = document.getElementById('ttsDdModeN');
             if (el) el.textContent = n ? String(n) : '';
         }
@@ -8428,7 +8420,7 @@ let isProcessing = false;
         }
 
         // Лента: по умолчанию только дубли с найденной фразой; без фразы и отброшенные — фильтром.
-        let ttsRailF = (() => { try { return localStorage.getItem('gvox_tts_railf') || 'found'; } catch (e) { return 'found'; } })();
+        let ttsRailF = (() => { try { let f = localStorage.getItem('gvox_tts_railf'); return ['none', 'all'].includes(f) ? f : 'found'; } catch (e) { return 'found'; } })();
         const ttsTakeLoose = t => !!t.rejected || (t.unit === null && !t.ready);
         function ttsTakeText(t) {
             let u = ttsUnit(t.unit);
@@ -8481,34 +8473,6 @@ let isProcessing = false;
             ttsRender();
             showToast(`Отменено: ${s.undone}. Файлы — в «_Корзина»`);
         }
-        function ttsRenderRailBar() {
-            let bar = document.getElementById('ttsRailBar');
-            if (!bar) return;
-            if (!tts || !tts.takes.length) { bar.innerHTML = ''; return; }
-            let loose = tts.takes.filter(ttsTakeLoose).length, found = tts.takes.length - loose;
-            let seg = (k, label, n) => `<button type="button" class="${ttsRailF === k ? 'is-on' : ''}" onclick="ttsRailFilter('${k}')">${label} <b>${n}</b></button>`;
-            let cur = ttsCurTake();
-            let mu = ttsMissUnit();
-            let txt = mu ? `<b>${escapeHtml(mu.name)}</b> — ${escapeHtml(mu.text || '')}` : cur ? `<span class="tts-railbar__num">${String(cur.chunk || cur.i + 1).padStart(3, '0')}</span>
-                ${cur.name ? `<b>${escapeHtml(cur.name)}</b> — ` : ''}<span class="${cur.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(cur))}</span>` : '';
-            let tbl = tts.units.filter(u => ttsIsTableUnit(u) && ttsLgOk(u.id));
-            let have = new Set(tts.takes.filter(t => !ttsTakeLoose(t)).map(t => t.unit));
-            let lgSeg = ttsTwoLangs() ? `<div class="tts-lang tts-railbar__lang">${[['all', 'Все языки'], ['ru', 'RU'], ['kz', 'KZ']].map(([k, l]) =>
-                `<button type="button" class="${ttsRailLg === k ? 'is-on' : ''}" onclick="ttsRailLang('${k}')">${l}</button>`).join('')}</div>` : '';
-            let miss = tbl.filter(u => !have.has(u.id) && !u.saved).length;
-            let autoN = ttsAutoTakes().length;
-            bar.innerHTML = lgSeg + `<div class="tts-lang tts-railbar__seg">${seg('found', 'По таблице', tbl.length)}${seg('none', 'Без фразы', loose)}${seg('all', 'Все', tts.takes.filter(t => ttsLgOk(t.unit)).length)}${autoN || ttsRailF === 'auto' ? seg('auto', 'Авто', autoN) : ''}</div>
-                ${ttsRailF === 'auto' ? '<span class="tts-dim" style="font-size:12px">Enter — верно, дальше · Del — удалить</span>' : ''}
-                <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact tts-railbar__exp" onclick="ttsAutoAccept()"
-                    title="Фразы, распознанные слово в слово, — подрезать по образцу ваших и сохранить с меткой «авто»">Принять уверенные</button>
-                <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportRaw()"
-                    title="Найденные дубли — сырыми кусками исходной записи с запасом 2 с слева и справа, файлы по названиям фраз, по языкам (ru / kz); повторы одной фразы — в папку «_повторы»">Выгрузить</button>
-                <button type="button" class="btn-ghost btn-ghost--compact tts-railbar__exp" onclick="ttsExportMissing()"
-                    title="Фразы таблицы, которых нет в «Проверенных», — все их дубли как записаны: от нажатия Space до отпускания, без автосрезки; по языкам, повторы — «_повторы»">Недостающие</button>
-                ${miss ? `<span class="tts-railbar__miss" title="Фразы таблицы, которых нет в записи (красные карточки)">нет записи: ${miss}</span>` : ''}
-                ${ttsRailRepeats(cur)}
-                <div class="tts-railbar__text" title="${cur ? escapeHtml((cur.name ? cur.name + ' — ' : '') + ttsTakeText(cur)) : ''}">${txt}</div>`;
-        }
 
         async function ttsExportRaw() {
             let r = await pywebview.api.tts_export_raw();
@@ -8551,44 +8515,6 @@ let isProcessing = false;
             if (saved) return saved;
             return takes.reduce((b, t) => ((t.score || 0) > (b.score || 0) ? t : b), takes[0]);
         }
-        function ttsRenderRailTable(rail) {
-            let groups = ttsTableGroups();
-            let cur = ttsCurTake();
-            let html = groups.map(gr => {
-                let u = ttsUnit(gr.unit) || {};
-                let row = typeof u.row === 'number' ? u.row : gr.unit + 1;
-                if (!gr.takes.length) {
-                    // Нет дубля: сохранённая раньше — зелёная (послушать), не найденная — красная (суфлёр на неё).
-                    return u.saved
-                        ? `<button type="button" class="tts-take is-saved is-nofile" onclick="ttsPlayUnit(${u.id})" data-tip="${escapeHtml(u.name || '—')}" data-tip2="сохранена раньше, дубля на ленте нет — клик: послушать">
-                            <span class="tts-take__num">${row}</span><span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
-                            <span class="tts-take__text">${escapeHtml(u.text || '')}</span><span class="tts-take__meta">сохранено · без дубля</span></button>`
-                        : `<button type="button" class="tts-take is-missing ${ttsMissUnit() === u ? 'is-current' : ''}" onclick="ttsMissOpen(${u.id})" data-tip="${escapeHtml(u.name || '—')}" data-tip2="в записи не найдена — клик: найти в исходной записи (Audacity) или записать заново">
-                            <span class="tts-take__num">${row}</span><span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
-                            <span class="tts-take__text">${escapeHtml(u.text || '')}</span><span class="tts-take__meta">нет записи</span></button>`;
-                }
-                let t = ttsGroupRep(gr.takes);
-                let here = !!cur && gr.takes.some(x => x.i === tts.index);
-                let saved = gr.takes.some(x => x.unit_saved) || !!u.saved;
-                let n = gr.takes.length;
-                return `<button type="button" class="tts-take ${saved || u.saved ? 'is-saved' : ttsTakeClass(t)} ${here ? 'is-current' : ''} ${u.kind === 'piece' ? 'is-chain' : ''}"
-                        data-i="${t.i}" onclick="ttsRailClick(${t.i})" draggable="true"
-                        ondragstart="ttsTakeDragStart(event, ${t.i})" ondragend="ttsTakeDragEnd()" data-tip="${escapeHtml(u.name || '—')}" data-tip2="${escapeHtml(n > 1 ? `повторов: ${n}` : 'один дубль')}">
-                    <span class="tts-take__num">${row}${n > 1 ? `<span class="tts-take__reps">×${n}</span>` : ''}</span>
-                    <span class="tts-take__name">${escapeHtml(u.name || '—')}</span>
-                    <span class="tts-take__text">${escapeHtml(u.text || '')}</span>
-                    <span class="tts-take__meta">${gr.takes.some(ttsIsAuto) ? 'сохранено · авто' : saved ? 'сохранено' : Math.round((t.score || 0) * 100) + '%'}</span>
-                </button>`;
-            }).join('');
-            // Текущий дубль без фразы — тоже виден (в конце), чтобы не потерять, что открыто.
-            if (cur && ttsTakeLoose(cur)) html += `<button type="button" class="tts-take ${ttsTakeClass(cur)} is-current" data-i="${cur.i}" onclick="ttsRailClick(${cur.i})">
-                <span class="tts-take__num">${String(cur.chunk || cur.i + 1).padStart(3, '0')}</span><span class="tts-take__name">—</span>
-                <span class="tts-take__text is-heard">${escapeHtml(ttsTakeText(cur))}</span><span class="tts-take__meta"></span></button>`;
-            rail.innerHTML = html || '<div class="tts-rail__empty">Найденных фраз нет</div>';
-            rail.classList.toggle('is-playing', ttsPlayingIdx === tts.index);
-            let c = rail.querySelector('.is-current');
-            if (c) c.scrollIntoView({ block: 'nearest', inline: 'center', behavior: motionOK() ? 'smooth' : 'auto' });
-        }
         // ----- «нет записи»: найти в исходнике после предыдущей найденной фразы (Audacity) и забрать дублем -----
         // Красная карточка открывается в «Сборке», как любая другая, — с пустой дорожкой; кнопки поиска стоят на ней.
         let ttsMissSrc = null;                           // что сейчас открыто в Audacity: {uid, prev, from_s}
@@ -8598,18 +8524,6 @@ let isProcessing = false;
             ttsEd = null;
             ttsRender();
             ttsShowAssembly(true);
-        }
-        function ttsMissLaneHTML(u) {
-            let src = ttsMissSrc && ttsMissSrc.uid === u.id ? ttsMissSrc : null;
-            let hint = !src ? 'Найдите фразу в исходнике — дорожка заполнится'
-                : `Audacity: запись ${src.prev ? `с фразы <b>${escapeHtml(src.prev)}</b> (${ttsMinSec(src.from_s)})` : 'с самого начала'}. Выделите там эту фразу`;
-            return `<div class="tts-void ${src ? 'is-src' : ''}">
-                <div class="tts-void__msg"><b>Записи нет</b><span>${hint}</span></div>
-                <div class="tts-void__btns">
-                    <button type="button" class="btn-ghost ${src ? '' : 'is-main'}" onclick="ttsFindMissing(${u.id})" title="Исходная запись в Audacity — с последней срезанной фразы перед этой и до конца">Найти в исходнике</button>
-                    <button type="button" class="btn-ghost ${src ? 'is-main' : ''}" onclick="ttsFindTake(${u.id})" title="Выделенное на дорожке Audacity станет записью этой фразы. Исходник уже открыт — заново отправлять не нужно">Вставить выделенное</button>
-                    <button type="button" class="btn-ghost" onclick="ttsGotoUnit(${u.id})" title="Записать заново: суфлёр на эту фразу">Записать</button>
-                </div></div>`;
         }
         const ttsMinSec = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
         async function ttsFindMissing(uid) {
@@ -8660,89 +8574,13 @@ let isProcessing = false;
             showToast('Суфлёр на этой фразе — нажмите R и читайте');
         }
         // Повторы фразы текущего дубля — номерами: какой открыт, какой сохранён.
-        function ttsRailRepeats(cur) {
-            if (!cur || cur.unit === null || cur.unit === undefined) return '';
-            let takes = tts.takes.filter(t => t.unit === cur.unit && !t.rejected);
-            if (takes.length < 2) return '';
-            return `<div class="tts-railbar__reps"><span class="tts-dim">повторы:</span>${takes.map((t, k) =>
-                `<button type="button" class="${t.i === cur.i ? 'is-on' : ''} ${t.unit_saved ? 'is-saved' : ''}" onclick="ttsRailClick(${t.i})"
-                    title="Дубль ${String(t.chunk || t.i + 1).padStart(3, '0')} · ${Math.round((t.score || 0) * 100)}%${t.unit_saved ? ' · сохранён' : ''}">${k + 1}${t.unit_saved ? ' ✓' : ''}</button>`).join('')}</div>`;
-        }
 
-        function ttsRenderRail() {
-            let rail = document.getElementById('ttsRail');
-            if (!tts.takes.length) {
-                ttsRenderRailBar();
-                // Готовые файлы (импорт, прошлые проекты) — не дубли: на ленте только новые записи.
-                let ready = tts.loaded && tts.stats ? tts.stats.saved : 0;
-                let msg = !tts.loaded ? 'Загрузите таблицу и запись'
-                    : ttsRec.on ? 'Записанные фразы появятся здесь'
-                    : ready ? `Готовых записей в проекте: ${ready} — суфлёр их пропускает. Здесь появятся новые дубли`
-                    : 'Загрузите или запишите запись — здесь появятся дубли';
-                let canReady = tts.loaded && !ttsRec.on && tts.stats && tts.stats.pieces_saved;
-                let free = tts.loaded && !ttsRec.on ? (tts.free_chunks || 0) : 0;
-                rail.innerHTML = `<div class="tts-rail__empty">${msg}${free ? ` <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsRestoreTakes()"
-                    title="В папке «Чанки» есть файлы дублей, которых нет на ленте — вернуть их">Вернуть дубли (${free})</button>` : ''}${canReady ? ` <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsReadyToRail()"
-                    title="Готовые фразы с переменными — дублями на ленту: править в «Сборке» вместе со значениями и сохранять поверх">Фразы с переменными — на ленту</button>` : ''}</div>`;
-                return;
-            }
-            ttsRenderRailBar();
-            let f = ttsRailF;
-            if (f === 'found') { ttsRenderRailTable(rail); return; }
-            let shown = f === 'auto' ? ttsAutoTakes() : tts.takes.filter(t => t.i === tts.index || ((f === 'all' || (f === 'none') === ttsTakeLoose(t)) && ttsLgOk(t.unit)));
-            rail.innerHTML = (shown.length > (shown.includes(ttsCurTake()) && f !== 'all' ? 1 : 0) || f === 'all' ? '' :
-                `<div class="tts-rail__empty">${f === 'auto' ? 'Все «авто» проверены' : f === 'found' ? 'Найденных фраз нет' : 'Дублей без фразы нет'}</div>`) + shown.map(t => `
-                <button type="button" class="tts-take ${ttsTakeClass(t)} ${t.i === tts.index ? 'is-current' : ''} ${t.kind === 'piece' ? 'is-chain' : ''} ${t.raw_var && !t.raw_var_rail ? 'is-rawvar' : ''}"
-                        data-i="${t.i}" onclick="ttsRailClick(${t.i})" draggable="true"
-                        ondragstart="ttsTakeDragStart(event, ${t.i})" ondragend="ttsTakeDragEnd()" data-tip="${escapeHtml(t.name || '—')}" data-tip2="${escapeHtml((t.heard || 'тишина / шум') + (t.raw_var && !t.raw_var_rail ? ' · в «Переменных»: ' + t.raw_var : ''))}">
-                    <span class="tts-take__num">${String(t.chunk || t.i + 1).padStart(3, '0')}${t.split ? '<span class="tts-take__cut">✂</span>' : ''}</span>
-                    <span class="tts-take__name">${t.name ? escapeHtml(t.name) : '—'}</span>
-                    <span class="tts-take__text ${t.unit === null ? 'is-heard' : ''}">${escapeHtml(ttsTakeText(t))}</span>
-                    <span class="tts-take__meta">${t.raw_var && !t.raw_var_rail ? '<span class="tts-take__rv" title="Перенесён в «Переменные» (Фразы_Переменные/' + escapeHtml(t.raw_var) + ')">→ Перем.</span> ' : ''}${ttsIsAuto(t) ? 'авто' : t.ready ? 'готовый' : t.status === 'manual' && t.unit !== null ? 'вручную' : (t.unit !== null ? Math.round(t.score * 100) + '%' : '')}${t.take_total > 1 ? ` · ${t.take_no}/${t.take_total}` : ''}</span>
-                </button>`).join('');
-            // Готовые фразы с переменными, которых нет на ленте, — добавить для правки.
-            let offRail = ttsRec.on ? 0 : tts.units.filter(u => u.kind === 'piece' && u.saved && !(u.takes || []).length).length;
-            if (offRail) rail.insertAdjacentHTML('beforeend', `<button type="button" class="tts-take tts-take--add" onclick="ttsReadyToRail()"
-                title="Готовые фразы с переменными — дублями на ленту: править в «Сборке» вместе со значениями">
-                <span class="tts-take__num">+${offRail}</span><span class="tts-take__name">готовые фразы</span><span class="tts-take__meta">на ленту</span></button>`);
-            rail.classList.toggle('is-playing', ttsPlayingIdx === tts.index);
-            let cur = rail.querySelector('.is-current');
-            if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'center', behavior: motionOK() ? 'smooth' : 'auto' });
-        }
 
         const TTS_STATUS = {
             ok: ['Совпало', 'good'], doubt: ['Сомнительно — проверьте на слух', 'var'],
             manual: ['Привязан вручную', 'info'], none: ['Не похоже ни на одну фразу', 'trash'], noise: ['Тишина / шум', 'trash']
         };
 
-        function ttsRenderCurrent() {
-            let el = document.getElementById('ttsCurrent');
-            let t = ttsCurTake();
-            if (!t && ttsMissUnit()) { el.innerHTML = '<div class="tts-current__empty">Нет записи</div>'; return; }
-            if (!t) {
-                el.innerHTML = `<div class="tts-current__empty">${tts.loaded ? 'Загрузите запись' : 'Загрузите таблицу'}</div>`;
-                return;
-            }
-            let u = ttsUnit(t.unit);
-            let [label, tone] = ttsTakeStatus(t);
-            let where = u ? (u.kind === 'piece' ? 'Фразы_Переменные' : 'Проверенные') : '';
-            el.innerHTML = `
-                <div class="tts-current__head">
-                    <span class="tts-pill tts-pill--${tone}">${label}</span>
-                    <span class="tts-current__score">${u ? Math.round(t.score * 100) + '%' : ''}</span>
-                    <span class="tts-current__num">дубль ${t.i + 1} / ${tts.takes.length}</span>
-                </div>
-                <div class="tts-current__text">${u ? ttsUnitTextHTML(u) : '<span class="tts-dim">Фраза не определена</span>'}</div>
-                <div class="tts-current__heard"><span class="tts-dim">Услышано:</span> ${t.heard ? escapeHtml(t.heard) : '<span class="tts-dim">—</span>'}</div>
-                <div class="tts-current__file">${u ? `${escapeHtml(u.name)}.wav → ${where}` : ''}${t.split ? ` · вырезан из дубля ${String(t.chunk).padStart(3, '0')}` : ''}</div>
-                <div class="tts-current__actions">
-                    <button class="btn-tile ${ttsPlayingIdx === t.i ? 'is-active' : ''}" onclick="ttsTogglePlay()">${ttsPlayingIdx === t.i ? 'Стоп' : 'Слушать'} <kbd>Space</kbd></button>
-                    <button class="btn-tile btn-tile--good" onclick="ttsApprove()" ${u ? '' : 'disabled'}>Сохранить <kbd>Enter</kbd></button>
-                    <button class="btn-tile" onclick="ttsOpenUnits('assign')">Другая фраза <kbd>F</kbd></button>
-                    <button class="btn-tile btn-tile--sub" onclick="ttsReject()" title="Убрать дубль с дорожки. Ctrl+Z — вернуть">Удалить дубль <kbd>Del</kbd></button>
-                </div>
-`;
-        }
 
         function ttsTakeStatus(t) {
             if (ttsIsAuto(t)) return ['Принят сам — проверьте', 'info'];
@@ -8763,13 +8601,6 @@ let isProcessing = false;
 
         // «Сборка»: вся фраза из кусочков — что уже сохранено, где текущий.
         // Кнопка «Слушать/Стоп» в «Сборке» — без перерисовки всего остального.
-        function ttsAsmPlayBtn(t) {
-            let b = document.querySelector('#ttsAssembly .tts-asm-play');
-            if (!b || !t) return;
-            let on = ttsPlayingIdx === t.i;
-            b.classList.toggle('is-active', on);
-            b.innerHTML = `${on ? 'Стоп' : 'Слушать'} <kbd>Space</kbd>`;
-        }
 
         // ----- «Сборка»: Цельная фраза / Фраза с переменной (начало · переменная · конец) -----
         let ttsAsmMode = (() => { try { return localStorage.getItem('gvox_tts_asm_mode') || 'whole'; } catch (e) { return 'whole'; } })();
@@ -8841,12 +8672,6 @@ let isProcessing = false;
                 ${needBase || v.base ? `<input class="tts-va__input tts-va__base" placeholder="Название фразы (дубли без фразы)" value="${escapeHtml(v.base)}" onchange="ttsVaSet({base: this.value})">` : ''}
                 <button type="button" class="btn-ghost btn-ghost--compact" onclick="ttsVaPlay()" ${v.start || v.end ? '' : 'disabled'}>▶ Слушать фразу</button>
             </div>`;
-        }
-        function ttsVaSaveLabel() {
-            let b = document.getElementById('ttsAsmSaveBtn');
-            if (!b || ttsAsmMode !== 'var' || !ttsVa) return;
-            b.innerHTML = `${ttsVa.end_shared && ttsVa.end_done || !ttsVa.end ? 'Сохранить начало' : (!ttsVa.start ? 'Сохранить конец' : 'Сохранить начало и конец')} <kbd>Enter</kbd>`;
-            b.title = 'Финальными файлами в «Проверенные» (общий конец — один раз); переменная не сохраняется';
         }
         async function ttsVaPut(key) {
             let cur = ttsCurTake();
@@ -8943,119 +8768,6 @@ let isProcessing = false;
             showToast('Сохранено в «Проверенные»: ' + r.saved.join(', '));
         }
 
-        function ttsRenderAssembly(force) {
-            let el = document.getElementById('ttsAssembly');
-            let t = ttsCurTake();
-            let miss = ttsMissUnit();
-            let u = miss || (t ? ttsUnit(t.unit) : null);
-            if (!u) { el.dataset.key = ''; el.innerHTML = '<div class="tts-assembly__title">Сборка</div><div class="tts-dim">Выберите дубль на ленте</div>'; return; }
-            let chain = u.chain !== null && u.chain !== undefined ? (tts.chains || [])[u.chain] : null;
-            let block = p => `<div class="tts-block ${p.id === u.id ? 'is-current' : ''} ${p.saved ? 'is-saved' : ''}"
-                    ${p.saved ? `onclick="ttsPlayUnit(${p.id})" title="Слушать сохранённое"` : ''}>
-                    <span class="tts-block__role">${p.kind === 'value' ? escapeHtml(p.cat_label || 'значение') : (p.role || 'фраза')}${p.saved ? ' ✓' : ''}</span>
-                    <span class="tts-block__name"${copyAttr(p.name)} title="Клик — скопировать название">${escapeHtml(p.name)}</span>
-                    <span class="tts-block__text"${copyAttr(p.text)} title="Клик — скопировать текст">${escapeHtml(p.text)}</span></div>`;
-            let varBlock = v => `<div class="tts-block tts-block--var"><span class="tts-block__role">переменная</span>
-                    <span class="tts-block__name">${escapeHtml(ttsVarLabel(v))}</span></div>`;
-            let blocks;
-            if (chain && chain.values && chain.values.length) {
-                // значение из ячейки: start, это значение (или первое), продолжение
-                let k = chain.parts.indexOf(chain.inline_at) + (chain.inline_after ? 1 : 0);
-                let val = chain.values.includes(u.id) ? u.id : chain.values[0];
-                blocks = chain.parts.slice(0, k).concat([val], chain.parts.slice(k)).map(id => block(tts.units[id])).join('');
-            } else blocks = chain
-                ? chain.parts.map(id => tts.units[id]).map((p, k) =>
-                    (k === 0 && p.var_before ? varBlock(p.var_before) : '') + block(p) + (p.var_after ? varBlock(p.var_after) : '')).join('')
-                : block(u);
-            let saved = chain ? chain.parts.filter(id => tts.units[id].saved).length : (u.saved ? 1 : 0);
-            if (miss) {
-                let key = JSON.stringify(['miss', u.id, blocks, ttsMissSrc]);
-                if (el.dataset.key === key && el.firstElementChild) return;
-                el.dataset.key = key;
-                el.innerHTML = `<div class="tts-assembly__title">Сборка <span class="tts-dim">${chain
-                        ? `${escapeHtml(chain.name)} · кусочков сохранено ${saved} / ${chain.parts.length}` : 'обычная фраза'}</span>
-                        <span class="tts-pill tts-pill--miss">Нет записи</span>
-                        <button class="tts-asm-close" onclick="ttsShowAssembly(false)" title="Закрыть (Esc)">Закрыть <kbd>Esc</kbd></button></div>
-                    <div class="tts-blocks is-miss">${blocks}</div>
-                    <div class="tts-ed">${ttsMissLaneHTML(u)}</div>
-                    <div class="tts-asm-actions">
-                        <button class="btn-tile" disabled>Слушать <kbd>Space</kbd></button>
-                        <button class="btn-tile btn-tile--good" disabled>Сохранить <kbd>Enter</kbd></button>
-                    </div>`;
-                return;
-            }
-            let [label, tone] = ttsTakeStatus(t);
-            // Ничего своего не поменялось (например, только кончилась прослушка) — не
-            // перерисовываем: иначе волны пропадают и загружаются заново (мигают).
-            let key = JSON.stringify([t.i, t.file, t.ms, t.unit, t.approved, t.unit_saved, !!t.auto_ok, t.status, t.gain_db, t.tempo,
-                t.audacity, !!t.reuse, t.clips || null, t.edit || null, blocks, label, tts.takes.length, ttsTierBackHere(t), ttsAsmMode]);
-            ttsAsmPlayBtn(t);
-            if (el.dataset.key === key && el.firstElementChild) return;
-            el.dataset.key = key;
-            if (ttsAsmMode === 'var') setTimeout(ttsVaLoad, 0);
-            el.innerHTML = `<div class="tts-assembly__title">Сборка <span class="tts-dim">${chain
-                    ? `${escapeHtml(chain.name)} · кусочков сохранено ${saved} / ${chain.parts.length}` : u.tiers ? 'строка переменных' : 'обычная фраза'}</span>
-                    <span class="tts-pill tts-pill--${tone}">${label}</span>
-                    <span class="tts-lang tts-asm-mode"><button type="button" class="${ttsAsmMode === 'whole' ? 'is-on' : ''}" onclick="ttsAsmModeSet('whole')">Цельная фраза</button><button type="button" class="${ttsAsmMode === 'var' ? 'is-on' : ''}" onclick="ttsAsmModeSet('var')">Фраза с переменной</button></span>
-                    <span class="tts-dim tts-asm-num">дубль ${t.i + 1} / ${tts.takes.length}</span>
-                    ${ttsTierBackHere(t) ? `<button class="tts-asm-close tts-asm-back" onclick="ttsTierReturn()" title="Вернуться к строке переменных, из которой открыли эту фразу (Esc). Сохранили фразу (Enter) — вернётся само">&larr; К строке ${escapeHtml(ttsTierBack.name)} <kbd>Esc</kbd></button>`
-                      : `<button class="tts-asm-close" onclick="ttsShowAssembly(false)" title="Закрыть и вернуться к чтению (Esc или клик мимо карточек)">Закрыть <kbd>Esc</kbd></button>`}</div>
-                ${ttsAsmMode === 'var' ? '<div class="tts-va" id="ttsVa"></div>' : `<div class="tts-blocks">${blocks}</div>`}
-                ${u.tiers ? '<div class="tts-tiers" id="ttsTiers"></div>' : ''}
-                <div class="tts-tsyn" id="ttsTsyn" style="display:none"></div>
-                ${t.reuse ? `<div class="tts-asm-heard tts-asm-reuse">Собрано из записанного: ${(t.reuse.srcs || [t.reuse.src]).map(n => '«' + escapeHtml(n) + '»').join(', ')}${t.reuse.rec ? ` + ${t.reuse.rec === 1 ? 'новый кусок' : 'новые куски'} из этой записи` : ''}. Куски — в Audacity отдельными клипами: склейте там и нажмите «Сохранить из Audacity».
-                    <button type="button" class="btn-ghost btn-ghost--info btn-ghost--compact" onclick="ttsSendToAudacity()">Фрагменты → Audacity</button>
-                    <button type="button" class="btn-ghost btn-ghost--good btn-ghost--compact" onclick="ttsSaveFromAudacity()">Сохранить из Audacity</button></div>` : ''}
-                <div class="tts-asm-heard"><span class="tts-dim">Услышано:</span> ${t.heard ? escapeHtml(t.heard) : '<span class="tts-dim">—</span>'}</div>
-                <div class="tts-ed">
-                    <div class="tts-ed__row"><div class="tts-ed__lanes" id="ttsEdLanes"></div><canvas class="tts-ed__canvas" id="ttsEdCanvas"></canvas></div>
-                    <div class="tts-ed__bar">
-                        <span class="tts-ed__time" id="ttsEdTime"></span>
-                        <button class="btn-ghost btn-ghost--compact" id="ttsEdCutBtn" onclick="ttsEditorCut()" disabled title="Вырезать выделенное (выделите мышью на клипе)">Вырезать <kbd>X</kbd></button>
-                        <button class="btn-ghost btn-ghost--compact tts-ed-bil" data-lang="ru" onclick="ttsEdBilSet('ru')" disabled style="display:none" title="Выделенное — русский (кусок RU)"><em class="tts-tiers__lang is-ru">RU</em> выделенное</button>
-                        <button class="btn-ghost btn-ghost--compact tts-ed-bil" data-lang="kz" onclick="ttsEdBilSet('kz')" disabled style="display:none" title="Выделенное — казахский (кусок KZ)"><em class="tts-tiers__lang is-kz">KZ</em> выделенное</button>
-                        <button class="btn-ghost btn-ghost--compact" id="ttsEdUndo" onclick="ttsEdUndo()" disabled>&#8630; <kbd>Ctrl+Z</kbd></button>
-                        <button class="btn-ghost btn-ghost--compact" id="ttsEdRedo" onclick="ttsEdUndo(true)" disabled>&#8631;</button>
-                        <button class="btn-ghost btn-ghost--compact" onclick="ttsEditorReset()" title="Вернуть дубль, как его нарезала программа (тоже отменяется Ctrl+Z)">Сбросить</button>
-                        ${u.kind === 'value' ? `<button class="btn-ghost btn-ghost--compact" onclick="ttsCtxPlay('whole', ${t.i})" title="Послушать в фразе: начало + этот дубль + продолжение">&#9654; В фразе</button>` : ''}
-                        <button class="btn-ghost btn-ghost--compact" id="ttsTsynBtn" onclick="ttsTsynToggle()" title="Синтез слов «с… по…» — образец: этот дубль, как прослушали; ляжет новой дорожкой под этими словами">Синтез…</button>
-                        <button class="btn-ghost btn-ghost--compact" onclick="ttsEdAddLane()" title="Новая пустая дорожка (Ctrl+D — копия текущей, Ctrl+C / Ctrl+V — кусок с дорожки на дорожку)">+ Дорожка</button>
-                        <span class="tts-ed__zoom">
-                            <button class="btn-ghost btn-ghost--compact" onclick="ttsEdZoom(0.66)" title="Отдалить (Ctrl + колесо)">&minus;</button>
-                            <button class="btn-ghost btn-ghost--compact" onclick="ttsEdZoom(1.5)" title="Приблизить (Ctrl + колесо)">+</button>
-                            <button class="btn-ghost btn-ghost--compact" onclick="ttsEdFit(); ttsEditorDraw()" title="Вся дорожка в окне">Вписать</button>
-                        </span>
-                        <span class="tts-ed__spacer"></span>
-                        <div class="tts-dd tts-dd--up">
-                            <button class="btn-ghost btn-ghost--info btn-ghost--compact tts-dd__btn" onclick="ttsDd(this, event)">Audacity &#9662;</button>
-                            <div class="tts-dd__menu">
-                                ${ttsAsmMode === 'var' ? `<div class="tts-dd__head">Фраза с переменной</div>
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsVaToAudacity()" title="Начало · переменная · конец — клипами на одной дорожке">Сборку → в Audacity</button>
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsVaFromAudacity(false)" title="Поправленные «начало» и «конец» — в их дубли (переменная не берётся)">Забрать начало и конец</button>
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsVaFromAudacity(true)" title="Забрать и сразу сохранить в «Проверенные»">Забрать и сохранить</button>
-                                <hr><div class="tts-dd__head">Этот дубль</div>` : ''}
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsSendToAudacity()" title="Открыть дубль в Audacity">Дубль → в Audacity</button>
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsTakeFromAudacity()" title="Забрать правку из Audacity в этот дубль">Забрать в дубль</button>
-                                ${ttsAsmMode === 'var' ? '' : `<button class="btn-ghost" onclick="ttsDdClose(); ttsSaveFromAudacity()" title="Забрать дорожку из Audacity (как склеили там) и сразу сохранить фразу">Забрать и сохранить</button>`}
-                                <hr><div class="tts-dd__head">Из исходника</div>
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsFindInSource()" title="Вся исходная запись в Audacity: выделено место этого дубля и продолжение после него — там правильный повтор диктора">🔍 Найти в исходнике</button>
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsFindReplace()" title="Звук этого дубля — то, что выделено на дорожке исходника. Прежний — в «_Корзина»">Заменить выделенным</button>
-                                <button class="btn-ghost" onclick="ttsDdClose(); ttsCurTake() && ttsFindTake(ttsCurTake().unit)" title="Выделенное в Audacity — ещё одним повтором этой фразы, прежний останется">Добавить повтором</button>
-                            </div>
-                        </div>
-                    </div>
-                    ${ttsSoundBarHTML(t)}
-                </div>
-                <div class="tts-asm-actions">
-                    <button class="btn-tile tts-asm-play ${ttsPlayingIdx === t.i ? 'is-active' : ''}" onclick="ttsTogglePlay()">${ttsPlayingIdx === t.i ? 'Стоп' : 'Слушать'} <kbd>Space</kbd></button>
-                    <button class="btn-tile btn-tile--good" id="ttsAsmSaveBtn" onclick="ttsApprove()">${ttsAsmMode === 'var' ? 'Сохранить начало и конец' : 'Сохранить'} <kbd>Enter</kbd></button>
-                    <button class="btn-tile" onclick="ttsOpenUnits('assign')">Другая фраза <kbd>F</kbd></button>
-                    <button class="btn-tile btn-tile--sub" onclick="ttsReject()" title="Убрать дубль и записать фразу заново. Ctrl+Z — вернуть">Удалить дубль <kbd>Del</kbd></button>
-                </div>`;
-            ttsEditorLoad();
-            if (u.tiers) ttsTiersLoad(t.i);
-            if (ttsTS && ttsTS.i === t.i) ttsTsynRender(); else ttsTS = null;
-        }
 
         // ----- «Ярусы»: строка переменных режется на эталоны ярусов -----
         // Границы ставятся сами (в паузы), их можно двигать мышью. Клик по
@@ -9298,8 +9010,9 @@ let isProcessing = false;
         // (как головка на дорожке). Полоса — RMS, метка — пик с удержанием, число — пик; зелёный → жёлтый → красный у перегруза.
         let ttsMeterTimer = null;
         function ttsMeterSet(rms, peak, hold) {
+            stPulse(rms);
             let w = db => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
-            document.querySelectorAll('#ttsAssembly .tts-meter').forEach(m => {          // в «Сборке» их может быть два: у яруса и у звука
+            document.querySelectorAll('#stStage .tts-meter').forEach(m => {          // в «Сборке» их может быть два: у яруса и у звука
                 m.querySelector('.tts-meter__bar').style.width = w(rms) + '%'; m.querySelector('.tts-meter__peak').style.left = w(hold) + '%';
                 m.dataset.lvl = hold > -3 ? 'hot' : hold > -12 ? 'mid' : 'ok';
                 m.querySelector('b').innerText = peak <= -90 ? '— дБ' : `${peak} дБ`;
@@ -9307,7 +9020,8 @@ let isProcessing = false;
         }
         function ttsMeterStop() {
             clearInterval(ttsMeterTimer); ttsMeterTimer = null;
-            document.querySelectorAll('#ttsAssembly .tts-meter').forEach(m => {
+            stPulse(-90);
+            document.querySelectorAll('#stStage .tts-meter').forEach(m => {
                 m.querySelector('.tts-meter__bar').style.width = '0'; m.querySelector('.tts-meter__peak').style.left = '0'; m.dataset.lvl = ''; m.querySelector('b').innerText = '— дБ';
             });
         }
@@ -9631,30 +9345,7 @@ let isProcessing = false;
         // ----- громкость и темп дубля -----
         // Темп — без смены высоты голоса (ffmpeg atempo). Слушаете и сохраняете
         // ровно с этими настройками; сохранённый дубль пересобирается сам.
-        function ttsSoundBarHTML(t) {
-            let g = +(t.gain_db || 0), k = Math.round((t.tempo || 1) * 100);
-            return `<div class="tts-snd">
-                <label class="tts-snd__item" title="Громче / тише относительно выровненного уровня (−18 дБ). Пики не перегружаются">
-                    <span class="tts-snd__lbl">Громкость</span>
-                    <input type="range" id="ttsGain" min="-12" max="12" step="0.5" value="${g}"
-                        oninput="ttsSoundLabel()" onchange="ttsSoundApply(this)">
-                    <b id="ttsGainTxt">${ttsGainText(g)}</b></label>
-                <label class="tts-snd__item" title="Темп речи без изменения высоты голоса">
-                    <span class="tts-snd__lbl">Темп</span>
-                    <input type="range" id="ttsTempo" min="70" max="140" step="1" value="${k}"
-                        oninput="ttsSoundLabel()" onchange="ttsSoundApply(this)">
-                    <b id="ttsTempoTxt">${k}%</b></label>
-                <button class="btn-ghost btn-ghost--compact" onclick="ttsSoundReset()" title="Громкость 0 дБ, темп 100%" ${g === 0 && k === 100 ? 'disabled' : ''}>Звук по умолчанию</button>
-                <span class="tts-snd__spacer"></span>
-                <span class="tts-meter" title="Громкость проигрывания: полоса — средняя (RMS), метка — пик, число — пик в дБ от максимума. Красное — близко к перегрузу"><span class="tts-meter__track"><i class="tts-meter__bar"></i><i class="tts-meter__peak"></i></span><b>— дБ</b></span>
-            </div>`;
-        }
         const ttsGainText = g => `${g > 0 ? '+' : ''}${(+g).toFixed(1).replace('.0', '')} дБ`;
-        function ttsSoundLabel() {
-            let g = document.getElementById('ttsGain'), k = document.getElementById('ttsTempo');
-            if (g) document.getElementById('ttsGainTxt').innerText = ttsGainText(+g.value);
-            if (k) document.getElementById('ttsTempoTxt').innerText = k.value + '%';
-        }
         async function ttsSoundApply(el, values) {
             let t = ttsCurTake();
             if (!t) return;
@@ -9682,7 +9373,7 @@ let isProcessing = false;
         // предыдущего не звучит (затемнён). Правка пишется в файл сразу и
         // требует повторной прослушки перед сохранением.
         let ttsEd = null;
-        const TTS_ED_HIT = 7, TTS_ED_HEAD = 16, TTS_ED_RULER = 14;
+        const TTS_ED_HIT = 9, TTS_ED_HEAD = 18, TTS_ED_RULER = 22;
 
         async function ttsEditorLoad(force) {
             let t = ttsCurTake();
@@ -9748,8 +9439,8 @@ let isProcessing = false;
         function ttsEdFit() {
             if (!ttsEd) return;
             let base = tlBase(), total = tlTotal() - base;
-            ttsEd.zoom = tlW() / Math.max(800, total * 1.08);
-            ttsEd.scroll = base - total * 0.04;
+            ttsEd.zoom = tlW() / Math.max(800, total * 1.1);
+            ttsEd.scroll = base - (tlW() / ttsEd.zoom - total) / 2;
         }
         function ttsEdZoom(k, atX) {
             if (!ttsEd) return;
@@ -9759,100 +9450,6 @@ let isProcessing = false;
             ttsEditorDraw();
         }
 
-        function ttsEditorDraw() {
-            let canvas = document.getElementById('ttsEdCanvas');
-            if (!canvas || !ttsEd) return;
-            canvas.classList.toggle('is-multi', ttsEd.clips.length > 1 && !tlMultiLane());
-            let wantH = tlMultiLane() ? `${TTS_ED_RULER + tlLanesN() * TTS_LANE_H}px` : '';
-            if (canvas.style.height !== wantH) { canvas.style.height = wantH; ttsEdLanesRender(); }
-            let dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
-            if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-                canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-            }
-            let ctx = canvas.getContext('2d');
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            ctx.clearRect(0, 0, W, H);
-            // линейка времени (от начала дорожки)
-            let base = tlBase(), stepMs = [100, 250, 500, 1000, 2000, 5000].find(v => v * ttsEd.zoom >= 60) || 10000;
-            ctx.font = '600 9.5px ui-monospace, monospace'; ctx.textBaseline = 'top';
-            for (let tt = Math.ceil(tlT(0) / stepMs) * stepMs; tt < tlT(W); tt += stepMs) {
-                let x = tlX(tt);
-                ctx.fillStyle = ink(0.12); ctx.fillRect(x, 0, 1, TTS_ED_RULER - 4);
-                ctx.fillStyle = 'rgba(146,154,171,0.7)'; ctx.fillText(((tt - base) / 1000).toFixed(stepMs < 1000 ? 2 : 1), x + 3, 1);
-            }
-            let colors = ['#5b8cff', '#2dd4b0', '#7d7aff', '#fbbf24'];
-            if (tlMultiLane()) ttsEd.lanes.forEach((ln, l) => {                 // полосы дорожек
-                let { top, h } = tlLaneRect(l);
-                ctx.fillStyle = l === ttsEd.cur.lane ? 'rgba(91, 140, 255,0.06)' : (l % 2 ? ink(0.018) : 'rgba(0,0,0,0)');
-                ctx.fillRect(0, top, W, h);
-                ctx.fillStyle = ink(0.07); ctx.fillRect(0, top + h - 1, W, 1);
-            });
-            tlOrder().forEach((k, j) => {
-                let c = ttsEd.clips[k], len = tlLen(c), limit = tlLimit(k);
-                let lanes = tlMultiLane(), x0 = tlX(c.pos), x1 = tlX(c.pos + len), col = colors[(lanes ? (c.lane || 0) : j) % colors.length];
-                let multi = ttsEd.clips.length > 1 || lanes, { top, h: laneH } = tlLane(k), bot = top + laneH;
-                let muted = lanes && (ttsEd.lanes[c.lane || 0] || {}).mute;
-                if (muted) ctx.globalAlpha = 0.35;
-                // тело и полоска для перетаскивания
-                ctx.fillStyle = ink(0.045); ctx.fillRect(x0, top, x1 - x0, laneH);
-                if (multi) {
-                    ctx.fillStyle = col; ctx.globalAlpha = (muted ? 0.35 : 1) * 0.55; ctx.fillRect(x0, top, x1 - x0, TTS_ED_HEAD); ctx.globalAlpha = muted ? 0.35 : 1;
-                    ctx.fillStyle = '#fff'; ctx.font = '700 10px system-ui, sans-serif'; ctx.textBaseline = 'middle';
-                    ctx.save(); ctx.beginPath(); ctx.rect(x0, top, Math.max(0, x1 - x0), TTS_ED_HEAD); ctx.clip();
-                    ctx.fillText(`клип ${j + 1}  ⇔`, x0 + 6, top + TTS_ED_HEAD / 2); ctx.restore();
-                }
-                let wTop = top + (multi ? TTS_ED_HEAD : 0), mid = wTop + (bot - wTop) / 2, half = (bot - wTop) / 2 - 3;
-                // волна по звучащим кускам
-                let off = 0;
-                ctx.lineWidth = 1;
-                for (let [r0, r1] of tlRanges(c)) {
-                    for (let ms = r0; ms < r1; ms += ttsEd.bucket) {
-                        let tt = c.pos + off + (ms - r0), x = tlX(tt);
-                        if (x < -2 || x > W + 2) continue;
-                        let amp = Math.max(0.5, (c.peaks[Math.floor((ms - c.lo) / ttsEd.bucket)] || 0) * half);
-                        ctx.strokeStyle = tt >= limit ? 'rgba(146,154,171,0.25)' : col;
-                        ctx.beginPath(); ctx.moveTo(x, mid - amp); ctx.lineTo(x, mid + amp); ctx.stroke();
-                    }
-                    off += r1 - r0;
-                }
-                // хвост под следующим клипом — не звучит
-                if (limit < c.pos + len) { let xl = tlX(limit); ctx.fillStyle = shade(0.6); ctx.fillRect(xl, wTop, x1 - xl, bot - wTop); }
-                // метки вырезов (клик — вернуть)
-                (c.cuts || []).forEach(([c0]) => {
-                    let x = tlX(tlTimeOfRaw(c, c0));
-                    ctx.fillStyle = 'rgba(229, 72, 77,0.95)'; ctx.fillRect(x - 1, wTop, 2, bot - wTop);
-                    ctx.beginPath(); ctx.moveTo(x - 5, wTop); ctx.lineTo(x + 5, wTop); ctx.lineTo(x, wTop + 7); ctx.fill();
-                });
-                // ручки краёв
-                ctx.fillStyle = inkSolid();
-                [x0, x1].forEach((x, side) => { ctx.fillRect(x - 1, top, 2, laneH); ctx.fillRect(side ? x - 7 : x, bot - 12, 7, 12); });
-                ctx.globalAlpha = 1;
-            });
-            if (ttsEd.cur.t != null) {                                          // курсор вставки (Ctrl+V)
-                let r = tlMultiLane() ? tlLaneRect(ttsEd.cur.lane) : { top: TTS_ED_RULER, h: H - TTS_ED_RULER };
-                ctx.fillStyle = 'rgba(90,150,255,0.9)'; ctx.fillRect(tlX(ttsEd.cur.t) - 0.5, r.top, 1, r.h);
-            }
-            if (ttsEd.sel) {
-                let c = ttsEd.clips[ttsEd.sel.k];
-                let a = Math.max(c.pos, Math.min(ttsEd.sel.t0, ttsEd.sel.t1)), b = Math.min(c.pos + tlLen(c), Math.max(ttsEd.sel.t0, ttsEd.sel.t1));
-                let ln = tlLane(ttsEd.sel.k);
-                ctx.fillStyle = 'rgba(122,162,255,0.28)'; ctx.fillRect(tlX(a), ln.top, tlX(b) - tlX(a), ln.h);
-                ctx.fillStyle = '#7aa2ff';                                      // края выделения — тянуть мышью
-                [a, b].forEach(t => { ctx.fillRect(tlX(t) - 1, ln.top, 2, ln.h); ctx.fillRect(tlX(t) - 4, ln.top, 8, 6); ctx.fillRect(tlX(t) - 4, ln.top + ln.h - 6, 8, 6); });
-            }
-            if (ttsEd.play != null) { ctx.fillStyle = '#34d399'; ctx.fillRect(tlX(ttsEd.play) - 1, 0, 2, H); }
-            let time = document.getElementById('ttsEdTime');
-            if (time) {
-                let cuts = ttsEd.clips.reduce((acc, c) => acc + (c.cuts || []).length, 0);
-                let tk = ((tts.takes[ttsEd.i] || {}).tempo) || 1;
-                time.innerText = `${((tlTotal() - base) / 1000).toFixed(2)} с${Math.abs(tk - 1) > 0.004 ? ` · в темпе ${Math.round(tk * 100)}% — ${((tlTotal() - base) / 1000 / tk).toFixed(2)} с` : ''}${ttsEd.clips.length > 1 ? ` · клипов ${ttsEd.clips.length}` : ''}`
-                    + `${cuts ? ` · вырезов ${cuts}` : ''}${ttsEd.audacity ? ' · правлен в Audacity' : ''}`;
-            }
-            let cut = document.getElementById('ttsEdCutBtn');
-            if (cut) cut.disabled = !ttsEd.sel;
-            ttsEdBilBtns();
-            ttsEdHistButtons();
-        }
 
         // Что под мышью: ручка края / полоска клипа / метка выреза / тело / пусто.
         function tlHit(x, y) {
@@ -9935,7 +9532,7 @@ let isProcessing = false;
                 if (!ttsEd || e.button !== 0) return;
                 e.preventDefault();
                 let { x, y } = ttsEdPos(e), t = tlT(x), h = tlHit(x, y);
-                ttsEd.cur = { lane: tlMultiLane() ? tlLaneAt(y) : 0, t: Math.round(t) };      // сюда — Ctrl+V
+                ttsEd.cur = { lane: tlMultiLane() ? tlLaneAt(y) : 0, t: ['trim', 'seledge'].includes(h.kind) ? null : Math.round(t) };      // сюда — Ctrl+V
                 if (h.kind === 'uncut') {
                     ttsEdRemember('возврат выреза');
                     let c = ttsEd.clips[h.k], len0 = tlLen(c), at = tlTimeOfRaw(c, c.cuts[h.cutIdx][0]);
@@ -10233,8 +9830,11 @@ let isProcessing = false;
                 if (g && !g.takes.some(x => x.i === tts.index)) { await ttsSelect(g.rep.i); ttsTogglePlay(); }
                 return;
             }
-            let i = Math.max(0, Math.min(tts.takes.length - 1, tts.index + dir));
-            if (i !== tts.index) { await ttsSelect(i); ttsTogglePlay(); }
+            // открытой фразы в этом списке нет (фильтр) — ближайшая по таблице
+            let t = tts.takes[tts.index], at = miss ? miss.id : t && t.unit;
+            let near = dir > 0 ? order.find(g => at === null || g.unit > at) : order.slice().reverse().find(g => at !== null && g.unit < at);
+            if (!near) return;
+            if (!near.rep) await ttsMissOpen(near.unit); else { await ttsSelect(near.rep.i); ttsTogglePlay(); }
         }
 
         async function ttsStopPlay() {
@@ -10243,6 +9843,7 @@ let isProcessing = false;
             let pending = ttsPlayPending;
             ttsPlayGen++;                              // прежний запуск — уже не наш
             ttsPlayPending = false;
+            if (ttsEd && ttsEd.play != null) { ttsEd.play = null; ttsEditorDraw(); }
             if (ttsPlayingIdx >= 0 || pending) { ttsPlayingIdx = -1; await pywebview.api.tts_stop_audio(); }
         }
 
@@ -10302,21 +9903,6 @@ let isProcessing = false;
         }
 
         // Следующая несохранённая фраза после сохранённой — в порядке ленты (таблица, выбранный язык).
-        function ttsRailOrder() {
-            if (ttsRailF === 'found') return ttsTableGroups().filter(g => g.takes.length || !(ttsUnit(g.unit) || {}).saved)
-                .map(g => ({ unit: g.unit, rep: g.takes.length ? ttsGroupRep(g.takes) : null, takes: g.takes }));   // rep null — «нет записи»
-            if (ttsRailF === 'auto') return ttsAutoTakes().map(x => ({ unit: x.unit, rep: x, takes: [x] }));
-            return tts.takes.filter(x => (ttsRailF === 'all' || (ttsRailF === 'loose') === ttsTakeLoose(x)) && ttsLgOk(x.unit))
-                .map(x => ({ unit: x.unit, rep: x, takes: [x] }));
-        }
-        function ttsNextAfterSave(t) {
-            let order = ttsRailOrder();
-            let k = order.findIndex(g => g.takes.some(x => x.i === t.i));
-            if (k < 0) return null;
-            let done = g => g.takes.some(x => x.unit_saved) || !!(ttsUnit(g.unit) || {}).saved;
-            for (let j = k + 1; j < order.length; j++) if (!done(order[j])) return order[j];
-            return null;                                     // дальше несохранённых нет — остаёмся на месте
-        }
         let ttsApproving = false;
         async function ttsApprove() {
             // «Фраза с переменной»: Enter / «Сохранить» — сохранить начало (и конец) из слотов.
@@ -10334,7 +9920,6 @@ let isProcessing = false;
                     let w = res.tiers_saved.written.length, sk = res.tiers_saved.skipped;
                     showToast(`Сохранено эталонов: ${w}${sk.length ? ` · уже были: ${sk.join(', ')}` : ''}`, 4000);
                 }
-                else if (res.saved_kind === 'piece') ttsDropToVars(t.i);
                 else if (res.twins && res.twins.length)
                     showToast(`Сохранено: ${res.saved_name}.wav — и под ${res.twins.length === 1 ? 'названием' : 'названиями'} с тем же текстом: ${res.twins.slice(0, 4).join(', ')}${res.twins.length > 4 ? ` и ещё ${res.twins.length - 4}` : ''}`, 5000);
                 else showToast(`Сохранено: ${res.saved_name}.wav`);
@@ -10383,7 +9968,6 @@ let isProcessing = false;
             ttsDragIdx = null;
             document.getElementById('ttsRail').classList.remove('is-dragging');
             document.querySelectorAll('#ttsRail .is-drag').forEach(el => el.classList.remove('is-drag'));
-            document.getElementById('ttsVarCard').classList.remove('is-drop');
             document.getElementById('stage4-tts').classList.remove('is-asm-drop');
         }
         // Карточку с ленты — прямо в «Сборку»: в слот «Начало» / «Конец» (фраза с переменной) или в саму «Сборку» — открыть этот дубль.
@@ -10420,51 +10004,8 @@ let isProcessing = false;
             await ttsSelect(i);
             ttsShowAssembly(true);
         }
-        function ttsVarDragOver(e) {
-            if (ttsDragIdx === null) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            e.currentTarget.classList.add('is-drop');
-        }
-        async function ttsVarDrop(e) {
-            e.preventDefault();
-            let i = ttsDragIdx;
-            ttsTakeDragEnd();
-            if (i === null || !tts.takes[i]) return;
-            let u = ttsUnit(tts.takes[i].unit);
-            if (u && u.kind === 'piece') {
-                if (i !== tts.index) await ttsSelect(i);
-                ttsShowAssembly(true);
-                ttsApprove();
-                return;
-            }
-            // Не привязан к кусочку фразы — сохраняем сырым в «Фразы_Переменные», ничего не спрашивая.
-            let r = await pywebview.api.tts_take_to_raw_vars(i);
-            if (!r || r.error) { showBeautifulAlert('⚠️ ' + escapeHtml(r && r.error || 'Не получилось')); return; }
-            let card = document.getElementById('ttsVarCard');
-            card.classList.remove('is-bump'); void card.offsetWidth; card.classList.add('is-bump');
-            let keep = tts.index; tts = r; tts.index = keep; ttsRender();
-            showToast(`Дубль отмечен «→ Перем.»: ${r.dir}/${r.raw_var}. Кнопка «Переменные» — сборка сырых`, 6000);
-        }
 
         // Фраза с переменной «падает» с ленты в карточку «Переменные».
-        function ttsDropToVars(i) {
-            let card = document.getElementById('ttsVarCard');
-            let from = document.querySelector(`#ttsRail [data-i="${i}"]`);
-            card.classList.remove('is-bump'); void card.offsetWidth; card.classList.add('is-bump');
-            if (!from || !motionOK()) return;
-            let a = from.getBoundingClientRect(), b = card.getBoundingClientRect();
-            let ghost = from.cloneNode(true);
-            ghost.className = 'tts-take is-chain tts-take--ghost';
-            Object.assign(ghost.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
-            document.body.appendChild(ghost);
-            let dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
-            ghost.animate([
-                { transform: 'translate(0,0) scale(1)', opacity: 1 },
-                { transform: `translate(${dx * .5}px, ${dy * .35}px) scale(.9)`, opacity: 1, offset: .5 },
-                { transform: `translate(${dx}px, ${dy}px) scale(.35)`, opacity: 0 }
-            ], { duration: 520, easing: 'cubic-bezier(.4,0,.2,1)' }).onfinish = () => ghost.remove();
-        }
 
         // Удалить дубль с дорожки: файл и сохранённая из него фраза уходят,
         // суфлёр — обратно к этой фразе. Ctrl+Z возвращает.
@@ -10522,6 +10063,7 @@ let isProcessing = false;
 
         function ttsCloseList() {
             document.getElementById('ttsListOverlay').style.display = 'none';
+            if (document.activeElement) document.activeElement.blur();      // иначе первая клавиша уйдёт в скрытое поле поиска
             let cb = ttsListOnClose; ttsListOnClose = null;
             if (cb) cb();
         }
@@ -11233,7 +10775,7 @@ let isProcessing = false;
             let label = on ? ttsDevLabel(cfg.name, cfg.nth, cfg.same) : '';
             let short = s => s.length > 18 ? s.slice(0, 17) + '…' : s;
             let num = on && (cfg.same > 1 || cfg.nth) ? ` №${(cfg.nth || 0) + 1}` : '';
-            btn.innerHTML = on ? `&#127911; ${escapeHtml(short(cfg.name))}${num}` : '&#127911; Устройства';
+            btn.innerHTML = on ? `Устройства: ${escapeHtml(short(cfg.name))}${num}` : 'Устройства…';
             btn.title = `Микрофон диктора: ${mic && mic.name ? ttsDevLabel(mic.name, mic.nth, mic.same) : 'не выбран'}\n`
                 + `Ваши наушники: ${on ? label + ` (громкость прослушки ${Math.round((cfg.volume || 1) * 100)}%)` : 'как в Windows'}\nКлик — сменить`;
         }
@@ -11329,10 +10871,9 @@ let isProcessing = false;
         function ttsSetRecUi(on, info) {
             // Суфлёр на экране всегда; R только включает и выключает запись.
             document.getElementById('stage4-tts').classList.toggle('is-recording', on);
+            document.getElementById('ttsRecBtn').innerHTML = '<i></i>Стоп <kbd>R</kbd>';
             requestAnimationFrame(ttsFitPrompt);
-            let btn = document.getElementById('ttsRecBtn');
-            btn.classList.toggle('is-recording', on);
-            btn.innerHTML = on ? '■ Стоп <kbd>R</kbd>' : '● Записывать <kbd>R</kbd>';
+            stLevelRun();
             if (info !== undefined) document.getElementById('ttsRecInfo').innerText = info;
         }
 
@@ -11347,11 +10888,7 @@ let isProcessing = false;
             if (!s || !s.recording) return;
             let sec = Math.floor(s.seconds);
             document.getElementById('ttsRecTime').innerText = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-            // −60…0 дБ → 0…100%; выше −3 дБ — красный (перегруз).
-            let pct = Math.max(0, Math.min(100, (s.level_db + 60) / 60 * 100));
-            let lvl = document.getElementById('ttsRecLevel');
-            lvl.style.width = pct + '%';
-            lvl.classList.toggle('is-hot', s.level_db > -3);
+            stLevel.db = s.level_db;                 // волна голоса; выше −3 дБ — красная (перегруз)
             // Тихий микрофон: пики за последние ~5 с ниже −30 дБ (но звук есть).
             ttsRec.peaks = (ttsRec.peaks || []).concat(s.level_db).slice(-25);
             let top = Math.max(...ttsRec.peaks);
@@ -11576,7 +11113,7 @@ let isProcessing = false;
             clearInterval(ttsRec.timer);
             ttsRec.on = false;
             document.getElementById('ttsRecInfo').innerText = 'Останавливаю — дораспознаю последний кусок…';
-            document.getElementById('ttsRecBtn').innerHTML = '… <kbd>R</kbd>';
+            document.getElementById('ttsRecBtn').innerHTML = 'Останавливаю…';
             await pywebview.api.tts_rec_stop();
         }
 
@@ -11642,13 +11179,9 @@ let isProcessing = false;
             ttsRenderRail();
             if (!busy) { ttsRenderCurrent(); ttsRenderAssembly(); }
             ttsRenderStats();
-            if (busy) {
-                let num = document.querySelector('#ttsCurrent .tts-current__num');
-                if (num) num.innerText = `дубль ${tts.index + 1} / ${tts.takes.length}`;
-            }
             if (added) {
                 let rail = document.getElementById('ttsRail');
-                rail.querySelectorAll('.tts-take[data-i]').forEach((el, k) => { if (k >= tts.takes.length - added) el.classList.add('is-new'); });
+                rail.querySelectorAll('[data-i]').forEach(el => { if (+el.dataset.i >= tts.takes.length - added) el.classList.add('is-new'); });
             }
         }
 
@@ -11729,6 +11262,7 @@ let isProcessing = false;
 
         function ttsRenderMarks(pr) {
             ttsPromptNow = pr;
+            stPromptRow();
             let box = document.getElementById('ttsMarks');
             if (!box) return;
             if (!pr || pr.done || !pr.current) { box.innerHTML = ''; return; }
@@ -11811,13 +11345,12 @@ let isProcessing = false;
 
         // Размер текста суфлёра — под длину фразы: длинная фраза уменьшается,
         // пока не поместится целиком в своё поле (короткая — крупно).
-        const TTS_PROMPT_MAX = 58, TTS_PROMPT_MIN = 20;
+        const TTS_PROMPT_MAX = 62, TTS_PROMPT_MIN = 20;
         function ttsFitPrompt() {
             let stage = document.getElementById('stage4-tts');
             let box = document.getElementById('ttsPrompter');
             let text = document.getElementById('ttsPromptText');
             if (!stage || !box || !text) return;
-            if (!stage.classList.contains('is-prompter')) { text.style.fontSize = ''; return; }
             // Всё остальное в поле суфлёра (номер, «Дальше», разметка, подсказка) — по факту.
             let others = 0, shown = 0;
             [...box.children].forEach(el => {
@@ -11827,7 +11360,7 @@ let isProcessing = false;
             let cs = getComputedStyle(box);
             let gaps = (parseFloat(cs.rowGap) || 0) * shown + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
             let avail = box.clientHeight - others - gaps - 8;
-            let maxByWidth = Math.max(TTS_PROMPT_MIN, Math.min(TTS_PROMPT_MAX, window.innerWidth / 30));
+            let maxByWidth = Math.max(TTS_PROMPT_MIN, Math.min(TTS_PROMPT_MAX, box.clientWidth / 19));
             let size = maxByWidth;
             text.style.fontSize = size + 'px';
             while (size > TTS_PROMPT_MIN && text.scrollHeight > avail) {
@@ -11868,7 +11401,7 @@ let isProcessing = false;
             if (!b) return;
             let on = ttsAutoAsmOn();
             b.classList.toggle('is-on', on);
-            b.innerHTML = on ? '&#9986; Проверять сразу: вкл' : '&#9986; Проверять сразу: выкл';
+            b.innerHTML = 'Проверять сразу';
         }
         function ttsAutoAsmToggle() {
             let on = !ttsAutoAsmOn();
@@ -11978,7 +11511,7 @@ let isProcessing = false;
             if (!b) return;
             let on = ttsNoAsrOn();
             b.classList.toggle('is-on', on);
-            b.innerHTML = on ? 'Без распознавания' : 'С распознаванием';
+            b.innerHTML = 'Без распознавания';
             let fast = document.getElementById('ttsFastBtn');
             if (fast) fast.style.display = on ? 'none' : '';      // «Не ждать» — только когда распознаём
         }
@@ -11995,7 +11528,7 @@ let isProcessing = false;
             if (!b) return;
             let on = ttsFastOn();
             b.classList.toggle('is-on', on);
-            b.innerHTML = on ? '&#9889; Не ждать: вкл' : '&#9889; Не ждать: выкл';
+            b.innerHTML = 'Не ждать распознавания';
             ttsAutoAsmRender();
             ttsNoAsrRender();
         }
@@ -12156,25 +11689,7 @@ let isProcessing = false;
 
 
         // Счётчики в шапке — всегда по текущему состоянию.
-        function ttsRenderStats() {
-            if (!tts) return;
-            let s = tts.stats, vp = tts.vars_progress;            // «только переменные»: считаем значения листа
-            document.getElementById('ttsStatLabel').innerText = vp ? vp.label : 'Сохранено';
-            document.getElementById('ttsMissingBtn').style.display = tts.vars_only ? 'none' : '';
-            document.getElementById('ttsStatSaved').innerText = vp ? vp.done : s.saved;
-            document.getElementById('ttsStatUnits').innerText = vp ? vp.total : s.units;
-            document.getElementById('ttsStatDoubt').innerText = s.doubt;
-            document.getElementById('ttsStatMissing').innerText = s.missing;
-            document.getElementById('ttsVarCount').innerText = `${s.pieces_saved} / ${s.pieces}`;
-            ttsRenderHintBtns();
-        }
         // Кнопки-подсказки в шапке: «Из записанного: N», «Одинаковые: N».
-        function ttsRenderHintBtns() {
-            let ru = document.getElementById('ttsReuseBtn');
-            if (ru) { ru.style.display = tts.reuse_n ? '' : 'none'; document.getElementById('ttsReuseN').innerText = tts.reuse_n || 0; }
-            let tw = document.getElementById('ttsTwinsBtn');
-            if (tw) { tw.style.display = tts.twins_fill ? '' : 'none'; document.getElementById('ttsTwinsN').innerText = tts.twins_fill || 0; }
-        }
 
         // Одинаковый текст под разными названиями: записанную фразу — под остальные названия.
         async function ttsTwinsFill() {
@@ -12203,23 +11718,13 @@ let isProcessing = false;
             ttsTogglePlay();
         }
 
-        // «Сборка» открыта: клик по пустому месту вне карточек — закрыть и вернуться к записи.
-        // Ловим нажатие раньше всех (capture), чтобы клик по суфлёру не начал запись.
-        document.addEventListener('mousedown', e => {
-            let stage = document.getElementById('stage4-tts');
-            if (e.button !== 0 || !stage || !stage.classList.contains('show-assembly') || !stage.contains(e.target)) return;
-            if (e.target.closest('.tts-current, .tts-assembly, .tts-rail-wrap, .tts-header, button, input, select, textarea, a, label')) return;
-            e.preventDefault();
-            e.stopPropagation();
-            ttsShowAssembly(false);
-        }, true);
-
         function ttsShowAssembly(on) {
             // правили фразу из строки переменных — закрыть = вернуться к строке
             if (on === false && ttsTierBackHere(ttsCurTake()) && !ttsRec.on) { ttsTierReturn(); return; }
             let stage = document.getElementById('stage4-tts');
             stage.classList.toggle('show-assembly', on === undefined ? !stage.classList.contains('show-assembly') : on);
             let open = stage.classList.contains('show-assembly');
+            stModeRender();
             if (open) {
                 ttsPttCancel(); ttsEd = null; document.getElementById('ttsAssembly').dataset.key = ''; ttsRenderAssembly();
                 let t = ttsCurTake();                   // «из записанного» — куски сразу в Audacity
@@ -12244,15 +11749,15 @@ let isProcessing = false;
     let tip = null, cur = null;
     const hide = () => { cur = null; if (tip) tip.classList.remove('is-on'); };
     document.addEventListener('mouseover', e => {
-        let el = e.target.closest && e.target.closest('#ttsRail .tts-take[data-tip]');
+        let el = e.target.closest && e.target.closest('#ttsRail [data-tip]');
         if (!el) { if (cur) hide(); return; }
         if (el === cur) return;
         cur = el;
         if (!tip) { tip = document.createElement('div'); tip.className = 'tts-tip'; document.body.appendChild(tip); }
         tip.innerHTML = `${escapeHtml(el.dataset.tip)}${el.dataset.tip2 ? `<small>${escapeHtml(el.dataset.tip2)}</small>` : ''}`;
         let r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
-        tip.style.left = Math.max(6, Math.min(innerWidth - tw - 6, r.left + r.width / 2 - tw / 2)) + 'px';
-        tip.style.top = Math.max(6, r.top - th - 8) + 'px';
+        tip.style.left = Math.min(innerWidth - tw - 6, r.right + 10) + 'px';
+        tip.style.top = Math.max(6, Math.min(innerHeight - th - 6, r.top + r.height / 2 - th / 2)) + 'px';
         tip.classList.add('is-on');
     });
     document.addEventListener('mouseleave', hide, true);

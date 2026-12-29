@@ -31,7 +31,7 @@ with Rec('studio_ready', a) as r:
     r.cap('Файлы нашлись по таблице и легли на свои места — суфлёр их пропускает', 2800)
     r.click('#customAlertOk', after=1400)
     r.cap('Фразы с переменными — на ленте с пометкой <b>«готовый»</b>: их можно править', 2600)
-    r.click('#ttsRail .tts-take:has-text("готовый")', after=1600)
+    r.click('#ttsRail .st-row:has-text("готовый")', after=1600)
     r.cap('Подрезать — как обычный дубль; <b>Enter</b> сохраняет поверх готового файла', 2400)
     r.key('Esc', 'Escape', 900)
     # строка суммы, чтобы показать ✎
@@ -40,7 +40,7 @@ with Rec('studio_ready', a) as r:
     r.js("(async () => { tts = await pywebview.api.tts_state(); ttsRender(); ttsLoadPrompt(); })()", 900)
     r.cap('Строка суммы в «Сборке»: рядом начало и продолжение фразы', 600)
     i = len(a._tts()["takes"]) - 1
-    r.move(f'#ttsRail .tts-take[data-i="{i}"]'); r.pg.mouse.down(); r.wait(60); r.pg.mouse.up()
+    r.move(f'#ttsRail .st-row[data-i="{i}"]'); r.pg.mouse.down(); r.wait(60); r.pg.mouse.up()
     r.js(f"ttsCurTake() && ttsCurTake().i === {i} || ttsRailClick({i})", 2600)
 
     r.cap('<b>✎</b> у «Начало» — поправить тайминг самой фразы', 600)

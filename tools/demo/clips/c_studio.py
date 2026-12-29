@@ -81,7 +81,7 @@ if want('studio_assembly'):
     studio_ready(r)
     r.start()
     r.cap('<b>Сборка</b> — проверить и подрезать дубль. Клик по карточке на ленте', 1800)
-    r.click('#ttsRail .tts-take[data-i="1"]', after=1500)
+    r.click('#ttsRail .st-row[data-i="1"]', after=1500)
     r.cap('Волна дубля. <b>Space</b> — слушать, клик по волне — играть с этого места', 2600)
     p = r.js(ED_POS)
     r.cap('Края — <b>ручки</b> по бокам: тяните, чтобы убрать лишнее в начале и в конце', 600)
