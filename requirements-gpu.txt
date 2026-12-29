@@ -1,0 +1,3 @@
+# Распознавание на видеокарте NVIDIA (Windows, ~1,2 ГБ): pip install -r requirements-gpu.txt
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10

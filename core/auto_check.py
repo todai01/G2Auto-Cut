@@ -258,14 +258,24 @@ class AutoCheckMixin:
             self._asr_workers = getattr(model, '_gvox_workers', 1)
             return model, None
         try:
-            from faster_whisper import WhisperModel
+            import faster_whisper  # noqa: F401
         except ImportError:
             if getattr(sys, 'frozen', False):
                 return None, ("В этой сборке GVox нет распознавания речи (облегчённая, без whisper).\n"
                               "Записывайте в режиме «Без распознавания» или возьмите полную сборку.")
             return None, ("Не установлен модуль распознавания речи. В командной строке выполните:\n"
                           "pip install faster-whisper")
+        from core.asr_device import gpu_ready, load_whisper
         local = self._auto_check_model_path(lang)
+        big = local if kz else self._auto_check_model_path('kz')
+        shared = bool(big) and gpu_ready(big)[0]            # видеокарта тянет крупную модель и для русского — она точнее small
+        if shared:
+            other = getattr(self, '_asr_model' if kz else '_asr_model_kz', None)
+            if other is not None and getattr(other, '_gvox_gpu', False) and getattr(other, '_gvox_path', None) == big:
+                self._asr_workers = other._gvox_workers     # уже на видеокарте — одна на оба языка
+                setattr(self, slot, other)
+                return other, None
+            small, local = local, big
         cores = os.cpu_count() or 2
         if kz:
             # Крупная модель: одна очередь и одно ядро в запасе под запись и
@@ -276,18 +286,18 @@ class AutoCheckMixin:
         else:
             workers = 2 if cores >= 4 else 1
             threads = max(1, cores // workers)
-        ensure_ct2_vocabulary(local)
         _crash_note(f'загружаю модель {"KZ" if kz else "RU"}: {local or "из сети"}, потоков {threads}, очередей {workers}')
         try:
-            model = WhisperModel(local or (KZ_MODEL if kz else DEFAULT_MODEL), device='cpu', compute_type='int8',
-                                 cpu_threads=threads, num_workers=workers)
+            model = load_whisper(local, threads, workers, fallback=KZ_MODEL if kz else DEFAULT_MODEL)
+            if shared and not kz and small and not model._gvox_gpu:
+                local = small                               # видеокарта занята: русский на процессоре — малой моделью
+                model = load_whisper(local, threads, workers)
         except Exception as e:
             if local:
                 return None, f"Не удалось загрузить модель из папки «{local}».\n\n{e}"
             return None, NEED_MODEL
-        fix_feature_size(model)
-        model._gvox_workers = workers
-        self._asr_workers = workers
+        model._gvox_path = local
+        self._asr_workers = model._gvox_workers
         setattr(self, slot, model)
         return model, None
 

@@ -10,7 +10,8 @@
 
 Ключи: --no-kz — без казахской модели, --no-asr — облегчённая сборка вообще
 без распознавания речи (без whisper и моделей; запись — «Без распознавания»),
---zip — ещё и dist\\GVox.zip.
+--gpu — с библиотеками NVIDIA для распознавания на видеокарте (папка cuda,
++~2 ГБ), --zip — ещё и dist\\GVox.zip.
 """
 import os
 import shutil
@@ -42,6 +43,7 @@ def main():
     edition = 'studio' if studio else 'listen' if listen else None
     no_asr = '--no-asr' in sys.argv or bool(edition)
     no_kz = '--no-kz' in sys.argv or no_asr
+    gpu = '--gpu' in sys.argv and not no_asr
     os.chdir(HERE)
     if edition:
         with open(os.path.join(HERE, 'frontend', 'edition.js'), 'w', encoding='utf-8') as f:
@@ -56,6 +58,8 @@ def main():
     if no_asr:
         reqs = [r for r in reqs if not r.lower().startswith('faster-whisper')]
     run([sys.executable, '-m', 'pip', 'install', *reqs, 'pyinstaller'] + ([] if no_asr else ['huggingface_hub']))
+    if gpu:
+        run([sys.executable, '-m', 'pip', 'install', '-r', 'requirements-gpu.txt'])
 
     step('2/5  ffmpeg')
     sys.path.insert(0, HERE)
@@ -90,6 +94,17 @@ def main():
             shutil.rmtree(dst, ignore_errors=True)
             shutil.copytree(src, dst, ignore=shutil.ignore_patterns('.cache', '.huggingface'))
             print(f'  {folder} → dist\\GVox\\{folder}')
+
+    if gpu:
+        import glob
+        import site
+        dst = os.path.join(out, 'cuda')
+        os.makedirs(dst, exist_ok=True)
+        dlls = [f for d in {*site.getsitepackages(), site.getusersitepackages()}
+                for f in glob.glob(os.path.join(d, 'nvidia', '*', 'bin', '*.dll'))]
+        for f in dlls:
+            shutil.copy2(f, dst)
+        print(f'  библиотеки NVIDIA → dist\\GVox\\cuda: {len(dlls)}')
 
     # .NET (окно программы) не грузит DLL из «интернетной» папки, даже если
     # метку Zone.Identifier где-то не сняли, — разрешаем явно.

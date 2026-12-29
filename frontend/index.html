@@ -1809,6 +1809,7 @@
                     <button class="tts-rbtn tts-rbtn--mon" id="ttsMonBtn" onclick="ttsMonitorPick()" title="Микрофон диктора и ваши наушники">&#127911; Устройства</button>
                     <button class="tts-rbtn tts-rbtn--fast" id="ttsAutoAsmBtn" onclick="ttsAutoAsmToggle()" title="Записали фразу (отпустили Space) — «Сборка» открывается сама: дубль звучит, подрезаете, Enter — сохранить и читать дальше">&#9986; Проверять сразу</button>
                     <button class="tts-rbtn" onclick="ttsPromptSynth()" title="Фразу на суфлёре целиком — синтезом. Образец голоса — ваша прошлая записанная фраза (её звук и текст), иначе эталон «Синтеза сумм». В конце — слово-запас: сервис срезает конец, вы срезаете запас">&#10022; Синтез фразы</button>
+                    <button class="tts-rbtn" onclick="asrDeviceCheck()" title="На чём идёт распознавание: видеокарта NVIDIA или процессор. Клик — проверить">&#9881; Видеокарта…</button>
                     </div>
                     </div>
                     <button class="tts-rbtn" onclick="ttsShowAssembly()" title="Сборка последнего/выбранного дубля — обрезка и вырезы, не останавливая запись (клик по ячейке внизу — тоже)">&#9986; Сборка</button>
@@ -1937,7 +1938,7 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=93"></script>
+    <script src="script.js?v=94"></script>
     <script src="tutorial.js?v=19"></script>
     <script src="listen.js?v=38"></script>
 </body>

@@ -1651,12 +1651,8 @@ def rs_apply_log(state, d, now=None):
 
 
 def _rs_load_model(path, threads):
-    from faster_whisper import WhisperModel
-    from core.auto_check import ensure_ct2_vocabulary, fix_feature_size
-    ensure_ct2_vocabulary(path)
-    m = WhisperModel(path, device='cpu', compute_type='int8', cpu_threads=int(threads), num_workers=1)
-    fix_feature_size(m)
-    return m
+    from core.asr_device import load_whisper
+    return load_whisper(path, threads)
 
 
 def rs_retry(fn, *args, tries=30, delay=0.5):
@@ -2213,14 +2209,11 @@ class RawSumsMixin:
         key = (path, workers, threads)
         if getattr(self, '_rsum_model_key', None) == key and getattr(self, '_rsum_model_obj', None) is not None:
             return self._rsum_model_obj, None
-        from faster_whisper import WhisperModel
-        from core.auto_check import ensure_ct2_vocabulary, fix_feature_size
-        ensure_ct2_vocabulary(path)
+        from core.asr_device import load_whisper
         try:
-            m = WhisperModel(path, device='cpu', compute_type='int8', cpu_threads=threads, num_workers=workers)
+            m = load_whisper(path, threads, workers)
         except Exception as e:
             return None, f"Не удалось загрузить модель из папки «{path}».\n\n{e}"
-        fix_feature_size(m)
         self._rsum_model_obj, self._rsum_model_key, self._rsum_workers = m, key, workers
         return m, None
 

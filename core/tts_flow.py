@@ -1509,7 +1509,9 @@ class TtsFlowMixin:
             for li, lg in enumerate(langs):
                 if li:                                      # прежняя модель больше не нужна — освободить память до загрузки следующей
                     prev = '_asr_model_kz' if langs[li - 1] == 'kz' else '_asr_model'
-                    if getattr(self, prev, None) is not None:
+                    old = getattr(self, prev, None)
+                    if old is not None and not getattr(old, '_gvox_gpu', False):   # на видеокарте — одна на оба языка
+                        old = model = None
                         setattr(self, prev, None)
                         import gc
                         gc.collect()

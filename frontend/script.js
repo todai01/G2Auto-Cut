@@ -8441,6 +8441,15 @@ let isProcessing = false;
         document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('.tts-dd__menu')) ttsDdClose(); });
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.tts-dd.is-open')) { ttsDdClose(); e.stopPropagation(); } }, true);
         // Сколько режимов записи включено — числом на «Режим ▾».
+        async function asrDeviceCheck() {
+            ttsDdClose();
+            showToast('Проверяю видеокарту — до минуты…', 6000);
+            let r;
+            try { r = await pywebview.api.asr_device_check(); } catch (e) { r = { why: String(e && e.message || e) }; }
+            showBeautifulAlert(r && r.gpu
+                ? `<b>Распознавание — на видеокарте</b><br>${escapeHtml(r.name || 'NVIDIA')}<br><br>${r.big_ru ? 'Русский и казахский — крупной моделью.' : 'Папки whisper-model-kz нет — работает малая модель. Положите крупную: русский станет точнее.'}`
+                : `<b>Распознавание — на процессоре</b><br><br>${escapeHtml(r && r.why || 'Видеокарта недоступна')}`);
+        }
         function ttsDdModeCount() {
             let n = [...document.querySelectorAll('#ttsDdMode .tts-dd__menu .is-on')].filter(b => getComputedStyle(b).display !== 'none').length;
             let el = document.getElementById('ttsDdModeN');

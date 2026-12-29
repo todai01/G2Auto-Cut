@@ -55,6 +55,7 @@ from core.rsum_audit import RsumAuditMixin
 from core.rsum_synth import RsumSynthMixin
 from core.tts_varasm import TtsVarAsmMixin
 from core.tts_find import TtsFindMixin
+from core.asr_device import AsrDeviceMixin
 from core import project_state
 
 # 🛠 Вспомогательные утилиты (из папки utils)
@@ -68,7 +69,7 @@ from utils.ffmpeg_setup import ensure_ffmpeg
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, ListenSimilarMixin, ListenSplitMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, RsumSynthMixin, TtsVarAsmMixin, TtsFindMixin):
+class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, ListenSimilarMixin, ListenSplitMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, RsumSynthMixin, TtsVarAsmMixin, TtsFindMixin, AsrDeviceMixin):
     def __init__(self):
         super().__init__()
 
@@ -657,6 +658,10 @@ if __name__ == '__main__':
     _unblock_downloaded()
     if '--selftest' in sys.argv:
         sys.exit(_selftest())
+    if '--gpu-probe' in sys.argv:              # проба видеокарты — отдельным процессом (core/asr_device.py)
+        from core.asr_device import probe_main
+        k = sys.argv.index('--gpu-probe')
+        sys.exit(probe_main(sys.argv[k + 1], sys.argv[k + 2]))
     if '--rsum-worker' in sys.argv:            # «Разбор записи сумм» — отдельный фоновый процесс, без окна
         from core.raw_sums import rs_worker_main
         sys.exit(rs_worker_main(sys.argv[sys.argv.index('--rsum-worker') + 1]))
