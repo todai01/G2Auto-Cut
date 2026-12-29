@@ -33,7 +33,7 @@ function homeInit() {
     let root = radialEl('radial');
     root.classList.add('is-home');
     root.insertAdjacentHTML('afterbegin', `<div class="home" id="home">
-        <aside class="hs"><div class="hs__logo">G<b>Vox</b></div><div class="hs__resume" id="homeResume"></div>
+        <aside class="hs"><div class="hs__top"><div class="hs__logo">G<b>Vox</b></div><button type="button" class="hs__fold" id="homeFold" onclick="homeSide(!homeSt.mini, true)">${iconHTML('sidebar')}</button></div><div class="hs__resume" id="homeResume"></div>
             <nav class="hs__nav" id="homeNav"></nav><div class="hs__bottom" id="homeBottom"></div></aside>
         <main class="hm">
             <h1 class="hm__hello" id="homeHello"></h1><p class="hm__sub" id="homeSub"></p>
@@ -51,11 +51,14 @@ function homeInit() {
     if (theme) homeEl('homeBottom').appendChild(theme);
     if (acts) acts.remove();
     themeBtnRender();
+    homeSideAuto();
+    HOME_NARROW.addEventListener('change', homeSideAuto);
     let nav = homeEl('homeNav');
     nav.addEventListener('click', e => {
         let gear = e.target.closest('.hs__gear');
         if (gear) { homeEl('homeVarOpts').classList.toggle('is-open'); gear.classList.toggle('is-on'); return; }
         let head = e.target.closest('.hs__head');
+        if (head && homeSt.mini) { homeGroup(head.dataset.g); homeSide(false, true); return; }      // свёрнутая панель: значок раздела разворачивает её на нём
         if (head) { homeGroup(head.dataset.g === homeSt.group ? '' : head.dataset.g); return; }
         let row = e.target.closest('.hs__item[data-cat]');
         let it = row && (radial.homeItems[row.dataset.cat] || [])[+row.dataset.k];
@@ -85,6 +88,27 @@ function homeInit() {
     homeEnter();
 }
 
+// Боковая панель: развёрнута или узкая, со значками. Выбор запоминается; в узком окне сворачивается сама и раскрывается поверх.
+const HOME_NARROW = matchMedia('(max-width: 1040px)');
+function homeSide(mini, byUser) {
+    homeSt.mini = mini;
+    radialEl('radial').classList.toggle('is-mini', mini);
+    homeEl('homeFold').title = mini ? 'Развернуть меню' : 'Свернуть меню';
+    homeEl('homeFold').setAttribute('aria-expanded', !mini);
+    homeSideTips();
+    if (byUser && !HOME_NARROW.matches) { homeSt.miniSaved = mini; pywebview.api.home_mini(mini).catch(() => {}); }
+}
+function homeSideAuto() {
+    homeSide(HOME_NARROW.matches || !!homeSt.miniSaved);
+}
+// У одних значков подписи нет — показываем её подсказкой.
+function homeSideTips() {
+    document.querySelectorAll('#home .hs__head, #homeBottom button, #home .is-one .hs__item').forEach(b => {
+        let t = b.querySelector('span');
+        if (t) b.title = homeSt.mini ? t.textContent : '';
+    });
+}
+
 // Разделы панели раскрываются по одному: открыли другой — прежний сворачивается.
 function homeGroup(g) {
     homeSt.group = g;
@@ -105,6 +129,7 @@ function homeGroupApply() {
 // ---------- имя ----------
 function homeLoadName() {
     if (homeSt.nameP) return homeSt.nameP;
+    pywebview.api.home_mini().then(r => { if (r && r.mini && homeSt.miniSaved === undefined) { homeSt.miniSaved = true; homeSideAuto(); } }).catch(() => {});
     return homeSt.nameP = pywebview.api.home_name().then(r => {
         homeSt.name = r && r.name || '';
         homeHelloRender(homeSt.entered);
@@ -176,6 +201,7 @@ function homeRender() {
         homeSet(nav, '<span class="hs__pill"></span>' + html);
         nav.dataset.html = html;
         homeGroupApply();
+        homeSideTips();
     }
     radialExtraRender();
     homeSet(homeEl('homeActs'), [

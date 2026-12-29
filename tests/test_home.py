@@ -33,3 +33,10 @@ def test_name(api, monkeypatch, tmp_path):
     assert api.home_name('  Анна   Мария ')["name"] == 'Анна Мария' and api.home_name()["name"] == 'Анна Мария'
     assert len(api.home_name('я' * 99)["name"]) == home.NAME_MAX
     assert api.home_name('')["name"] == '' and os.path.exists(tmp_path / 'x' / 'user_name.txt')
+
+
+def test_side_remembered(api, monkeypatch, tmp_path):
+    monkeypatch.setattr(home, 'SIDE_FILE', str(tmp_path / 'x' / 'home_side.txt'))
+    assert api.home_mini() == {"mini": False}
+    assert api.home_mini(True)["mini"] and api.home_mini()["mini"]
+    assert not api.home_mini(False)["mini"] and not api.home_mini()["mini"]

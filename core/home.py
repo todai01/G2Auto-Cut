@@ -6,6 +6,7 @@ from core.tts_flow import TTS_DONE_DIR, TTS_STATE_FILE, TTS_VAR_DIR
 
 NAME_FILE = os.path.join(os.path.expanduser('~'), '.gvox', 'user_name.txt')
 NAME_MAX = 40
+SIDE_FILE = os.path.join(os.path.expanduser('~'), '.gvox', 'home_side.txt')
 
 
 def _wavs(folder):
@@ -41,6 +42,22 @@ def project_cells(path):
 
 
 class HomeMixin:
+
+    def home_mini(self, on=None):
+        """Боковая панель меню свёрнута? Файлом, а не localStorage: он у окна между запусками может не сохраняться."""
+        if on is not None:
+            try:
+                os.makedirs(os.path.dirname(SIDE_FILE), exist_ok=True)
+                with open(SIDE_FILE, 'w', encoding='utf-8') as f:
+                    f.write('mini' if on else '')
+            except OSError:
+                pass                                     # не запомнилось — панель всё равно свернётся
+            return {"mini": bool(on)}
+        try:
+            with open(SIDE_FILE, 'r', encoding='utf-8') as f:
+                return {"mini": f.read().strip() == 'mini'}
+        except (OSError, UnicodeDecodeError):
+            return {"mini": False}
 
     def home_name(self, name=None):
         """Имя для приветствия; name — записать новое (пустое — убрать)."""
