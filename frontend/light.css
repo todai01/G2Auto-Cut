@@ -1257,28 +1257,6 @@
 :where(html[data-theme="light"]) .tts-recbar{ border-color: transparent !important; box-shadow: var(--shadow-panel); }
 :where(html[data-theme="light"]) .workspace-header button[onclick="showMenu()"], :where(html[data-theme="light"]) .workspace-header button[onclick^="backTo"], :where(html[data-theme="light"]) .workspace-header button[onclick^="goBack"]{ background: transparent; color: var(--accent-primary); }
 :where(html[data-theme="light"]) .workspace-header button[onclick="showMenu()"]:hover{ background: var(--fill-lo); color: var(--accent-primary); }
-:where(html[data-theme="light"]) .home__logo{ color: var(--text); }
-:where(html[data-theme="light"]) .home__logo span{ color: var(--accent-primary); }
-:where(html[data-theme="light"]) .home__step{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .home__group{ --ac: var(--accent-primary); }
-:where(html[data-theme="light"]) .home__group--vars{ --ac: var(--accent-var); }
-:where(html[data-theme="light"]) .home__group--tools{ --ac: var(--accent-mode); }
-:where(html[data-theme="light"]) .home__group--recent{ --ac: var(--accent-good); }
-:where(html[data-theme="light"]) .home__title{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .home__link{ background: none; border: 0; color: var(--accent-primary); }
-:where(html[data-theme="light"]) .home__rows{ background: var(--panel); box-shadow: var(--shadow-panel); }
-:where(html[data-theme="light"]) .home__row{ background: transparent; border: 0; color: var(--text); }
-:where(html[data-theme="light"]) .home__row + .home__row::before{ background: var(--border); }
-:where(html[data-theme="light"]) .home__row:hover{ background: var(--fill-lo); }
-:where(html[data-theme="light"]) .home__row:active{ background: var(--fill); }
-:where(html[data-theme="light"]) .home__row.is-on{ background: var(--fill-lo); }
-:where(html[data-theme="light"]) .home__icon{ background: var(--ac); color: #1a1a1a; }
-:where(html[data-theme="light"]) .home__group--vars .home__icon{ color: #1c1206; }
-:where(html[data-theme="light"]) .home__desc{ color: var(--text-dim); }
-:where(html[data-theme="light"]) .home__go{ color: var(--text-faint); }
-:where(html[data-theme="light"]) .home__ok{ color: var(--accent-good); }
-:where(html[data-theme="light"]) .home__clear{ background: var(--fill); color: var(--text-dim); }
-:where(html[data-theme="light"]) .home__clear:hover{ background: var(--tint-trash); color: var(--accent-trash); }
 :where(html[data-theme="light"]) .listen-phrase{ background: var(--fill, rgba(22, 27, 36, 0.051)); color: var(--text); }
 :where(html[data-theme="light"]) .stage-listen[data-lmode="phrase"] .listen-now__name{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .rsum-bad{ background: rgba(229, 72, 77, 0.12); }
@@ -1317,10 +1295,9 @@
 :where(html[data-theme="light"]) .listen-lang button, :where(html[data-theme="light"]) .tts-lang button, :where(html[data-theme="light"]) .listen-tabs button{ border: 0; background: transparent; color: var(--text-dim); }
 :where(html[data-theme="light"]) .listen-lang button + button, :where(html[data-theme="light"]) .tts-lang button + button{ border-left: 0; }
 :where(html[data-theme="light"]) .listen-lang button.is-on, :where(html[data-theme="light"]) .tts-lang button.is-on, :where(html[data-theme="light"]) .listen-tabs button.is-on{ background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(16, 24, 40, 0.098); }
-:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side, :where(html[data-theme="light"]) .lp-progress, :where(html[data-theme="light"]) .tts-rail-wrap, :where(html[data-theme="light"]) .tts-recbar, :where(html[data-theme="light"]) .stat-row, :where(html[data-theme="light"]) .stat-card, :where(html[data-theme="light"]) .loading-card, :where(html[data-theme="light"]) .home__rows, :where(html[data-theme="light"]) .option-card, :where(html[data-theme="light"]) .audit-path{ border-color: transparent; }
-:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side, :where(html[data-theme="light"]) .tts-rail-wrap, :where(html[data-theme="light"]) .tts-recbar, :where(html[data-theme="light"]) .home__rows{ box-shadow: var(--shadow-panel); }
+:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side, :where(html[data-theme="light"]) .lp-progress, :where(html[data-theme="light"]) .tts-rail-wrap, :where(html[data-theme="light"]) .tts-recbar, :where(html[data-theme="light"]) .stat-row, :where(html[data-theme="light"]) .stat-card, :where(html[data-theme="light"]) .loading-card, :where(html[data-theme="light"]) .option-card, :where(html[data-theme="light"]) .audit-path{ border-color: transparent; }
+:where(html[data-theme="light"]) .lp-card, :where(html[data-theme="light"]) .listen-side, :where(html[data-theme="light"]) .tts-rail-wrap, :where(html[data-theme="light"]) .tts-recbar{ box-shadow: var(--shadow-panel); }
 :where(html[data-theme="light"]) .stat-card{ background: var(--panel); }
-:where(html[data-theme="light"]) .home__row + .home__row::before{ background: var(--line); }
 :where(html[data-theme="light"]) .tts-take{ background: var(--panel-raised); }
 :where(html[data-theme="light"]) .tts-take:hover{ background: #fefefe; }
 :where(html[data-theme="light"]) .audit-path{ background: var(--panel-raised); }
@@ -1329,8 +1306,6 @@
 :where(html[data-theme="light"]) .toast{ background: var(--panel-raised) !important; box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--line) !important; }
 :where(html[data-theme="light"]) .toast{ color: var(--text) !important; }
 :where(html[data-theme="light"]) .toast .icon, :where(html[data-theme="light"]) .toast svg{ color: var(--accent-good); }
-:where(html[data-theme="light"]) .home__logo span{ background: linear-gradient(135deg, var(--accent-primary), var(--accent-info)); background-clip: text; color: transparent; }
-:where(html[data-theme="light"]) .home__title{ color: var(--text-dim); }
 :where(html[data-theme="light"]) .lp-progress__bar i, :where(html[data-theme="light"]) #listenProgBar{ background: linear-gradient(90deg, var(--accent-primary), var(--accent-info)); }
 :where(html[data-theme="light"]) .lp-edges button.is-on{ background: var(--tint-info); color: var(--accent-info); box-shadow: inset 0 0 0 1px var(--accent-info); }
 :where(html[data-theme="light"]) .audit-file__phrase.is-big, :where(html[data-theme="light"]) .audit-file__text.is-big{ color: var(--text); }

@@ -222,7 +222,9 @@ let isProcessing = false;
             appWarmed = true;
             loadRecentProjects();
             loadMenuRecent();
-            if (!resumePromptAnswered) enterApp();           // недавний проект — спросить «продолжить?»
+            // «Продолжить проект?» отдельным окном не спрашиваем: в меню это карточка последнего проекта (и Enter).
+            if (HOME_LIST) resumePromptAnswered = true;
+            else if (!resumePromptAnswered) enterApp();
             const prerender = () => {
                 let menu = document.getElementById('stage1-loading');
                 if (!menu || menu.style.display !== 'none') return;
@@ -813,6 +815,7 @@ let isProcessing = false;
                 void el.offsetWidth;
                 el.style.animation = '';
             });
+            if (HOME_LIST && radial.inited) homeEnter();
             loadMenuRecent();
         }
 
@@ -836,7 +839,7 @@ let isProcessing = false;
             let sig = JSON.stringify(recentProjectsCache.slice(0, 4).map(it => [it.name, it.path, it.updated_at]));
             if (sig === menuRecentSig) return;
             menuRecentSig = sig;
-            if (!recentProjectsCache.length) { box.style.display = 'none'; return; }
+            if (!recentProjectsCache.length) { box.style.display = 'none'; radialRender(false); return; }
             list.innerHTML = recentProjectsCache.slice(0, 4).map((it, idx) => `
                 <button class="menu-recent__item rise" style="--d: ${6 + idx}" onclick="openRecentProject(${idx})" title="${escapeHtml(it.path || '')}">
                     <span class="menu-recent__icon">${iconHTML('folder')}</span>
@@ -1061,31 +1064,8 @@ let isProcessing = false;
             if (it.run) { it.run(); return; }
             if (it.node) setTimeout(() => { it.node.click(); setTimeout(() => { if (isShown('stage1-loading')) radialRender(false); }, 400); }, 160);
         }
-        // ===== Главное меню списком (вместо кольца): разделы — карточки, пункты — строки, всё видно сразу. =====
-        // Данные и действия — те же (RADIAL_CATS, RADIAL_ITEMS, radialRun): строки нажимают прежние скрытые кнопки меню.
+        // ===== Главное меню — home.js (homeInit / homeRender / homeEnter); false — прежнее кольцо. =====
         const HOME_LIST = true;
-        function homeInit() {
-            let root = radialEl('radial');
-            root.classList.add('is-home');
-            root.insertAdjacentHTML('afterbegin', `<div class="home" id="home">
-                <div class="home__head"><span class="home__logo">G<span>Vox</span></span><span class="home__step" id="homeStep"></span></div>
-                <div class="home__grid">${RADIAL_CATS.map(c => `<section class="home__group home__group--${c.key}" data-cat="${c.key}">
-                    <h3 class="home__title">${escapeHtml(c.title)}<span class="home__title-side" data-side="${c.key}"></span></h3>
-                    <div class="home__rows" data-rows="${c.key}"></div><div class="home__slot" data-slot="${c.key}"></div></section>`).join('')}</div></div>`);
-            let cont = radialEl('radialContinue');
-            if (cont) root.querySelector('.home__head').after(cont);
-            root.querySelector('.home__grid').addEventListener('click', e => {
-                let c = e.target.closest('[data-clear]');
-                if (c) { e.stopPropagation(); clearLoaded(e, c.dataset.clear); setTimeout(homeRender, 200); return; }
-                let row = e.target.closest('.home__row');
-                if (!row) return;
-                let it = (radial.homeItems[row.dataset.cat] || [])[+row.dataset.k];
-                if (!it) return;
-                radial.cat = row.dataset.cat; radial.open = true;
-                if (it.act === 'cut') { radial.cutOpen = !radial.cutOpen; homeRender(); return; }
-                radialRun(it);
-            });
-        }
         // Отдельные сборки (edition.js): «studio» — только «Студия записи» и «Недавние»; «listen» — только «Прослушка».
         const STUDIO_ONLY = window.GVOX_EDITION === 'studio', LISTEN_ONLY = window.GVOX_EDITION === 'listen';
         if (window.GVOX_EDITION && window.GVOX_EDITION !== 'full') document.documentElement.dataset.edition = window.GVOX_EDITION;
@@ -1108,9 +1088,19 @@ let isProcessing = false;
         function inkSolid() { return themeLight() ? '#161b24' : '#eef1f6'; }
         function themeBtnRender() {
             let b = document.getElementById('themeBtn');
-            if (b) b.innerHTML = themeLight() ? '&#9790; Тёмная' : '&#9788; Светлая';
+            if (b) b.innerHTML = themeLight() ? `${iconHTML('moon')}<span>Тёмная тема</span>` : `${iconHTML('sun')}<span>Светлая тема</span>`;
         }
+        // В меню новая тема раскрывается кругом от кнопки; на других экранах и без анимаций — сразу.
         function themeToggle() {
+            let b = document.getElementById('themeBtn');
+            if (!document.startViewTransition || !motionOK() || !b || !isShown('stage1-loading')) { themeApply(); return; }
+            let r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            let R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+            document.startViewTransition(themeApply).ready.then(() => document.documentElement.animate(
+                { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] },
+                { duration: 520, easing: 'cubic-bezier(.4,0,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+        }
+        function themeApply() {
             let light = !themeLight();
             if (light) document.documentElement.setAttribute('data-theme', 'light');
             else document.documentElement.removeAttribute('data-theme');
@@ -1121,43 +1111,6 @@ let isProcessing = false;
         }
         document.addEventListener('DOMContentLoaded', themeBtnRender);
         if (document.readyState !== 'loading') setTimeout(themeBtnRender, 0);
-
-        function homeRender() {
-            let root = radialEl('home');
-            if (!root) return;
-            radial.homeItems = {};
-            radialEl('homeStep').textContent = (radialEl('setupStatus') || {}).textContent || '';
-            RADIAL_CATS.forEach(c => {
-                let list = radial.homeItems[c.key] = homeItems(c.key);
-                let sec = root.querySelector(`.home__group[data-cat="${c.key}"]`);
-                sec.style.display = (c.key === 'recent' || STUDIO_ONLY || LISTEN_ONLY) && !list.length ? 'none' : '';
-                let html = list.map((it, k) => {
-                    let loaded = it.node && it.node.classList.contains('loaded');
-                    let on = it.act === 'cut' && radial.cutOpen;
-                    return `<button type="button" class="home__row ${loaded ? 'is-loaded' : ''} ${on ? 'is-on' : ''}" data-cat="${c.key}" data-k="${k}" title="${escapeHtml(radialDesc(it))}">
-                        <span class="home__icon">${iconHTML(it.icon)}</span>
-                        <span class="home__text"><span class="home__name">${escapeHtml(it.title)}</span><span class="home__desc">${escapeHtml(radialDesc(it))}</span></span>
-                        ${loaded ? `<span class="home__ok">✓</span>` : ''}
-                        ${loaded && it.clear ? `<span class="home__clear" role="button" title="Сбросить, чтобы загрузить заново" data-clear="${it.clear}">&times;</span>` : `<span class="home__go">›</span>`}
-                    </button>`;
-                }).join('');
-                let rows = root.querySelector(`[data-rows="${c.key}"]`);
-                if (rows.innerHTML !== html) rows.innerHTML = html;
-            });
-            let side = root.querySelector('[data-side="recent"]');
-            if (side && !side.firstChild) side.innerHTML = `<button type="button" class="home__link" id="radialRecentClear" onclick="radialRecentClear()" title="Убрать все проекты из списка. Сами папки и файлы не удаляются">Очистить</button>`;
-            radialContinueRender();
-            radialExtraRender();
-        }
-        // Параметры пакетной сборки — в карточке «Переменные», настройки нарезки — в «Новый проект» (по строке «Настройки нарезки»).
-        function homeExtraRender(opts, cut, col) {
-            let root = radialEl('home');
-            if (!root) return;
-            let sv = root.querySelector('[data-slot="vars"]'), sn = root.querySelector('[data-slot="new"]');
-            if (opts && sv && opts.parentNode !== sv) sv.appendChild(opts);
-            if (radial.cutOpen && cut && sn) { if (cut.parentNode !== sn) { sn.appendChild(cut); cut.open = true; } }
-            else if (cut && col && cut.parentNode !== col) col.insertBefore(cut, radialEl('btnLoadFolder'));
-        }
 
         function radialHubClick() {
             radialRipple();

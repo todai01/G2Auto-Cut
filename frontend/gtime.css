@@ -99,14 +99,12 @@ button:active{ transform: scale(0.98); }
 }
 
 /* ---------- карточки: тень вместо рамки ---------- */
-.lp-card, .listen-side, .lp-progress, .tts-rail-wrap, .tts-recbar, .stat-row, .stat-card, .loading-card, .home__rows, .option-card, .audit-path{
+.lp-card, .listen-side, .lp-progress, .tts-rail-wrap, .tts-recbar, .stat-row, .stat-card, .loading-card, .option-card, .audit-path{
     border-color: transparent;
 }
-.lp-card, .listen-side, .tts-rail-wrap, .tts-recbar, .home__rows{ border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); }
+.lp-card, .listen-side, .tts-rail-wrap, .tts-recbar{ border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); }
 .stat-card{ background: var(--panel); }
 .stat-row{ border-radius: 12px; }
-.home__rows{ border-radius: 16px; }
-.home__row + .home__row::before{ left: 16px; background: var(--line); height: 1px; }
 .tts-take{ background: var(--panel-raised); }
 .tts-take:hover{ background: #262c37; }
 .audit-path{ background: var(--panel-raised); }
@@ -120,9 +118,6 @@ button:active{ transform: scale(0.98); }
 .toast .icon, .toast svg{ color: var(--accent-good); flex: none; }
 
 /* ---------- главное меню: заголовок и подписи разделов — как заголовки секций GTime ---------- */
-.home__logo span{ background: linear-gradient(135deg, var(--accent-primary), var(--accent-info)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.home__title{ font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-dim); }
-.home__icon{ border-radius: 9px; }
 
 /* прогресс-полосы — градиент акцент → бирюза */
 .lp-progress__bar i, #listenProgBar{ background: linear-gradient(90deg, var(--accent-primary), var(--accent-info)); }
