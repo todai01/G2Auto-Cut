@@ -8308,7 +8308,7 @@ let isProcessing = false;
         function ttsProgress(p) {
             if (!p) return;
             if (p.stage === 'excel') { stExcelStep(p); return; }
-            if (['cut', 'model', 'save', 'asr'].includes(p.stage)) stJobStep(p);
+            if (['cut', 'model', 'save', 'asr', 'match'].includes(p.stage)) stJobStep(p);
             else if (p.stage === 'error') {
                 stJobEnd();
                 if (tts) ttsRender();
@@ -8360,6 +8360,7 @@ let isProcessing = false;
                 ttsShowAssembly(true);
                 let miss = ttsTableGroups().filter(g => stGroupState(g) === 'm').length, fresh = tts.takes.filter(t => ttsLgOk(t.unit)).length;
                 showToast(`Готово: ${fresh} дублей. Сомнительных — ${tts.stats.doubt}, не найдено фраз — ${miss}`);
+                if (p.unheard) showBeautifulAlert(`⚠️ <b>Не распознано кусков: ${p.unheard}</b><br><br>Программа не смогла их прослушать — чаще всего не хватило памяти. Закройте лишние программы и нарежьте запись ещё раз.`);
             }
         }
 

@@ -18,6 +18,7 @@ start → [сумма] → start_2 → [дата] → end. Каждый кусо
 ними пропускаются. Разрез — в тишине между словами. Что сохранять, решает
 человек (Enter): автопроверка ошибается, но слушать дубль до конца не обязательно."""
 
+import itertools
 import json
 import os
 import re
@@ -37,6 +38,7 @@ from core.auto_check import (ASR_RATE, NEED_MODEL, NOISE_MAX_DBFS, NOISE_MIN_MS,
                              SPEECH_MIN_SCORE, PACK_GAP_SEC, _lat_to_cyr, _norm, _ratio,
                              fix_feature_size, mels_from_error, similarity)
 from core.num_words import synth_text
+from core.tts_match import align_soft
 from core.ui_dialogs import ui_confirm
 from utils.wav_io import export_like, fix_wav_header, wav_concat, wav_layout, wav_render, wav_slice
 
@@ -437,6 +439,7 @@ def build_units(lines):
 FIND_SCORE = 0.75         # окно слов засчитываем как фразу из таблицы
 FIND_SCORE_SHORT = 0.90   # …а для фраз из 1–2 слов — только почти дословно
 LONGER_TIE = 0.05         # почти равные окна — берём то, что длиннее (целая фраза, а не её начало)
+AGAIN_MIN_MS = 600        # кусок с голосом от стольких мс без распознанного текста — слушаем ещё раз
 LEAD_S = 0.40             # сколько тишины оставлять перед/после фразы (макс.)
 
 
@@ -460,10 +463,11 @@ def align_stream(words, units, expected=0):
     words: [(слово, начало_с, конец_с)] по всей записи.
     → [{unit, score, status, i, j}] по порядку: слова [i, j) — эта фраза.
     Слова между находками (оговорки, «нет», значения переменных) пропускаются."""
+    from core.tts_match import spoken_text
     wn = [_lat_to_cyr(_norm(w[0])) for w in words]
     targets = []
     for u in units:
-        t = _lat_to_cyr(_norm(u["text"]))
+        t = _lat_to_cyr(_norm(spoken_text(u["text"], u.get("lang"))))
         if t:
             targets.append((u["id"], t, len(t.split()), t.split()[0]))
     found, i = [], 0
@@ -473,7 +477,7 @@ def align_stream(words, units, expected=0):
             if not _first_word_ok(wn[i], first):
                 continue
             best = (0.0, i + 1)
-            for size in range(max(1, n - 2), n + 3):
+            for size in range(max(1, n - max(2, n // 10)), n + max(2, n // 10) + 1):
                 j = i + size
                 if j > len(wn):
                     break
@@ -652,7 +656,7 @@ class TtsFlowMixin:
 
     def _tts_push(self, payload):
         job = getattr(self, '_tts_job', None)
-        if job and payload.get("stage") in ("cut", "model", "asr", "save"):
+        if job and payload.get("stage") in ("cut", "model", "asr", "match", "save"):
             payload = {**payload, "job": dict(job)}
         try:
             webview.windows[0].evaluate_js(f"ttsProgress({json.dumps(payload, ensure_ascii=False)})")
@@ -1617,6 +1621,7 @@ class TtsFlowMixin:
             return
         try:
             self._auto_check_stop = False
+            self._tts_unheard = 0
             path = self._tts_mono_source(path)
             res = self._tts_cut_and_check(path, lang) if lang else self._tts_cut_and_check(path)
         except Exception as e:
@@ -1627,7 +1632,7 @@ class TtsFlowMixin:
         if res.get("error"):
             self._tts_push({"stage": "error", **res})
         else:
-            self._tts_push({"stage": "done", "state": self.tts_state()})
+            self._tts_push({"stage": "done", "state": self.tts_state(), "unheard": self._tts_unheard})
 
     def _tts_cut_and_check(self, path, lang=None):
         st = self._tts()
@@ -1696,6 +1701,7 @@ class TtsFlowMixin:
                 if getattr(self, '_auto_check_stop', False):
                     return {"error": "Остановлено."}
             clear()
+            self._tts_push({"stage": "match"})
             takes = self._tts_build_takes_multi(audio, pieces, words_by, st["units"], chunks_dir, path)
         else:
             lg = langs[0]
@@ -1711,8 +1717,9 @@ class TtsFlowMixin:
             if lang and getattr(self, '_auto_check_stop', False):
                 return {"error": "Остановлено."}
             clear()
+            self._tts_push({"stage": "match"})
             mine = [u for u in st["units"] if self._tts_unit_lang(u["id"]) == lang] if lang else st["units"]
-            takes = self._tts_build_takes(audio, pieces, words, mine, chunks_dir, path, first_n)
+            takes = self._tts_build_takes(audio, pieces, words, mine, chunks_dir, path, first_n, lg)
             for t in takes:
                 t["lg"] = lg
         st.update({"work_dir": work_dir, "raw_path": path, "index": 0, "takes": keep + takes})
@@ -1720,14 +1727,16 @@ class TtsFlowMixin:
         self._tts_save()
         return {"status": "ok"}
 
-    def _tts_build_takes(self, audio, pieces, words, units, chunks_dir, raw_path, first_n=1):
+    def _tts_build_takes(self, audio, pieces, words, units, chunks_dir, raw_path, first_n=1, lang=None):
         """Сплошной поток слов всей записи → фразы таблицы → по файлу на
         каждую найденную фразу (разрез — в тишине между словами)."""
         stream = []
         for k, (name, piece, a) in enumerate(pieces):
             off = max(0, a - TTS_CUT_PAD_MS) / 1000.0
             stream += [(w, off + ws, off + we, k) for w, ws, we in words[k]]
-        spans = self._tts_spans(stream, align_stream(stream, units))
+        stream = self._tts_spoken(stream, lang)
+        found = align_stream(stream, units)
+        spans = self._tts_spans(stream, found + align_soft(stream, units, found))
         return self._tts_cut_spans(audio, 0, stream, spans, raw_path, chunks_dir, first_n)
 
     def _tts_build_takes_multi(self, audio, pieces, words_by, units, chunks_dir, raw_path):
@@ -1740,11 +1749,12 @@ class TtsFlowMixin:
             for k, (name, piece, a) in enumerate(pieces):
                 off = max(0, a - TTS_CUT_PAD_MS) / 1000.0
                 st_ += [(w, off + ws, off + we, k) for w, ws, we in words[k]]
-            streams[lg] = st_
+            streams[lg] = self._tts_spoken(st_, lg)
         cands = []
         for lg, stream in streams.items():
             mine = [u for u in units if self._tts_unit_lang(u["id"]) == lg]
-            for f in align_stream(stream, mine) if mine and stream else []:
+            found = align_stream(stream, mine) if mine and stream else []
+            for f in found + (align_soft(stream, mine, found) if mine and stream else []):
                 t0, t1 = stream[f["i"]][1], stream[f["j"] - 1][2]
                 cands.append((f["score"], t0, t1, lg, f))
         taken = []                                          # лучшие находки без наложения по времени
@@ -1776,6 +1786,15 @@ class TtsFlowMixin:
             merged += ws
             spans.append((i0, len(merged), info))
         return self._tts_cut_spans(audio, 0, merged, spans, raw_path, chunks_dir, 1)
+
+    @staticmethod
+    def _tts_spoken(stream, lang):
+        """Числа, записанные распознаванием цифрами, — словами («20» → «двадцать»); номер куска у слова сохраняется."""
+        from core.tts_live import spell_digits
+        out = []
+        for k, ws in itertools.groupby(stream, key=lambda w: w[3]):
+            out += [(w, a, b, k) for w, a, b in (x[:3] for x in spell_digits([w[:3] for w in ws], lang or 'ru'))]
+        return out
 
     @staticmethod
     def _tts_spans(stream, found):
@@ -1940,22 +1959,46 @@ class TtsFlowMixin:
             else:
                 items.append({"index": k, "audio": samples, "ms": ms})
 
+        failed = []
+
+        def hear(pack, **kw):
+            """Пачка не прошла (кончилась память видеокарты…) — по одному куску; и так нет — запоминаем, а не молчим."""
+            try:
+                return self._tts_transcribe_pack(model, pack, language, **kw)
+            except Exception as e:
+                if len(pack) > 1:
+                    return [hear([it], **kw)[0] for it in pack]
+                failed.append((pack[0]['index'], str(e)))
+                return [[]]
+
         def run(pack):
             if getattr(self, '_auto_check_stop', False):
                 return
-            try:
-                out = self._tts_transcribe_pack(model, pack, language)
-            except Exception:
-                out = [[] for _ in pack]
-            for it, ws in zip(pack, out):
+            for it, ws in zip(pack, hear(pack)):
                 h = ''.join(w[0] for w in ws).strip()
                 if self._asr_is_noise(h):
                     finish(it['index'], '')
                 else:
                     finish(it['index'], h, ws)
 
+        def again(pack):
+            if getattr(self, '_auto_check_stop', False):
+                return
+            for it, ws in zip(pack, hear(pack, live=True)):
+                h = ''.join(w[0] for w in ws).strip()
+                if ws and not self._asr_is_noise(h):
+                    heard[it['index']], words_out[it['index']] = h, ws
+
         with ThreadPoolExecutor(max_workers=getattr(self, '_asr_workers', 1)) as ex:
             list(ex.map(run, self._asr_packs(items)))
+            bad = {k for k, _e in failed}
+            # голос есть, а текста нет — ещё раз, чувствительнее (как запись с микрофона)
+            silent = [it for it in items if not words_out[it['index']] and it['index'] not in bad and it['ms'] >= AGAIN_MIN_MS]
+            list(ex.map(again, self._asr_packs(silent)))
+        if failed:
+            from core.auto_check import _crash_note
+            _crash_note(f'не распознано кусков: {len(set(k for k, _e in failed))} из {total}; {failed[0][1][:200]}')
+        self._tts_unheard = getattr(self, '_tts_unheard', 0) + len({k for k, _e in failed})
         return heard, words_out
 
     def tts_stop(self):

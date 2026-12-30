@@ -65,6 +65,7 @@ function stJobStep(p) {
     stJob.pct = p.total ? Math.round(p.done / p.total * 100) : 0;
     stJob.text = p.stage === 'cut' ? (n ? `Режу запись: ${n}` : 'Режу запись на дубли…')
         : p.stage === 'model' ? `Загружаю модель распознавания${p.pass ? ' ' + p.pass : ''}…`
+        : p.stage === 'match' ? 'Сверяю с таблицей…'
         : p.stage === 'save' ? `Раскладываю фразы: ${n}`
         : `Слушаю дубли${p.pass ? ` (${p.pass}${p.pass === 'RU' ? ', потом KZ' : ''})` : ''}: ${n}`;
     stJobRender();
@@ -189,6 +190,8 @@ function ttsRenderRail() {
             });
         }).join('');
         let t = ttsCurTake();
+        let spare = ttsRailF === 'miss' && !stFind && !ttsRec.on && groups.some(g => st.get(g.unit) === 'm') ? tts.takes.filter(x => x.unit === null && !x.rejected && x.heard).length : 0;
+        if (spare) html = `<button type="button" class="st-row is-add" onclick="stRematch()" title="Сверить с таблицей речь, которая осталась без фразы. Распознавать заново не нужно; подобранное станет жёлтым"><span class="st-row__n">${iconHTML('search')}</span><span class="st-row__t"><b>Подобрать недостающие</b><small>из речи без фразы: ${spare}</small></span></button>` + html;
         if (stIsCut() && t && ttsTakeLoose(t)) html += stTakeRow(t);           // открыт дубль без фразы — тоже виден
     } else {
         let list = ttsRailF === 'auto' ? ttsAutoTakes()
@@ -206,6 +209,18 @@ function ttsRenderRail() {
     if (c && key !== ttsRenderRail.key) c.scrollIntoView({ block: 'nearest', behavior: motionOK() && ttsRenderRail.key ? 'smooth' : 'auto' });
     ttsRenderRail.key = key;
     stFlash();
+}
+// «Нет записи» → подобрать среди дублей без фразы: мягкая сверка, найденное — «Проверить».
+async function stRematch() {
+    if (stJobBusy()) return;
+    showToast('Сверяю с таблицей…', 20000);
+    let r;
+    try { r = await pywebview.api.tts_rematch(); } catch (e) { r = { error: String(e && e.message || e) }; }
+    if (!r || r.error) { showToast(r && r.error || 'Не получилось'); return; }
+    tts = r;
+    if (r.matched) ttsRailF = 'doubt';
+    ttsRender();
+    showToast(r.matched ? `Подобрано: ${r.matched} — проверьте на слух` : 'В речи без фразы ничего похожего нет', 4000);
 }
 // Строка-дубль: «Без фразы», «Все дубли», «Авто» — по порядку записи.
 function stTakeRow(t) {

@@ -60,6 +60,7 @@ from core.tts_auto import TtsAutoMixin
 from core.home import HomeMixin
 from core.var_phrases import VarPhrasesMixin
 from core.tts_script import TtsScriptMixin
+from core.tts_match import TtsMatchMixin
 from core import project_state
 
 # 🛠 Вспомогательные утилиты (из папки utils)
@@ -73,7 +74,7 @@ from utils.ffmpeg_setup import ensure_ffmpeg
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, ListenSimilarMixin, ListenSplitMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, RsumSynthMixin, TtsVarAsmMixin, TtsFindMixin, AsrDeviceMixin, TtsAutoMixin, HomeMixin, VarPhrasesMixin, TtsScriptMixin):
+class Api(VariablesMixin, PhrasesMixin, ProjectMixin, MontageMixin, ConverterMixin, ConstructorMixin, FilenameMatchMixin, TableToPptxMixin, TimingEditorMixin, AutoCheckMixin, AuditAsrMixin, TtsFlowMixin, TtsLiveMixin, TtsSynthMixin, ClonePrepMixin, AuditFixMixin, ListenMixin, ListenSimilarMixin, ListenSplitMixin, BatchSynthMixin, RawSumsMixin, RsumAudacityMixin, RsumAsmMixin, RsumCtorMixin, RsumAuditMixin, RsumSynthMixin, TtsVarAsmMixin, TtsFindMixin, AsrDeviceMixin, TtsAutoMixin, HomeMixin, VarPhrasesMixin, TtsScriptMixin, TtsMatchMixin):
     def __init__(self):
         super().__init__()
 

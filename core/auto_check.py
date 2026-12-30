@@ -144,7 +144,9 @@ def _lat_to_cyr(text):
 def _ratio(a, b):
     if not a or not b:
         return 0.0
-    return difflib.SequenceMatcher(None, a.replace(' ', ''), b.replace(' ', '')).ratio()
+    # autojunk=False: по умолчанию difflib в строках длиннее 200 букв считает частые буквы «мусором» — у длинной фразы
+    # с одним неточным словом совпадение падало с 0,95 до 0,1, и она оставалась «нет записи»
+    return difflib.SequenceMatcher(None, a.replace(' ', ''), b.replace(' ', ''), autojunk=False).ratio()
 
 
 def similarity(heard, target):
