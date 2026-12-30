@@ -20,7 +20,7 @@ from pydub import AudioSegment
 
 from core.voice_trim import voice_span
 from utils.wav_io import segment_like, segment_to
-from core.tts_synth import _SynthWorker, clean_wav, synth_collect, preset_pick, SYNTH_PRESET_SEL, SYNTH_SEL, SYNTH_LANG_INDEX
+from core.tts_synth import _SynthWorker, clean_wav, synth_clone, synth_preset, SYNTH_PRESET_SEL, SYNTH_SEL
 
 LISTEN_EXTS = ('.wav', '.mp3', '.ogg', '.flac', '.m4a')
 LISTEN_SKIP_DIRS = {'_до_правок', '_синтез'}
@@ -407,6 +407,11 @@ class ListenMixin:
         ls["table"], ls["table_names"], ls["texts"] = path, by_lang, texts
         ls["table_src"] = None if ls["mode"] == 'phrase' else self._listen_table_src
         ls["rows"], ls["pos"], ls["synth"] = [], 0, {}
+        names = [n for n in by_lang["ru"] if n]                       # одна колонка и она казахская — сразу KZ, иначе синтез читал бы по-русски
+        if ls["mode"] != 'phrase' and ls["lang"] == 'ru' and by_lang.get("kz", by_lang["ru"]) == by_lang["ru"] \
+                and sum(1 for n in names if re.search('[әғқңөұүһі]', n.lower())) >= max(1, len(names) * 0.6):
+            ls["lang"] = 'kz'
+            self._listen_apply_pick()
         self._listen_match()
         return {**self.listen_state(), "column": col, "skipped": skipped}
 
@@ -678,9 +683,12 @@ class ListenMixin:
         if lang in ('ru', 'kz', 'uni') and lang != ls["lang"]:
             if lang == 'uni' and (not ls["lang_dirs"] or ls["mode"] == 'phrase'):
                 return self.listen_state()
+            dropped = self._listen_synth_relang()
             ls["lang"] = lang
             self._listen_apply_pick()
             self._listen_match()
+            self._listen_autosynth(ls["pos"])                # авто-синтез — сразу на новом языке
+            return {**self.listen_state(), "synth_dropped": dropped}
         if short is not None:
             ls["short"] = bool(short)
         return self.listen_state()
@@ -1175,26 +1183,26 @@ class ListenMixin:
         return None, None, None
 
     def _listen_synth_page(self, page, v, etalon, etalon_text, text, lang, raw):
-        """Один синтез в браузере сервиса: заполнить, нажать «Синтезировать», скачать в raw. Возвращает название голоса."""
+        """Один синтез в браузере сервиса: заполнить, нажать «Синтезировать», скачать в raw. Возвращает (голос, язык в сервисе)."""
         if etalon:                                          # по образцу: эталон + его текст + что сказать
-            sel = SYNTH_SEL
             self._listen_tab(page, 'clone')
-            page.select_option(sel["lang"], index=SYNTH_LANG_INDEX.get(lang, 0))
-            page.set_input_files(sel["etalon_file"], etalon)
-            page.fill(sel["etalon_text"], etalon_text)
-            page.fill(sel["text"], text)
-            synth_collect(page, sel["submit"], raw)
-            return "по образцу"
-        sel = SYNTH_PRESET_SEL
+            return "по образцу", synth_clone(page, etalon, etalon_text, lang, text, raw)
         self._listen_tab(page, 'preset')
-        voice = lambda: preset_pick(page, sel["voice"], v["index"])
-        # Сервис сбрасывает голос (после «Синтезировать», при догрузке списка) — голос и язык выставляем
-        # перед каждым синтезом с проверкой, голос — ещё раз сразу после нажатия, и только потом скачиваем.
-        page.fill(sel["text"], text)
-        preset_pick(page, sel["lang"], SYNTH_LANG_INDEX.get(lang, 0))
-        vname = voice()
-        synth_collect(page, sel["submit"], raw, after_click=voice)
-        return vname
+        return synth_preset(page, v["index"], lang, text, raw)
+
+    def _listen_synth_relang(self):
+        """Язык сменили: синтез, заказанный на прежнем (в очереди и идущий), не нужен — казахские имена легли бы с русским
+        произношением (или звук одного языка — на запись другого). Возвращает, сколько снято."""
+        ls, w = self._ls(), getattr(self, '_listen_synth_worker', None)
+        if w is None:
+            return 0
+        for j in w.clear():
+            if getattr(j, 'ls', None) is not ls:             # варианты и другой режим («Фразы») — не трогаем
+                w.add(j)
+        busy = [k for k, s in ls["synth"].items() if s.get("status") == 'busy']
+        for k in busy:
+            ls["synth"].pop(k)                               # идущий доделается, но на дорожку не встанет
+        return len(busy)
 
     # ---- «N вариантов» для веб-сервиса выбора: каждое имя синтезируется N раз → вариант_1 / вариант_2 / … ----
     LISTEN_VARIANT_DIR, LISTEN_CTX_DIR = 'вариант_{}', '_контекст'
@@ -1345,31 +1353,40 @@ class ListenMixin:
         etalon, etalon_text, err = self._listen_etalon(k, ref)
         if err:
             return {"error": err}
-        ls["synth"][k] = {"status": "busy", "file": dst, "text": text, "lang": lang}
+        mine = ls["synth"][k] = {"status": "busy", "file": dst, "text": text, "lang": lang}
+        row_of = lambda: next((i for i, s in ls["synth"].items() if s is mine), None)    # вид сменился — номер строки другой
 
         def job(worker):
             try:
                 page = worker.page_ready()
                 raw = os.path.splitext(dst)[0] + '.download'
-                vname = self._listen_synth_page(page, v, etalon, etalon_text, text, lang, raw)
+                vname, lname = self._listen_synth_page(page, v, etalon, etalon_text, text, lang, raw)
+                k = row_of()
                 try:
-                    clean_wav(raw, dst)
+                    if k is not None:
+                        clean_wav(raw, dst)
                 finally:
                     try:
                         os.remove(raw)
                     except OSError:
                         pass
+                if k is None:                                             # пока шёл — сменили язык или таблицу
+                    return
                 self._listen_level(dst, ls["start"] or row["path"])      # громкость — по начальной фразе
-                ls["synth"][k]["status"] = "ready"
+                mine["status"] = "ready"
                 if take:
                     r = self.listen_synth_take(k, stop=False)
                     if r.get("error"):
                         raise RuntimeError(r["error"])
-                self._listen_push({"stage": "synth", "k": k, "ok": True, "voice": vname, "taken": bool(take),
+                self._listen_push({"stage": "synth", "k": k, "ok": True, "voice": vname, "lang": lname, "taken": bool(take),
                                    "state": self.listen_state()})
             except Exception as e:
-                ls["synth"].setdefault(k, {"file": dst, "text": text, "lang": lang})["status"] = "error"
+                k = row_of()
+                if k is None:
+                    return
+                mine["status"] = "error"
                 self._listen_push({"stage": "synth", "k": k, "ok": False, "error": str(e), "state": self.listen_state()})
+        job.ls = ls
         job.k = k                                           # «Стоп» снимает ещё не начатые по номеру строки
         self._listen_worker().add(job, front=front)
         return {"queued": True, "state": self.listen_state()}

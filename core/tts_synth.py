@@ -23,6 +23,7 @@
 
 import collections
 import os
+import re
 import struct
 import shutil
 import subprocess
@@ -57,7 +58,6 @@ SYNTH_PRESET_SEL = {
     "text": "body > main > section.panel.active > form > label:nth-child(3) > textarea",
     "submit": "body > main > section.panel.active > form > button",
 }
-SYNTH_LANG_INDEX = {'ru': 0, 'kz': 1}     # option:nth-child(1) — русский, (2) — казахский
 # Готовые голоса и языки сервиса (номер в списке с 0: option:nth-child(номер + 1)).
 SYNTH_PRESET_VOICES = [(3, 'Голос 4 — основной'), (7, 'Голос 8 — турецкий')]
 SYNTH_LANGS = [(0, 'Русский'), (1, 'Казахский'), (2, 'Турецкий')]
@@ -187,6 +187,78 @@ def preset_pick(page, select_sel, index, tries=4):
         if ok:
             return page.eval_on_selector(opt, 'o => o.textContent.trim()')
     raise RuntimeError("Сервис синтеза сбрасывает выбор голоса — не удалось выставить нужный.")
+
+
+_LANG_RE = {'ru': r'рус|rus|^ru\b', 'kz': r'каз|қаз|kaz|^k[kz]\b', 'tr': r'тур|түр|tur|^tr\b'}
+_LANG_ORDER = ('ru', 'kz', 'tr')            # порядок в списке сервиса — если по названию не узнать
+SYNTH_LOG = os.path.join(os.path.expanduser('~'), '.gvox', 'synth.log')
+
+
+class SynthLang:
+    """Язык на странице сервиса. Ищем пункт по названию («Казахский», kk…), а не по номеру; `check` — ещё раз перед «Синтезировать»
+    и сразу после нажатия: сервис сбрасывает списки (после загрузки образца, после нажатия), и казахский текст читался по-русски."""
+
+    def __init__(self, page, sel, lang):
+        self.page, self.sel, self.lang, self.resets = page, sel, lang, 0
+        page.wait_for_selector(f'{sel} > option:nth-child(2)', state='attached', timeout=20000)
+        opts = page.eval_on_selector(sel, 'e => [...e.options].map(o => [o.value, o.textContent.trim()])')
+        rx = re.compile(_LANG_RE[lang], re.I)
+        named = [i for i, (v, t) in enumerate(opts) if rx.search(t) or rx.search(v)]
+        known = any(re.search(r, t, re.I) or re.search(r, v, re.I) for r in _LANG_RE.values() for v, t in opts)
+        i = named[0] if named else None if known else _LANG_ORDER.index(lang)
+        if i is None or i >= len(opts):
+            raise RuntimeError(f"В сервисе синтеза нет нужного языка ({lang.upper()}). Есть: {', '.join(t for _v, t in opts)}.")
+        self.index, self.name = i, opts[i][1]
+        page.select_option(sel, index=i)
+
+    def check(self):
+        for n in range(4):
+            if self.page.eval_on_selector(self.sel, 'e => e.selectedIndex') == self.index:
+                return self.name
+            self.resets += 1
+            self.page.select_option(self.sel, index=self.index)
+            self.page.wait_for_timeout(150)
+        raise RuntimeError(f"Сервис синтеза сбрасывает язык — не удалось выставить «{self.name}».")
+
+    def log(self):
+        """Какой язык стоял — в ~/.gvox/synth.log (без текстов): разобраться, если произношение не то."""
+        try:
+            os.makedirs(os.path.dirname(SYNTH_LOG), exist_ok=True)
+            with open(SYNTH_LOG, 'a' if not os.path.exists(SYNTH_LOG) or os.path.getsize(SYNTH_LOG) < 500_000 else 'w', encoding='utf-8') as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} язык {self.lang} → «{self.name}» (№{self.index + 1}), сбросов сервисом: {self.resets}\n")
+        except OSError:
+            pass
+
+
+def synth_clone(page, etalon, etalon_text, lang, text, raw):
+    """Вкладка «по образцу» (уже открыта): язык + образец + его текст + что сказать → raw. Возвращает название языка в сервисе."""
+    sel = SYNTH_SEL
+    lg = SynthLang(page, sel["lang"], lang)
+    page.set_input_files(sel["etalon_file"], etalon)
+    page.fill(sel["etalon_text"], etalon_text)
+    page.fill(sel["text"], text)
+    lg.check()
+    synth_collect(page, sel["submit"], raw, after_click=lg.check)
+    lg.log()
+    return lg.name
+
+
+def synth_preset(page, voice, lang, text, raw):
+    """Вкладка готовых голосов (уже открыта): номер голоса + язык + текст → raw. Возвращает (голос, язык).
+    Сервис сбрасывает голос и язык (после нажатия, при догрузке списка) — выставляем до и сразу после нажатия."""
+    sel = SYNTH_PRESET_SEL
+    page.fill(sel["text"], text)
+    lg = SynthLang(page, sel["lang"], lang)
+    name = preset_pick(page, sel["voice"], voice)
+    lg.check()
+
+    def again():
+        lg.check()
+        preset_pick(page, sel["voice"], voice)
+        lg.check()
+    synth_collect(page, sel["submit"], raw, after_click=again)
+    lg.log()
+    return name, lg.name
 
 
 def synth_collect(page, submit_sel, raw, after_click=None):
@@ -826,13 +898,8 @@ class TtsSynthMixin:
     def _synth_request(self, worker, etalon, etalon_text, lang, text, dst):
         """Шаги на сайте (в потоке браузера): один текст → WAV в dst."""
         page = worker.page_ready()
-        sel = SYNTH_SEL
-        page.select_option(sel["lang"], index=SYNTH_LANG_INDEX.get(lang, 0))
-        page.set_input_files(sel["etalon_file"], etalon)
-        page.fill(sel["etalon_text"], etalon_text)
-        page.fill(sel["text"], text)
         raw = os.path.splitext(dst)[0] + '.download'
-        synth_collect(page, sel["submit"], raw)
+        synth_clone(page, etalon, etalon_text, lang if lang in _LANG_RE else 'ru', text, raw)
         try:
             clean_wav(raw, dst)
         finally:

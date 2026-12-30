@@ -930,6 +930,7 @@ async function listenLang(l) {
     if (!(await listenLeave())) return;
     listenStopHead(); pywebview.api.listen_stop();
     LS = await pywebview.api.listen_set(null, l);
+    if (LS.synth_dropped) showToast(`Синтез на прежнем языке снят: ${LS.synth_dropped}${LS.autosynth ? '. Синтезирую заново на ' + listenLangName(l) : ''}`, 4500);
     listenRender();
     await listenLoadEditor();
     if (lRow() && lRow().path) listenPlayChain();       // та же строка — сразу слышно на другом языке
@@ -1252,7 +1253,7 @@ function listenEvent(p) {
     }
     if (p.stage === 'synth') {
         let name = LS && LS.rows[p.k] ? LS.rows[p.k].name : '';
-        let voice = p.voice ? ` · голос «${p.voice}»` : '';
+        let voice = p.voice ? ` · голос «${p.voice}»` + (p.lang ? ` · язык: ${p.lang}` : '') : '';
         if (!p.ok || !p.taken || (LS && p.k === LS.pos))               // авто-синтез впрок (другие строки) — без уведомлений
             showToast(!p.ok ? `Синтез «${name}»: ${p.error}` : p.taken ? `Синтез «${name}» — на дорожке${voice}` : `Синтез готов: ${name}${voice} — «▶ Синтез в фразе»`, 4500);
         if (isShown('stage5-listen')) {

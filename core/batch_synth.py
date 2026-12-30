@@ -18,8 +18,8 @@ import time
 import webview
 
 from core.tts_flow import clean_name
-from core.tts_synth import (_SynthWorker, SYNTH_LANGS, SYNTH_PRESET_SEL, SYNTH_PRESET_VOICES, clean_wav,
-                            preset_pick, synth_collect)
+from core.tts_synth import (_SynthWorker, SYNTH_LANGS, SYNTH_PRESET_VOICES, clean_wav,
+                            synth_preset)
 
 BSYNTH_DIR = 'Синтез_'                 # + имя таблицы
 BSYNTH_VOICE = 7                        # #preset-voice > option:nth-child(8)
@@ -310,17 +310,11 @@ class BatchSynthMixin:
     def _bs_one(self, worker, it):
         bs = self._bs()
         page = worker.page_ready()
-        sel = SYNTH_PRESET_SEL
-        voice = lambda: preset_pick(page, sel["voice"], bs["voice"])
-        # Сервис сбрасывает голос после «Синтезировать» и при догрузке списка —
-        # язык и голос перед каждым значением, голос — ещё раз сразу после нажатия.
-        page.fill(sel["text"], it.get("text") or it["value"])      # «BERİTAN» → «Beritan» (tr_title)
-        preset_pick(page, sel["lang"], bs["lang"])
-        bs["voice_name"] = voice() or bs["voice_name"]
         os.makedirs(os.path.dirname(it["file"]), exist_ok=True)
         raw = os.path.splitext(it["file"])[0] + '.download'
         try:
-            synth_collect(page, sel["submit"], raw, after_click=voice)
+            name, _lang = synth_preset(page, bs["voice"], ('ru', 'kz', 'tr')[bs["lang"]], it.get("text") or it["value"], raw)   # «BERİTAN» → «Beritan» (tr_title)
+            bs["voice_name"] = name or bs["voice_name"]
             clean_wav(raw, it["file"])
         finally:
             try:
