@@ -25,6 +25,7 @@ VP_SPLIT_GAP = 0.3              # между файлами одного кус�
 VP_PAUSE_MS = 700               # пример значения не выбран — столько тишины при прослушивании
 VP_JOIN_MS = 60                 # стык кусков при прослушивании — как в «Прослушке»
 VP_SIM = 0.86                   # похожий, но не совпавший текст — только с пометкой «похоже»
+VP_BUCKET = 2                   # шаг волны, мс
 VP_PAD = (40, 60)               # автосрезка: запас до и после голоса, мс
 
 _VAR = re.compile(r'\|?\s*<\s*([^<>|]+?)\s*>\s*\|?')
@@ -425,8 +426,27 @@ class VarPhrasesMixin:
         return {"ok": True}
 
     # ---------------- волны, прослушивание, правка ----------------
+    @staticmethod
+    def _vp_peaks(path):
+        """(длина мс, пики по VP_BUCKET мс) — мельче, чем в аудите: волну растягивают."""
+        seg = AudioSegment.from_file(path).set_sample_width(2)
+        x = np.abs(np.frombuffer(seg.raw_data, '<i2').astype(np.float32).reshape(-1, seg.channels)).max(axis=1) / 32768.0
+        n = max(1, seg.frame_rate * VP_BUCKET // 1000)
+        x = x[:len(x) // n * n].reshape(-1, n).max(axis=1) if len(x) >= n else np.zeros(1, np.float32)
+        top = float(x.max())
+        return len(seg), [round(float(v), 3) for v in np.minimum(1.0, x * (min(40.0, 0.95 / top) if top > 1e-4 else 1.0))]
+
+    def vphr_var_wave(self, name, lang, n=0):
+        """Волна записи значения переменной, которое сейчас звучит."""
+        files = self._vp_values(name, lang)
+        try:
+            dur, peaks = self._vp_peaks(files[int(n or 0) % len(files)])
+            return {"dur": dur, "peaks": peaks}
+        except Exception:
+            return None
+
     def vphr_waves(self, paths):
-        """Волны файлов: {путь: {dur, peaks (по 10 мс), ranges, gain, edited, auto: [a, b]}}."""
+        """Волны файлов: {путь: {dur, peaks (по VP_BUCKET мс), ranges, gain, edited, auto: [a, b]}}."""
         out = {}
         for p in paths or []:
             if not p or not os.path.exists(p):
@@ -434,6 +454,7 @@ class VarPhrasesMixin:
             r = self.audit_edit_load(p)
             if r.get("error"):
                 continue
+            r["peaks"] = self._vp_peaks(self._audit_src(p))[1]
             gain, edited = 0.0, False
             try:
                 with open(self._listen_meta(p), encoding='utf-8') as f:
@@ -452,9 +473,9 @@ class VarPhrasesMixin:
             out[p] = {"dur": r["dur"], "peaks": r["peaks"], "ranges": r["ranges"], "gain": gain, "edited": edited, "auto": auto}
         return out
 
-    def vphr_play(self, k, edits=None, at=0, vals=None, clip=None):
+    def vphr_play(self, k, edits=None, at=0, vals=None, clip=None, until=None):
         """Фраза k целиком: кусочки (с правкой, ещё не сохранённой) и на месте переменной — пример значения или пауза.
-        at — с какого места, мс (clip — считая от начала этого клипа). vals — {переменная: номер значения}. marks — длины по порядку клипов (нет записи — 0)."""
+        at — с какого места, мс (clip — считая от начала этого клипа), until — до какого (выделенный кусок). vals — {переменная: номер значения}. marks — длины по порядку клипов (нет записи — 0)."""
         with _LISTEN_PLAY_LOCK:                                # звучит только последний запрос (общий счётчик с «Прослушкой»)
             _LISTEN_PLAY["n"] += 1
             my = _LISTEN_PLAY["n"]
@@ -483,8 +504,9 @@ class VarPhrasesMixin:
             out += segment_to(AudioSegment.silent(join, frame_rate=rate), rate, ch) + (segment_to(s, rate, ch) if len(s) else AudioSegment.empty())
             marks.append([len(out) - len(s), len(s)])
         at = max(0, min(int(at or 0) + (marks[int(clip)][0] if clip is not None else 0), len(out) - 40))
+        end = len(out) if until is None else min(len(out), max(at + 30, int(until) + (marks[int(clip)][0] if clip is not None else 0)))
         dst = os.path.join(tempfile.gettempdir(), f"gvox_listen_{os.getpid()}_{my}.wav")
-        out[at:].export(dst, format='wav')
+        out[at:end].export(dst, format='wav')
         if my != _LISTEN_PLAY["n"]:
             self._listen_play_rm(dst)
             return {"error": "skip"}
@@ -493,7 +515,7 @@ class VarPhrasesMixin:
             old, _LISTEN_PLAY["file"] = _LISTEN_PLAY["file"], dst
         if old and old != dst:
             self._listen_play_rm(old)
-        return {"playing": True, "ms": len(out), "from": at, "marks": marks}
+        return {"playing": True, "ms": end, "from": at, "marks": marks}
 
     def _vp_sample(self, name, lang, n=0):
         files = self._vp_values(name, lang)

@@ -4864,6 +4864,7 @@ let isProcessing = false;
             if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
             // РАЗРЕШАЕМ СТАНДАРТНЫЕ КОМБИНАЦИИ (Ctrl+C, Ctrl+A, и т.д.)
+            if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && isShown('stage6-vphr') && document.getElementById('customAlertOverlay').style.display !== 'flex') { vpKey(e); return; }
             if (e.ctrlKey || e.metaKey) return;
 
             // Правка записи из аудита — окно поверх всего.

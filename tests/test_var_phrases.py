@@ -135,6 +135,10 @@ def test_variables_folder(vp, dialog, tmp_path):
     assert a.vphr_set_var('srok', 'dir:punkt')["vars"]["srok"]["values"]["ru"] == ['x']
     r = a.vphr_play(0, None, 50, {"nomer": 2}, 2)
     assert abs(r["marks"][1][1] - len(AudioSegment.from_file(str(root / 'Nomer' / '10.wav')))) <= 1 and r["from"] == r["marks"][2][0] + 50
+    r = a.vphr_play(0, None, 50, None, 2, 200)                              # выделенный кусок
+    assert r["ms"] - r["from"] == 150
+    w = a.vphr_var_wave('nomer', 'ru', 2)
+    assert abs(len(w["peaks"]) * V.VP_BUCKET - w["dur"]) <= 4
 
 
 class Aud:
