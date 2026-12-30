@@ -37,6 +37,7 @@
     <link rel="stylesheet" href="light.css?v=18">
     <link rel="stylesheet" href="home.css?v=4">
     <link rel="stylesheet" href="studio.css?v=2">
+    <link rel="stylesheet" href="vphr.css?v=1">
 
 </head>
 <body>
@@ -1636,6 +1637,32 @@
         </div>
     </div>
 
+    <!-- Фразы с переменными: дорожка на фразу (vphr.js) -->
+    <div id="stage6-vphr" class="stage st vp" style="display: none;">
+        <header class="st-head">
+            <button type="button" class="st-ib" onclick="vpExit()" title="Главное меню"><svg class="icon"><use href="#icon-back"></use></svg></button>
+            <div class="st-name"><b>Фразы с переменными</b><span id="vpSub"></span></div>
+            <div class="st-head__r">
+                <div class="tts-dd"><button type="button" class="st-b" onclick="ttsDd(this, event)">Проект <svg class="icon"><use href="#icon-chevron"></use></svg></button>
+                    <div class="tts-dd__menu">
+                        <button type="button" onclick="ttsDdClose(); vpPick('table')">Таблица…</button>
+                        <button type="button" onclick="ttsDdClose(); vpPick('folder')">Папка с аудио…</button>
+                        <button type="button" onclick="ttsDdClose(); vpReload()" title="Поправили Excel или добавили записи">Перечитать</button>
+                    </div></div>
+                <div class="tts-dd" id="vpAud"><button type="button" class="st-b" onclick="ttsDd(this, event)">Audacity <svg class="icon"><use href="#icon-chevron"></use></svg></button>
+                    <div class="tts-dd__menu">
+                        <button type="button" onclick="ttsDdClose(); vpToAud(false)" id="vpAudAll">Все показанные</button>
+                        <button type="button" onclick="ttsDdClose(); vpToAud(true)">Только эту фразу</button>
+                        <hr>
+                        <button type="button" onclick="ttsDdClose(); vpFromAud()" title="Изменённые клипы — обратно в файлы, прежние записи — в «_до_правок»">Забрать правки</button>
+                    </div></div>
+            </div>
+        </header>
+        <div class="vp-bar" id="vpBar"></div>
+        <div class="vp-list" id="vpList"></div>
+        <footer class="vp-foot" id="vpFoot"></footer>
+    </div>
+
     <div id="stage5-listen" class="stage stage-listen" style="display: none;">
         <header class="workspace-header">
             <div class="header-actions">
@@ -1951,10 +1978,11 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=98"></script>
+    <script src="script.js?v=99"></script>
     <script src="studio.js?v=2"></script>
-    <script src="home.js?v=4"></script>
+    <script src="home.js?v=5"></script>
     <script src="tutorial.js?v=19"></script>
     <script src="listen.js?v=40"></script>
+    <script src="vphr.js?v=1"></script>
 </body>
 </html>

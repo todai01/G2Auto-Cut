@@ -267,11 +267,12 @@ let isProcessing = false;
             'stage2-workspace':   'block',
             'stage3-constructor': 'block',
             'stage4-tts':         'flex',
-            'stage5-listen':      'flex'
+            'stage5-listen':      'flex',
+            'stage6-vphr':        'flex'
         };
 
         // Рабочие экраны: «Вернуться к работе» в меню ведёт на последний из них.
-        const WORK_STAGES = { 'stage2-workspace': 'Рабочий экран', 'stage3-constructor': 'Конструктор', 'stage4-tts': 'Студия записи', 'stage5-listen': 'Прослушка' };
+        const WORK_STAGES = { 'stage2-workspace': 'Рабочий экран', 'stage3-constructor': 'Конструктор', 'stage4-tts': 'Студия записи', 'stage5-listen': 'Прослушка', 'stage6-vphr': 'Фразы с переменными' };
         let lastWork = null;
         function showStage(activeId) {
             Object.keys(STAGE_DISPLAY).forEach(id => {
@@ -281,7 +282,7 @@ let isProcessing = false;
             if (WORK_STAGES[activeId]) lastWork = { stage: activeId, area: embedAreaId, btn: embedBtnId };
             // цвет окон — по режиму: студия синяя, переменные янтарные
             if (activeId === 'stage4-tts') document.body.dataset.mode = 'new';
-            else if (activeId === 'stage3-constructor' || activeId === 'stage5-listen') document.body.dataset.mode = 'vars';
+            else if (activeId === 'stage3-constructor' || activeId === 'stage5-listen' || activeId === 'stage6-vphr') document.body.dataset.mode = 'vars';
         }
         // Есть ли куда вернуться: пустой рабочий экран (ничего не загружено) — не считается.
         function canResumeWork() {
@@ -880,6 +881,8 @@ let isProcessing = false;
                 { title: 'Прослушка', icon: 'headphones', run: () => listenStart(),
                   desc: 'Записи переменных по таблице — послушать в фразе, подрезать, при нужде синтезировать' },
 
+                { title: 'Фразы с переменными', icon: 'link-2', run: () => vpOpen(),
+                  desc: 'Таблица сценария и ТТС: фразы с |<переменной>| собираются из записей по порядку, с местом для переменной' },
                 { title: 'Разбор записи переменных', icon: 'scissors', run: () => openRsum(),
                   desc: 'Один длинный дубль, прочитанный по таблице, → куски по ярусам: распознавание и выравнивание по тексту' },
             ],
@@ -4967,6 +4970,7 @@ let isProcessing = false;
             // TTS-проект: свои клавиши (Space / Enter / стрелки / Del / F).
             if (isShown('stage4-tts')) { ttsHandleKey(e); return; }
             if (isShown('stage5-listen')) { listenKey(e); return; }
+            if (isShown('stage6-vphr')) { vpKey(e); return; }
 
             // Конструктор переменных — свой мини-режим со своим плеером:
             // Space играет/останавливает собранную сумму, остальные горячие
