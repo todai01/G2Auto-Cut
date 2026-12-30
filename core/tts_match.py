@@ -5,7 +5,8 @@
 порядку) хватает и слабого сходства. Всё найденное — «doubt»: решает человек."""
 import re
 from bisect import bisect_left
-from difflib import SequenceMatcher
+
+import numpy as np
 
 from core.auto_check import _lat_to_cyr, _norm, _ratio
 
@@ -13,7 +14,8 @@ SOFT_ANY = 0.62            # похоже, но не на своём месте
 SOFT_PLACE = 0.45          # на своём месте между соседними фразами
 SOFT_ONLY = 0.33           # на своём месте потерялась ровно одна фраза, и речи там примерно столько же
 SOFT_SHORT = (0.80, 0.62)  # то же для фраз из 1–3 слов
-GAP_WORDS = 300            # промежуток между соседними длиннее — перебираем только по общим словам
+TRY_SIZES = 5              # в скольких из них примеряем окна разной длины
+TRY_PLACES = 14            # сколько лучших мест проверяем точно (отбор — по общим парам букв, быстро)
 
 
 def spoken_text(text, lang=None):
@@ -44,9 +46,32 @@ def _anchors(found):
     return out[::-1]
 
 
-def align_soft(words, units, found):
+class _Pairs:
+    """Быстрый отбор мест: сколько пар букв фразы есть в окне потока (нарастающие суммы — все окна разом)."""
+
+    def __init__(self, wn):
+        self.at = np.zeros(len(wn) + 1, dtype=np.int64)       # начало слова в сплошной строке без пробелов
+        flat = [w.replace(' ', '') for w in wn]
+        self.at[1:] = np.cumsum([len(w) for w in flat])
+        c = np.array([ord(ch) & 63 for ch in ''.join(flat)] or [0], dtype=np.int64)
+        self.pairs = c[:-1] * 64 + c[1:] if len(c) > 1 else np.zeros(1, dtype=np.int64)
+
+    def score(self, text, starts, n):
+        """Доля пар букв фразы в окнах из n слов с каждого места starts."""
+        c = np.array([ord(ch) & 63 for ch in text], dtype=np.int64)
+        if len(c) < 2:
+            return np.ones(len(starts))
+        known = np.zeros(4096, dtype=np.int64)
+        known[c[:-1] * 64 + c[1:]] = 1
+        total = np.concatenate(([0], np.cumsum(known[self.pairs])))
+        a = np.minimum(self.at[starts], len(total) - 1)
+        b = np.clip(self.at[np.minimum(starts + n, len(self.at) - 1)] - 1, a, len(total) - 1)
+        return (total[b] - total[a]) / max(1, len(c) - 1)
+
+
+def align_soft(words, units, found, note=None):
     """words — [(слово, начало, конец, № куска)], found — первый проход → дополнительные находки в том же виде.
-    Занятые слова не трогаем, фразу ищем один раз, повторов не ищем."""
+    Занятые слова не трогаем, фразу ищем один раз, повторов не ищем. note(сделано, всего) — ход."""
     have = {f["unit"] for f in found}
     miss = []
     for u in units:
@@ -65,39 +90,40 @@ def align_soft(words, units, found):
         if busy[x]:
             e = x
         run_end[x] = e
-    heads = {}
-    for x, w in enumerate(wn):
-        if not busy[x] and len(w) > 3:
-            heads.setdefault(w[:4], []).append(x)
+    index, room = _Pairs(wn), np.array([not b for b in busy])
     chain = _anchors(found)
     nums = [c[0] for c in chain]
     ids = [m[0] for m in miss]
     cands = []
-    for uid, t, tw in miss:
+    for step, (uid, t, tw) in enumerate(miss):
+        if note:
+            note(step, len(miss))
         n, k, flat = len(tw), bisect_left(nums, uid), t.replace(' ', '')
         lo, hi = chain[k - 1][2] if k else 0, chain[k][1] if k < len(chain) else len(wn)
         free = [x for x in range(lo, hi) if not busy[x]] if chain else []
         lone = 0 < k < len(chain) and sum(nums[k - 1] < m < nums[k] for m in ids) == 1
         any_, place = (SOFT_ANY, SOFT_PLACE) if n > 3 else SOFT_SHORT
-        starts = set(free) if len(free) <= GAP_WORDS else set()
-        for q, w in enumerate(tw):                           # по общим словам — по всей записи
-            starts.update(x - q + d for x in heads.get(w[:4], ()) for d in (-1, 0, 1)) if len(w) > 3 else None
         sizes = sorted({max(1, n + d) for d in (-(n // 3), -(n // 6), -1, 0, 1, n // 6, n // 3)})
         in_place = lambda i, j: bool(chain) and lo <= i and j <= hi
         soft = SOFT_ONLY if lone and n > 3 and 0.6 <= len(free) / n <= 1.7 else place
-        # сначала окно обычной длины в каждом месте, потом разная длина — только в лучших местах
+        # лучшие места — на своём участке и по всей записи; точное сравнение — только для них
+        every = np.flatnonzero(room)
+        near = [np.array(free, dtype=np.int64)] if free else []
         rough = []
-        for i in starts:
-            if 0 <= i < len(wn) and not busy[i]:
+        for zone, least in [(z, 0.12) for z in near] + [(every, 0.35)]:
+            if not len(zone):
+                continue
+            q = index.score(flat, zone, n)
+            top = np.argsort(-q, kind='stable')[:TRY_PLACES * 3]
+            rough += [(q[x], int(zone[x])) for x in top if q[x] >= least]
+        picked = {}
+        for _q, i in rough:
+            if i not in picked:
                 j = min(i + n, run_end[i])
-                sm = SequenceMatcher(None, ''.join(wn[i:j]).replace(' ', ''), flat, autojunk=False)
-                need = (soft if in_place(i, j) else any_) - 0.12
-                if sm.real_quick_ratio() >= need and sm.quick_ratio() >= need:
-                    sc = sm.ratio()
-                    if sc >= need:
-                        rough.append((sc + (0.1 if in_place(i, j) else 0), i))
+                picked[i] = _ratio(' '.join(wn[i:j]), t) + (0.1 if in_place(i, j) else 0)
+        rough = [(sc, i) for i, sc in picked.items() if sc >= SOFT_ONLY - 0.12]
         best = []
-        for _s, i in sorted(rough, reverse=True)[:12]:
+        for _s, i in sorted(rough, reverse=True)[:TRY_SIZES]:
             for size in sizes:
                 j = i + size
                 if j > run_end[i]:

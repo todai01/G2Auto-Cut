@@ -117,3 +117,21 @@ def test_other_language_phrase_inside_sheet(studio, monkeypatch):
     words = [[(' что', 0, 1), (' то', 1, 2), (' непонятное', 2, 3)]]
     a._tts_mixed([('0001', None, 0)], words, 'ru')
     assert ''.join(w[0] for w in words[0]).split()[1] == 'қазақ'
+
+
+def test_matching_reports_progress_and_is_fast(api, monkeypatch):
+    """Сверка видна на экране (проценты растут до конца) и не зависает на нечёткой записи."""
+    import random
+    import time
+    random.seed(4)
+    voc = [''.join(random.choices(['ба', 'ве', 'до', 'ка', 'ли', 'мо', 'ну', 'ра', 'сы', 'те', 'шо', 'ин'], k=3)) for _ in range(300)]
+    units = [{"id": i, "text": ' '.join(random.choices(voc, k=18)), "lang": 'ru'} for i in range(100)]
+    said = [' '.join(w if random.random() > .45 else w[:2] + random.choice('аоуие') * 2 + w[4:] for w in u["text"].split()) for u in units]
+    pushes = []
+    monkeypatch.setattr(api, '_tts_push', pushes.append, raising=False)
+    st, t0 = stream(*said), time.time()
+    found = align_stream(st, units, note=api._tts_match_note(10, 60))
+    soft = align_soft(st, units, found, api._tts_match_note(60, 100))
+    assert time.time() - t0 < 15 and len(found) + len(soft) > 90
+    done = [p["done"] for p in pushes]
+    assert done and done == sorted(done) and done[-1] <= 100 and all(p["stage"] == 'match' and p["total"] == 100 for p in pushes)

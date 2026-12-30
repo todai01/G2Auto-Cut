@@ -35,7 +35,7 @@ from pydub.silence import detect_nonsilent
 
 from core import recent_projects
 from core.auto_check import (ASR_RATE, NEED_MODEL, NOISE_MAX_DBFS, NOISE_MIN_MS,
-                             SPEECH_MIN_SCORE, PACK_GAP_SEC, _lat_to_cyr, _norm, _ratio,
+                             SPEECH_MIN_SCORE, PACK_GAP_SEC, _lat_to_cyr, _norm, _ratio, _ratio_from,
                              fix_feature_size, mels_from_error, similarity)
 from core.num_words import synth_text
 from core.tts_match import align_soft
@@ -464,7 +464,7 @@ def _first_word_ok(word, first):
     return bool(word) and bool(first) and (word[:3] == first[:3] or _ratio(word, first) >= 0.6)
 
 
-def align_stream(words, units, expected=0):
+def align_stream(words, units, expected=0, note=None):
     """Ищет фразы таблицы в сплошном потоке распознанных слов — не важно,
     как запись разрезалась по паузам (фразы часто слипаются в один кусок).
     words: [(слово, начало_с, конец_с)] по всей записи.
@@ -484,23 +484,25 @@ def align_stream(words, units, expected=0):
         for q in (1, 2, 3):
             ends.setdefault(tuple(tw[-q:]), []).append((uid, t, n))
     longer = {uid: [(u2, t2, n2) for u2, t2, n2 in ends[tuple(t.split()[-min(3, n):])] if n2 > n + 2] for uid, t, n, _f in targets}
-    found, i, free = [], 0, 0
+    found, i, free, begins = [], 0, 0, {}
     while i < len(wn):
+        if note:
+            note(i, len(wn))
         cands = []
-        for uid, t, n, first in targets:
-            if not _first_word_ok(wn[i], first):
-                continue
+        if wn[i] not in begins:                              # слова повторяются — с чего они могут начинаться, считаем один раз
+            begins[wn[i]] = [x for x in targets if _first_word_ok(wn[i], x[3])]
+        for uid, t, n, first in begins[wn[i]]:
             best = (0.0, i + 1)
+            need = FIND_SCORE_SHORT if n <= 2 else FIND_SCORE
             for size in range(max(1, n - max(2, n // 10)), n + max(2, n // 10) + 1):
                 j = i + size
                 if j > len(wn):
                     break
                 if not end_word_ok(wn[i:j], t):
                     continue
-                sc = _ratio(' '.join(wn[i:j]), t)
+                sc = _ratio_from(' '.join(wn[i:j]), t, max(need, best[0]))
                 if sc > best[0] + 1e-9:
                     best = (sc, j)
-            need = FIND_SCORE_SHORT if n <= 2 else FIND_SCORE
             if best[0] >= need:
                 cands.append((best[0], best[1], uid, n))
         if not cands:
@@ -1800,6 +1802,17 @@ class TtsFlowMixin:
         self._tts_save()
         return {"status": "ok"}
 
+    def _tts_match_note(self, a, b):
+        """Ход сверки с таблицей на экран: этот шаг — от a до b процентов, не чаще 5 раз в секунду."""
+        last = {"t": 0.0}
+
+        def note(done, total):
+            now = time.time()
+            if now - last["t"] > 0.2:
+                last["t"] = now
+                self._tts_push({"stage": "match", "done": int(a + (b - a) * done / max(1, total)), "total": 100})
+        return note
+
     def _tts_mixed(self, pieces, words, lg, other=None):
         """В листе одного языка есть фразы на другом («Говорите по-русски?» по-казахски в «ТТС рус»): куски записи, где не нашлось
         своей фразы, сверяются в словах другого языка. other — уже распознанное; None — дослушать (только на видеокарте: там
@@ -1812,7 +1825,8 @@ class TtsFlowMixin:
         if not alien:
             return
         stream = self._tts_spoken([(*w[:3], k) for k, ws in enumerate(words) for w in ws], lg)
-        busy = {stream[x][3] for f in align_stream(stream, [u for u in st["units"] if self._tts_unit_lang(u["id"]) == lg])
+        busy = {stream[x][3] for f in align_stream(stream, [u for u in st["units"] if self._tts_unit_lang(u["id"]) == lg],
+                                                note=self._tts_match_note(0, 10))
                 for x in range(f["i"], f["j"])}
         rest = [k for k in range(len(pieces)) if k not in busy]
         if other is None:
@@ -1838,8 +1852,8 @@ class TtsFlowMixin:
             off = max(0, a - TTS_CUT_PAD_MS) / 1000.0
             stream += [(w, off + ws, off + we, k) for w, ws, we in words[k]]
         stream = self._tts_spoken(stream, lang)
-        found = align_stream(stream, units)
-        spans = self._tts_spans(stream, found + align_soft(stream, units, found))
+        found = align_stream(stream, units, note=self._tts_match_note(10, 60))
+        spans = self._tts_spans(stream, found + align_soft(stream, units, found, self._tts_match_note(60, 100)))
         return self._tts_cut_spans(audio, 0, stream, spans, raw_path, chunks_dir, first_n)
 
     def _tts_build_takes_multi(self, audio, pieces, words_by, units, chunks_dir, raw_path):
@@ -1854,10 +1868,12 @@ class TtsFlowMixin:
                 st_ += [(w, off + ws, off + we, k) for w, ws, we in words[k]]
             streams[lg] = self._tts_spoken(st_, lg)
         cands = []
-        for lg, stream in streams.items():
+        for q, (lg, stream) in enumerate(streams.items()):
+            step = 90 / len(streams)
+            note = lambda a, b: self._tts_match_note(10 + step * (q + a), 10 + step * (q + b))
             mine = [u for u in units if self._tts_unit_lang(u["id"]) == lg]
-            found = align_stream(stream, mine) if mine and stream else []
-            for f in found + (align_soft(stream, mine, found) if mine and stream else []):
+            found = align_stream(stream, mine, note=note(0, .6)) if mine and stream else []
+            for f in found + (align_soft(stream, mine, found, note(.6, 1)) if mine and stream else []):
                 t0, t1 = stream[f["i"]][1], stream[f["j"] - 1][2]
                 cands.append((f["score"], t0, t1, lg, f))
         taken = []                                          # лучшие находки без наложения по времени

@@ -149,6 +149,15 @@ def _ratio(a, b):
     return difflib.SequenceMatcher(None, a.replace(' ', ''), b.replace(' ', ''), autojunk=False).ratio()
 
 
+def _ratio_from(a, b, least):
+    """Как _ratio, но заведомо меньшее least не считается точно (0.0): грубая оценка сверху в десятки раз быстрее."""
+    a, b = a.replace(' ', ''), b.replace(' ', '')
+    if not a or not b:
+        return 0.0
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    return sm.ratio() if sm.real_quick_ratio() >= least and sm.quick_ratio() >= least else 0.0
+
+
 def similarity(heard, target):
     """Насколько распознанный текст похож на целевую фразу (0..1). Сравниваем
     и целиком, и с каждым «окном» из похожего числа слов — на случай, если в
