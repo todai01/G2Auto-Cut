@@ -76,6 +76,14 @@ def _head_cols(rows, want):
 EMPTY_STOP = 500                 # столько пустых строк подряд — дальше на листе ничего нет (только оформление)
 
 
+# строки-разделители внутри листа ТТС: «Ответ робота | Название», «Ответы после сброса» — группы, а не фразы
+TTS_HEAD = re.compile(r'(ответы? (робота|после сброса)|название( аудио| файла)?)')
+
+
+def is_tts_head(text, name=''):
+    return any(TTS_HEAD.fullmatch(' '.join(re.findall(r'\w+', str(v or '').lower()))) for v in (text, name))
+
+
 def sheet_rows(ws):
     """Строки листа без хвоста: Excel хранит и пустые оформленные строки — десятки тысяч, чтение на них зависало."""
     rows, last = [], 0
@@ -103,7 +111,7 @@ def vp_read(path, sheets=None):
         if re.search(r'ттс|tts', title.lower()):
             (ct, cn), head = _head_cols(rows, [('ответ робота', 1), ('назван', 2)])
             got = [(r + 1, ' '.join(str(cell(row, ct)).split()), str(cell(row, cn)).strip()) for r, row in enumerate(rows) if r > head]
-            tts.append({"sheet": title, "lang": lang, "rows": [x for x in got if vp_norm(x[1])]})
+            tts.append({"sheet": title, "lang": lang, "rows": [x for x in got if vp_norm(x[1]) and not is_tts_head(x[1], x[2])]})
             continue
         cols, head = _head_cols(rows, [('ответ робота', 4), ('после сброса', 6)])
         cells = [(f"{get_column_letter(c + 1)}{r + 1}", str(cell(row, c))) for r, row in enumerate(rows) if r > head for c in cols if cell(row, c)]

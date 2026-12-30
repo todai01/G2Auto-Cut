@@ -1507,7 +1507,19 @@ class TtsFlowMixin:
                     return res
             st["v"] = TTS_STATE_VERSION
             self._tts_save()
+        self._tts_script_refresh()
         return self.tts_state()
+
+    def _tts_script_refresh(self):
+        """Книгу сценария читала прежняя версия (считала фразами строки-разделители) — перечитать; дубли остаются при своих фразах."""
+        from core.tts_script import SCRIPT_VER
+        st = self._tts()
+        if not st.get("script") or st["script"].get("ver", 1) >= SCRIPT_VER or not os.path.exists(st.get("excel_path") or ''):
+            return
+        index = st.get("index", 0)
+        if not self.tts_load_excel(st["excel_path"], st.get("sheet")).get("error"):
+            st["index"] = min(index, max(0, len(st["takes"]) - 1))
+            self._tts_save()
 
     LOST_KEYS = ("raw", "orig", "start_ms", "clips", "clips_orig", "edit", "lanes")
 

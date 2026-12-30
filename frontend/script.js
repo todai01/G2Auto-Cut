@@ -8086,9 +8086,10 @@ let isProcessing = false;
         // Книга сценария разобрана: сколько цельных, сколько с переменной, чего из скелета нет в ТТС.
         function ttsScriptHTML(st) {
             let s = st.script, two = Object.keys(s.langs).length > 1, w = (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c}`;
+            let all = s.whole + s.pieces, total = `<br><br>Всего аудио: <b>${all}</b>${(s.count || []).length > 1 ? ` <span class="tts-dim">= ${s.count.map(([t, n]) => `${escapeHtml(t)} ${n}`).join(' + ')}</span>` : ''}`;
             let rows = Object.entries(s.langs).map(([lg, x]) => `<tr>${two ? `<td>${lg.toUpperCase()}</td>` : ''}<td><b>${x.whole}</b> цельных</td><td><b>${x.chains}</b> с переменной · ${w(x.pieces, 'кусочек', 'кусочка', 'кусочков')}</td></tr>`).join('');
             let miss = s.miss.length ? `<br>Нет в ТТС: <b>${s.miss.length}</b> <span class="tts-dim">${s.miss.slice(0, 4).map(m => `«${escapeHtml(m.text)}» (${escapeHtml(m.sheet)}, ${m.cell})`).join('; ')}${s.miss.length > 4 ? '…' : ''}</span>` : '';
-            return `<b>Таблица разобрана</b><table class="st-split">${rows}</table>${miss}${s.warn.map(x => `<br><span class="tts-dim">${escapeHtml(x)}</span>`).join('')}
+            return `<b>Таблица разобрана</b>${total}<table class="st-split">${rows}</table>${miss}${s.warn.map(x => `<br><span class="tts-dim">${escapeHtml(x)}</span>`).join('')}
                 ${st.moved ? `<br><span class="tts-dim">Готовые кусочки перенесены из «Проверенные» в «Фразы_Переменные»: ${st.moved}</span>` : ''}`;
         }
 
@@ -8299,7 +8300,6 @@ let isProcessing = false;
             if (!res || res.error === 'cancel') return;
             if (res.job && res.error) { stJobShow(); return; }        // распознаётся прежняя запись — её ход и показываем
             if (res.error) { showBeautifulAlert('⚠️ ' + escapeHtml(res.error)); return; }
-            if (lang) ttsRailLang(lang);                              // дальше работаем с этим языком: второй не краснеет «нет записи»
             stJobStep({ stage: 'cut', job: res.job });
         }
 
@@ -8439,7 +8439,7 @@ let isProcessing = false;
         })();
 
         // Лента по языку (таблица на двух языках): RU / KZ / все. Дубли без фразы — в любом.
-        let ttsRailLg = (() => { try { return localStorage.getItem('gvox_tts_raillg') || 'all'; } catch (e) { return 'all'; } })();
+        let ttsRailLg = (() => { try { return localStorage.getItem('gvox_tts_raillg2') || 'all'; } catch (e) { return 'all'; } })();
         const ttsTwoLangs = () => tts && new Set(tts.units.filter(u => u.kind !== 'value').map(u => u.lg)).size > 1;
         // И по виду: цельные / переменные (кусочки фраз с переменной). Все списки и переходы идут через ttsLgOk.
         let ttsRailKind = (() => { try { return localStorage.getItem('gvox_tts_railkind') || 'all'; } catch (e) { return 'all'; } })();
@@ -8461,7 +8461,7 @@ let isProcessing = false;
         }
         function ttsRailLang(lg) {
             ttsRailLg = lg;
-            try { localStorage.setItem('gvox_tts_raillg', lg); } catch (e) {}
+            try { localStorage.setItem('gvox_tts_raillg2', lg); } catch (e) {}
             ttsRenderRail();
         }
 

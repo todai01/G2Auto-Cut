@@ -188,3 +188,56 @@ def test_excel_progress_and_empty_tail(api, table, tmp_path, monkeypatch):
     assert any('Читаю лист' in p.get("text", '') for p in pushes) and any('цельные' in p.get("text", '') and p["total"] for p in pushes)
     (tmp_path / 'битая.xlsx').write_bytes(b'x')
     assert api.tts_load_excel(str(tmp_path / 'битая.xlsx'))["error"] and pushes[-1] == {"stage": 'excel', "end": True}
+
+
+@pytest.fixture
+def grouped(table, tmp_path):
+    """Лист ТТС как у пользователя: группы «Ответ робота» и «Ответы после сброса», одна строка без названия."""
+    wb = openpyxl.load_workbook(table)
+    for t, name in (('ТТС рус', 'Повторно звоним вам.'), ('ТТС каз', 'Қайта хабарласып тұрмыз.')):
+        ws = wb[t]
+        ws.append(['', 'Ответы после сброса', 'Название'])
+        ws.append(['', name, 'ord_sbros_' + ('ru' if 'рус' in t else 'kz')])
+        ws.append(['', 'Ответ после сброса', ''])
+        ws.append(['', 'ОТВЕТ РОБОТА', 'название'])
+    wb['ТТС рус'].append(['', 'Текст без названия', ''])
+    path = tmp_path / 'группы.xlsx'
+    wb.save(path)
+    return str(path)
+
+
+def test_total_is_all_named_rows_of_both_languages(grouped):
+    sh = parse_tts_workbook(grouped)["phrase_sheets"][0]
+    ru, kz = len(TTS_RU) + len(EXTRA_RU) - 1 + 1, len(TTS_KZ) + 1          # одна строка в EXTRA_RU повторена дословно
+    s = sh["script"]
+    assert s["count"] == [['ТТС рус', ru], ['ТТС каз', kz]] and len(sh["units"]) == ru + kz == s["whole"] + s["pieces"]
+    texts = {u["text"].lower() for u in sh["units"]}
+    assert not texts & {'ответ робота', 'ответы после сброса', 'ответ после сброса', 'текст без названия'}
+    assert any('Без названия, не в счёт: 1' in w for w in s["warn"]) and any('один раз: 1' in w for w in s["warn"])
+
+
+def test_old_project_is_recounted_on_open(api, grouped, tmp_path):
+    """Проект, где разделители посчитаны фразами: при открытии таблица перечитывается, дубль остаётся при своей фразе."""
+    a, wd = api, str(tmp_path / 'Проект')
+    os.makedirs(os.path.join(wd, 'Чанки'))
+    a._tts()["work_dir"] = wd
+    U = a.tts_load_excel(grouped)["units"]
+    n, uid = len(U), next(u["id"] for u in U if u["name"] == 'ord_kz_da_1_2')
+    st = a._tts()
+    head = {**U[0], "name": 'фраза_0001', "text": 'Ответ робота', "row": 1, "kind": 'phrase', "chain": None}
+    st["units"] = [head] + [{**u, "id": u["id"] + 1} for u in st["units"]]   # как разобрала прежняя версия
+    st["units"][0]["id"] = 0
+    st["script"].pop("ver")
+    wav(os.path.join(wd, 'Чанки', '0001.wav'), 'а')
+    st["takes"] = [{"file": 'Чанки/0001.wav', "unit": uid + 1, "ms": 1, "start_ms": 0, "chunk": 1}]
+    a._tts_save()
+    r = a.tts_open_project(wd)
+    assert len(r["units"]) == n and r["units"][r["takes"][0]["unit"]]["name"] == 'ord_kz_da_1_2' and r["script"]["ver"] == S.SCRIPT_VER
+
+
+def test_home_strip_language_not_recorded_is_not_missing(st_script):
+    from core.home import project_cells
+    a, wd, U = st_script
+    a._tts_save()
+    cells = {n: c for _i, n, c in project_cells(wd)}
+    assert cells['ord_ru_da_1_1'] == 'f' and cells['ord_ru_da_1_3'] == 's' and cells['ord_ru_bye'] == 'm' and cells['ord_kz_da_1_1'] == 'e'

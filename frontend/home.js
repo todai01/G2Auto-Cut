@@ -249,7 +249,7 @@ function homeCells(p) {
     let n = p.cells.length, step = Math.max(1, Math.ceil(n / HOME_MAX_CELLS)), out = [];
     for (let i = 0; i < n; i += step) {
         let part = p.cells.slice(i, i + step), best = 's';
-        for (let c of ['f', 'm']) if (part.split(c).length > part.split(best).length) best = c;
+        for (let c of ['e', 'f', 'm']) if (part.split(c).length > part.split(best).length) best = c;
         out.push({ c: best, i, n: part.length });
     }
     return out;

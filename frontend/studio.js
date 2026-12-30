@@ -74,9 +74,14 @@ function stLeft(sec) {
     let m = Math.round(sec / 60);
     return m < 1 ? 'осталось меньше минуты' : m < 60 ? `осталось ≈ ${m} мин` : `осталось ≈ ${Math.floor(m / 60)} ч ${m % 60} мин`;
 }
+function stFoundText(st) {                       // считаем по языкам, запись которых нарезана
+    let us = st.units.filter(ttsIsTableUnit), has = u => (u.takes || []).length || u.saved, lg = new Set(us.filter(u => (u.takes || []).length).map(u => u.lg));
+    us = us.filter(u => lg.has(u.lg));
+    return `Найдено фраз: ${us.filter(has).length} из ${us.length}`;
+}
 // Закончилось: из меню это видно по карточке «Готово», в Студии — сразу дубли.
 function stJobEnd(st) {
-    stJob = st && stJob && !isShown('stage4-tts') ? { ...stJob, done: true, pct: 100, left: '', text: `Найдено фраз: ${st.stats.units - st.stats.missing} из ${st.stats.units}` } : null;
+    stJob = st && stJob && !isShown('stage4-tts') ? { ...stJob, done: true, pct: 100, left: '', text: stFoundText(st) } : null;
     stJobRender();
     if (isShown('stage1-loading')) { homeSt.projKey = ''; loadMenuRecent(); }          // карточка проекта — с новыми дублями
 }
@@ -112,8 +117,17 @@ async function stJobAsk() {
 function stGroupState(g) {
     let u = ttsUnit(g.unit) || {};
     if (u.saved || g.takes.some(t => t.unit_saved)) return 's';
-    if (!g.takes.length) return tts.takes.length ? 'm' : 'e';
+    if (!g.takes.length) return stHeardLang(u.lg) ? 'm' : 'e';           // язык ещё не записывали — не «нет записи», а просто впереди
     return ttsGroupRep(g.takes).status === 'doubt' ? 'd' : 'f';
+}
+// Языки, запись которых уже нарезана.
+let stLgFor = null, stLgSet = new Set();
+function stHeardLang(lg) {
+    if (stLgFor !== tts.takes) {
+        stLgFor = tts.takes;
+        stLgSet = new Set(tts.takes.map(t => t.unit !== null && ttsUnit(t.unit) ? ttsUnit(t.unit).lg : t.lg || '*'));
+    }
+    return stLgSet.has(lg) || stLgSet.has('*') || (stLgSet.size > 0 && !ttsTwoLangs());
 }
 const stRow = u => typeof u.row === 'number' ? u.row : u.id + 1;
 const ST_LABEL = { m: 'нет записи', d: 'проверить', s: '', f: '', e: '' };
@@ -249,8 +263,10 @@ function stFiltersRender(st) {
     stSet(stEl('ttsRailBar'), !tts.loaded ? '' : ['none', 'all'].includes(ttsRailF)
         ? `<button type="button" class="is-on" onclick="ttsRailFilter('found')" title="Вернуться к таблице">${ttsRailF === 'none' ? 'Дубли без фразы' : 'Все дубли'} <b>${ttsRailF === 'none' ? loose : tts.takes.length}</b> <i>&times;</i></button>`
         : b('found', 'Все', st.size) + (n.m || ttsRailF === 'miss' ? b('miss', 'Нет записи', n.m, 'is-m') : '') + (n.d || ttsRailF === 'doubt' ? b('doubt', 'Проверить', n.d, 'is-d') : '') + (auto || ttsRailF === 'auto' ? b('auto', 'Авто', auto, 'is-a') : ''));
-    stSet(stEl('stLangs'), ttsTwoLangs() ? [['all', 'Все'], ['ru', 'RU'], ['kz', 'KZ']].map(([k, l]) =>
-        `<button type="button" class="${ttsRailLg === k ? 'is-on' : ''}" onclick="ttsRailLang('${k}')">${l}</button>`).join('') : '');
+    let L = { all: 0, ru: 0, kz: 0 };
+    if (ttsTwoLangs()) tts.units.forEach(u => { if (ttsIsTableUnit(u)) { L.all++; L[u.lg]++; } });
+    stSet(stEl('stLangs'), L.all ? [['all', 'RU + KZ'], ['ru', 'RU'], ['kz', 'KZ']].map(([k, l]) =>
+        `<button type="button" class="${ttsRailLg === k ? 'is-on' : ''}" onclick="ttsRailLang('${k}')">${l} <b>${L[k]}</b></button>`).join('') : '');
     stEl('stLooseN').textContent = loose || ''; stEl('stAllN').textContent = tts.takes.length || '';
     document.querySelectorAll('[data-railf]').forEach(x => x.classList.toggle('is-on', x.dataset.railf === ttsRailF));
     stEl('stAuto').style.display = tts.takes.length && stIsCut() ? '' : 'none';
@@ -296,7 +312,7 @@ function ttsRenderStats() {
 function ttsRailOrder() {
     if (['found', 'miss', 'doubt'].includes(ttsRailF)) {
         let only = ST_FILTERS[ttsRailF];
-        return ttsTableGroups().filter(g => g.takes.length || !(ttsUnit(g.unit) || {}).saved).filter(g => !only || stGroupState(g) === only)
+        return ttsTableGroups().filter(g => g.takes.length || !(ttsUnit(g.unit) || {}).saved && stGroupState(g) !== 'e').filter(g => !only || stGroupState(g) === only)
             .map(g => ({ unit: g.unit, rep: g.takes.length ? ttsGroupRep(g.takes) : null, takes: g.takes }));     // rep null — «нет записи»
     }
     return (ttsRailF === 'auto' ? ttsAutoTakes() : tts.takes.filter(x => (ttsRailF === 'all' || ttsTakeLoose(x)) && ttsLgOk(x.unit)))

@@ -17,7 +17,7 @@ def _wavs(folder):
 
 
 def project_cells(path):
-    """Фразы таблицы по порядку: [(номер фразы, название, 's' сохранена / 'f' найдена / 'm' нет записи)]. Папки читаются по одному разу."""
+    """Фразы таблицы по порядку: [(номер фразы, название, 's' сохранена / 'f' найдена / 'm' нет записи / 'e' этот язык ещё не записывали)]. Папки читаются по одному разу."""
     with open(os.path.join(path, TTS_STATE_FILE), 'r', encoding='utf-8') as f:
         st = json.load(f)
     found = {t.get("unit") for t in st.get("takes") or [] if not t.get("rejected")}
@@ -28,8 +28,9 @@ def project_cells(path):
         if d not in dirs:
             dirs[d] = _wavs(d)
         return f"{name}.wav".lower() in dirs[d]
-    out = []
-    for u in st.get("units") or []:
+    out, units = [], st.get("units") or []
+    heard = {units[i].get("lang") for i in found if i is not None and i < len(units)}      # языки, запись которых уже нарезана
+    for u in units:
         if u.get("kind") == 'value' or u.get("tiers"):
             continue
         name = u["name"]
@@ -37,7 +38,8 @@ def project_cells(path):
             saved = has(name, TTS_VAR_DIR, u["subdir"]) if u.get("subdir") else has(name, TTS_VAR_DIR) or has(name, TTS_DONE_DIR)
         else:
             saved = has(name, TTS_DONE_DIR)
-        out.append((u["id"], name, 's' if saved else 'f' if u["id"] in found else 'm'))
+        out.append((u["id"], name, 's' if saved else 'f' if u["id"] in found else
+                    'e' if st.get("script") and u.get("lang") not in heard else 'm'))
     return out
 
 

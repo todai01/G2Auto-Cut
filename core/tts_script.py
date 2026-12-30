@@ -17,6 +17,7 @@ from core.var_phrases import (VP_BUCKET, VP_FILE, VP_JOIN_MS, VP_PAUSE_MS, VarPh
 from utils.wav_io import segment_to
 
 SCRIPT_SHEET = 'ТТС'
+SCRIPT_VER = 2              # 2: строки-разделители и строки без названия — не фразы; старый разбор перечитывается при открытии проекта
 _END = re.compile(r'[.!?…]["»)\s]*$')
 
 
@@ -36,22 +37,25 @@ def script_sheet(path, sheets=None, note=None):
             s["lang"] = 'kz' if re.search('[әғқңөұүһі]', ' '.join(r[1] for r in s["rows"]).lower()) else 'ru'
     phrases, warn = vp_build(book, note)
     warn = [w for w in warn if 'нет фраз с переменными' not in w]
-    units, at, seen, no_name, twice = [], {}, {}, 0, set()
+    units, at, seen, no_name, twice, same, count = [], {}, {}, [], set(), 0, []
     for s in sorted(book["tts"], key=lambda s: s["lang"] == 'kz'):
+        first = len(units)
         for row, text, name in s["rows"]:
             name = clean_name(re.sub(r'\.(wav|mp3|m4a|ogg|flac)$', '', name, flags=re.I))
             if not name:
-                no_name += 1
-                name = f"фраза_{row:04d}"                          # как в обычной таблице: в аудите видно «нет названия»
+                no_name.append(f"{s['sheet']}, строка {row} — «{text[:40]}{'…' if len(text) > 40 else ''}»")
+                continue                                           # без названия — это не аудио
             key = (name.lower(), vp_norm(text))
             if key in seen:                                        # та же строка второй раз
                 at[(s["sheet"], row)] = seen[key]
+                same += 1
                 continue
             if any(k[0] == key[0] for k in seen):
                 twice.add(name)
             uid = seen[key] = at[(s["sheet"], row)] = len(units)
             units.append({"id": uid, "kind": 'phrase', "name": name, "text": text, "role": None, "row": row, "vars": [],
                           "var_before": None, "var_after": None, "chain": None, "lang": s["lang"], "inline": None})
+        count.append([s["sheet"], len(units) - first])
     chains, miss = [], []
 
     def add(seq, lang, sheet, cell, own=None):
@@ -122,14 +126,16 @@ def script_sheet(path, sheets=None, note=None):
 
     pieces = sum(u["kind"] == 'piece' for u in units)
     if no_name:
-        warn.append(f"Строк ТТС без названия файла: {no_name}.")
+        warn.append(f"Без названия, не в счёт: {len(no_name)} ({'; '.join(no_name[:3])}{'…' if len(no_name) > 3 else ''}).")
+    if same:
+        warn.append(f"Одинаковые строки (тот же текст и название) посчитаны один раз: {same}.")
     if twice:
         warn.append(f"Одно название у разных фраз: {', '.join(sorted(twice)[:5])}{'…' if len(twice) > 5 else ''} — файлы перезапишут друг друга.")
     langs = {lg: {"whole": sum(u["kind"] == 'phrase' and u["lang"] == lg for u in units),
                   "pieces": sum(u["kind"] == 'piece' and u["lang"] == lg for u in units),
                   "chains": sum(c["lang"] == lg and not c.get("extra") for c in chains)} for lg in ('ru', 'kz') if any(u["lang"] == lg for u in units)}
     return {"title": SCRIPT_SHEET, "lang": units[0]["lang"], "units": units, "chains": chains, "lines": [], "var_keys": [], "mark_cols": {},
-            "head_row": 1, "script": {"whole": len(units) - pieces, "pieces": pieces, "chains": sum(not c.get("extra") for c in chains), "langs": langs, "warn": warn,
+            "head_row": 1, "script": {"ver": SCRIPT_VER, "count": count, "whole": len(units) - pieces, "pieces": pieces, "chains": sum(not c.get("extra") for c in chains), "langs": langs, "warn": warn,
                                       "miss": miss, "skeletons": [s["sheet"] for s in book["skeletons"]], "tts": [s["sheet"] for s in book["tts"]]}}
 
 
