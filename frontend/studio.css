@@ -335,3 +335,13 @@ html[data-theme="light"] .st .st-sv{ color: #fff; }
 .st-split td{ padding: 7px 14px; text-align: left; color: var(--text-dim); border-top: 1px solid var(--line); white-space: nowrap; }
 .st-split tr:first-child td{ border-top: 0; }
 .st-split b{ color: var(--text); }
+
+/* таблица читается — окно поверх любого экрана */
+.st-xl{ position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: rgba(0, 0, 0, .42); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s; }
+.st-xl.is-on{ opacity: 1; visibility: visible; }
+.st-xl > div{ width: min(440px, 80vw); padding: 28px 30px 26px; box-sizing: border-box; border-radius: 20px; background: var(--panel); box-shadow: var(--shadow-pop); text-align: center; }
+.st-xl b{ display: block; font-size: 17px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-xl p{ height: 6px; margin: 20px 0 14px; border-radius: 3px; background: var(--fill-hi); overflow: hidden; }
+.st-xl i{ display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #5b8cff, #2dd4b0); transform-origin: left; transition: transform .15s; }
+.st-xl.is-wait i{ width: 35%; transform: none !important; animation: stWait 1.3s ease-in-out infinite; }
+.st-xl span{ display: block; color: var(--text-dim); font-size: 15px; font-variant-numeric: tabular-nums; }

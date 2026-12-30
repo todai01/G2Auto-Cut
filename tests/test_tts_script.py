@@ -167,3 +167,24 @@ def test_second_language_recording_keeps_first(st_script, monkeypatch, tmp_path)
     assert now['0001.wav'] == ru['0001.wav'] and all(os.path.exists(os.path.join(wd, t["file"])) for t in T)
     n = len(T)
     assert a._tts_cut_and_check(raw, 'kz') == {"status": 'ok'} and len(a._tts()["takes"]) == n        # заново — заменяются только KZ
+
+
+def test_excel_progress_and_empty_tail(api, table, tmp_path, monkeypatch):
+    """Чтение таблицы видно на экране: первый шаг — сразу, последний — «конец» (и при ошибке); пустые оформленные строки не читаются."""
+    wb = openpyxl.load_workbook(table)
+    fill = openpyxl.styles.PatternFill('solid', fgColor='FFFF00')
+    for ws in wb.worksheets:
+        ws.cell(30000, 5).fill = fill
+    wb.save(tmp_path / 'хвост.xlsx')
+    pushes, seen = [], []
+    monkeypatch.setattr(api, '_tts_push', lambda p: pushes.append(p), raising=False)
+    from core import var_phrases as V
+    real = V.sheet_rows
+    monkeypatch.setattr(V, 'sheet_rows', lambda ws: (lambda r: (seen.append(len(r)), r)[1])(real(ws)))
+    r = api.tts_load_excel(str(tmp_path / 'хвост.xlsx'))
+    assert r["script"]["chains"] == 6 and max(seen) < 40                    # каждый лист — один раз и без хвоста
+    assert len(seen) == 4
+    assert all(p["stage"] == 'excel' for p in pushes) and pushes[0]["file"] == 'хвост.xlsx' and pushes[-1] == {"stage": 'excel', "end": True}
+    assert any('Читаю лист' in p.get("text", '') for p in pushes) and any('цельные' in p.get("text", '') and p["total"] for p in pushes)
+    (tmp_path / 'битая.xlsx').write_bytes(b'x')
+    assert api.tts_load_excel(str(tmp_path / 'битая.xlsx'))["error"] and pushes[-1] == {"stage": 'excel', "end": True}

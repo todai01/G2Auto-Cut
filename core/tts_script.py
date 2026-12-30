@@ -24,9 +24,9 @@ def is_script_title(title):
     return bool(re.search(r'ттс|tts', str(title or '').lower()))
 
 
-def script_sheet(path):
+def script_sheet(path, sheets=None, note=None):
     """Книга сценария → один лист фраз Студии (RU, потом KZ) или None, если листы ТТС на такие не похожи."""
-    book = vp_read(path)
+    book = vp_read(path, sheets)
     rows = [x for s in book["tts"] for x in s["rows"]]
     named = [x for x in rows if x[2] and ' ' not in x[2].strip()]
     if not rows or len(named) < len(rows) * 0.5:
@@ -34,7 +34,7 @@ def script_sheet(path):
     for s in book["tts"]:                                          # язык в названии листа не указан — по буквам
         if not s["lang"]:
             s["lang"] = 'kz' if re.search('[әғқңөұүһі]', ' '.join(r[1] for r in s["rows"]).lower()) else 'ru'
-    phrases, warn = vp_build(book)
+    phrases, warn = vp_build(book, note)
     warn = [w for w in warn if 'нет фраз с переменными' not in w]
     units, at, seen, no_name, twice = [], {}, {}, 0, set()
     for s in sorted(book["tts"], key=lambda s: s["lang"] == 'kz'):

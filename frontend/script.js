@@ -8307,6 +8307,7 @@ let isProcessing = false;
         // Python шлёт сюда ход нарезки и распознавания.
         function ttsProgress(p) {
             if (!p) return;
+            if (p.stage === 'excel') { stExcelStep(p); return; }
             if (['cut', 'model', 'save', 'asr'].includes(p.stage)) stJobStep(p);
             else if (p.stage === 'error') {
                 stJobEnd();

@@ -197,32 +197,39 @@ def _free_sums_sheet(title, rows):
             "free_phrases": sorted({' '.join(c["words"]) for p in grid["phrases"] for c in p["cells"] if not c.get("num")})}
 
 
-def parse_tts_workbook(path):
-    """Разбирает таблицу. {phrase_sheets: [...], var_sheets: {...}}."""
+def parse_tts_workbook(path, note=None):
+    """Разбирает таблицу. {phrase_sheets: [...], var_sheets: {...}}. note(что делаем, сделано, всего) — ход для экрана."""
+    from core.var_phrases import sheet_rows
+    note = note or (lambda text, done=0, total=0: None)
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    sheets, var_sheets = [], {}
-    for ws in wb.worksheets:
-        rows = [r for r in ws.iter_rows(values_only=True)]
-        if not rows:
+    book, sheets, var_sheets = [], [], {}
+    for k, ws in enumerate(wb.worksheets):
+        note(f"Читаю лист «{ws.title}»", k, len(wb.worksheets))
+        book.append((ws.title, sheet_rows(ws)))
+    wb.close()
+    heads = {t: next((i for i, r in enumerate(rows[:10]) if any(_text_tag(_tag(c)) for c in r)), None) for t, rows in book}
+    script, used = None, set()
+    if any(re.search(r'ттс|tts', t.lower()) and heads[t] is None for t, _r in book):
+        from core.tts_script import script_sheet             # книга сценария: скелет + «ТТС рус / каз» — один список фраз
+        script = script_sheet(path, book, lambda n, m: note("Делю на цельные и переменные", n, m))
+        used = set(script["script"]["skeletons"] + script["script"]["tts"]) if script else used
+    for title, rows in book:
+        if not rows or title in used:
             continue
-        head_idx = None
-        for i, r in enumerate(rows[:10]):
-            if any(_text_tag(_tag(c)) for c in r):
-                head_idx = i
-                break
+        head_idx = heads[title]
         if head_idx is not None:
-            sheets.append(_parse_phrase_sheet(ws.title, rows, head_idx))
+            sheets.append(_parse_phrase_sheet(title, rows, head_idx))
             continue
         head = rows[0]
         cols = [(c, _tag(h)) for c, h in enumerate(head) if _tag(h)]
         if not cols:
             auto = _auto_head(rows)                    # без шапки: A — фразы, B — имена аудио
             if auto:
-                sh = _parse_phrase_sheet(ws.title, rows, auto[1], head=auto[0])
+                sh = _parse_phrase_sheet(title, rows, auto[1], head=auto[0])
                 sh["auto_head"] = True
                 sheets.append(sh)
                 continue
-            free = _free_sums_sheet(ws.title, rows)    # свободная таблица сумм (как в «Разборе записи сумм»)
+            free = _free_sums_sheet(title, rows)    # свободная таблица сумм (как в «Разборе записи сумм»)
             if free and 'sum_ru' not in var_sheets:
                 var_sheets['sum_ru'] = free
             continue
@@ -253,17 +260,9 @@ def parse_tts_workbook(path):
                 if s not in seen_by[key]:
                     seen_by[key].add(s)
                     order.append([key, s, ri])
-        var_sheets[_tag(ws.title) or ws.title.strip().lower()] = {
-            "title": ws.title, "label": var_label(_tag(ws.title) or ws.title), "categories": cats, "order": order}
-    titles = [ws.title for ws in wb.worksheets]
-    wb.close()
-    tagged = {s["title"] for s in sheets if not s.get("auto_head")}
-    if any(re.search(r'ттс|tts', t.lower()) and t not in tagged for t in titles):
-        from core.tts_script import script_sheet             # книга сценария: скелет + «ТТС рус / каз» — один список фраз
-        script = script_sheet(path)
-        if script:
-            return {"phrase_sheets": [script], "var_sheets": var_sheets}
-    return {"phrase_sheets": sheets, "var_sheets": var_sheets}
+        var_sheets[_tag(title) or title.strip().lower()] = {
+            "title": title, "label": var_label(_tag(title) or title), "categories": cats, "order": order}
+    return {"phrase_sheets": [script] if script else sheets, "var_sheets": var_sheets}
 
 
 def _lang_mark(v):
@@ -1104,13 +1103,32 @@ class TtsFlowMixin:
         path = picked if isinstance(picked, str) else picked[0]
         return self.tts_load_excel(path)
 
+    def _tts_excel_note(self, path):
+        """Ход чтения таблицы — на экран («stage»: 'excel'), не чаще 8 раз в секунду; новое действие — сразу."""
+        last = {"t": 0.0, "text": None}
+
+        def note(text, done=0, total=0):
+            now = time.time()
+            if text != last["text"] or now - last["t"] > 0.12:
+                last.update(t=now, text=text)
+                self._tts_push({"stage": "excel", "file": os.path.basename(path), "text": text, "done": done, "total": total})
+        note("Открываю таблицу")
+        return note
+
     def tts_load_excel(self, path, sheet=None):
         if self._tts_job_error():
             return self._tts_job_error()
         try:
-            parsed = parse_tts_workbook(path)
+            return self._tts_load_excel(path, sheet, self._tts_excel_note(path))
+        finally:
+            self._tts_push({"stage": "excel", "end": True})
+
+    def _tts_load_excel(self, path, sheet, note):
+        try:
+            parsed = parse_tts_workbook(path, note)
         except Exception as e:
             return {"error": f"Не удалось прочитать таблицу «{os.path.basename(path)}».\n\n{e}"}
+        note("Сверяю с проектом")
         sheets = parsed["phrase_sheets"]
         if not sheets and parsed["var_sheets"]:
             lm = next((re.search(r'_(ru|kz|kk)$', k) for k in parsed["var_sheets"] if re.search(r'_(ru|kz|kk)$', k)), None)

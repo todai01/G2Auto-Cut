@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import time
+from collections import Counter
 
 import numpy as np
 import webview
@@ -72,20 +73,37 @@ def _head_cols(rows, want):
     return [d for _k, d in want], -1
 
 
-def vp_read(path):
-    """Книга → {"skeletons": [{sheet, lang, cells: [(адрес, текст)]}], "tts": [{sheet, lang, rows: [(строка, текст, название)]}]}."""
+EMPTY_STOP = 500                 # столько пустых строк подряд — дальше на листе ничего нет (только оформление)
+
+
+def sheet_rows(ws):
+    """Строки листа без хвоста: Excel хранит и пустые оформленные строки — десятки тысяч, чтение на них зависало."""
+    rows, last = [], 0
+    for r in ws.iter_rows(values_only=True):
+        rows.append(r)
+        if any(v is not None and v != '' for v in r):
+            last = len(rows)
+        elif len(rows) - last >= EMPTY_STOP:
+            break
+    return rows[:last]
+
+
+def vp_read(path, sheets=None):
+    """sheets — уже прочитанные листы [(название, строки)]. Книга → {"skeletons": [{sheet, lang, cells: [(адрес, текст)]}], "tts": [{sheet, lang, rows: [(строка, текст, название)]}]}."""
     import openpyxl
     from openpyxl.utils import get_column_letter
-    wb = openpyxl.load_workbook(path, data_only=True)
+    if sheets is None:
+        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+        sheets = [(ws.title, sheet_rows(ws)) for ws in wb.worksheets]
+        wb.close()
     skel, tts = [], []
-    for ws in wb.worksheets:
-        rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    for title, rows in sheets:
         cell = lambda row, c: row[c] if c < len(row) and row[c] is not None else ''
-        lang = vp_lang(ws.title)
-        if re.search(r'ттс|tts', ws.title.lower()):
+        lang = vp_lang(title)
+        if re.search(r'ттс|tts', title.lower()):
             (ct, cn), head = _head_cols(rows, [('ответ робота', 1), ('назван', 2)])
             got = [(r + 1, ' '.join(str(cell(row, ct)).split()), str(cell(row, cn)).strip()) for r, row in enumerate(rows) if r > head]
-            tts.append({"sheet": ws.title, "lang": lang, "rows": [x for x in got if vp_norm(x[1])]})
+            tts.append({"sheet": title, "lang": lang, "rows": [x for x in got if vp_norm(x[1])]})
             continue
         cols, head = _head_cols(rows, [('ответ робота', 4), ('после сброса', 6)])
         cells = [(f"{get_column_letter(c + 1)}{r + 1}", str(cell(row, c))) for r, row in enumerate(rows) if r > head for c in cols if cell(row, c)]
@@ -93,7 +111,7 @@ def vp_read(path):
         if cells:
             if not lang:                                       # язык в названии не указан — по казахским буквам
                 lang = 'kz' if re.search('[әғқңөұүһі]', ' '.join(t for _a, t in cells).lower()) else 'ru'
-            skel.append({"sheet": ws.title, "lang": lang, "cells": cells})
+            skel.append({"sheet": title, "lang": lang, "cells": cells})
     return {"skeletons": skel, "tts": tts}
 
 
@@ -130,12 +148,17 @@ class _Tts:
         if out:
             return out
         marks = lambda s: (re.findall(r'\d+', s), sorted(w for w in s.split() if w in ('не', 'нет', 'ни', 'без', 'емес', 'жоқ')))
-        best = []
+        best, mine, letters = [], marks(k), Counter(k)
         for i, r in enumerate(self.rows):
-            if marks(k) != marks(r["norm"]):                   # другое число или потерянное «не» — это другая фраза
+            n, both = len(r["norm"]), len(k) + len(r["norm"])
+            if 2 * min(len(k), n) < VP_SIM * both:             # длина не та — похожими быть не могут
                 continue
-            sm = difflib.SequenceMatcher(None, k, r["norm"], autojunk=False)
-            if sm.real_quick_ratio() >= VP_SIM and sm.quick_ratio() >= VP_SIM:
+            if "cnt" not in r:
+                r["cnt"], r["marks"] = Counter(r["norm"]), marks(r["norm"])
+            if mine != r["marks"]:                             # другое число или потерянное «не» — это другая фраза
+                continue
+            if 2 * sum(min(c, r["cnt"][x]) for x, c in letters.items()) >= VP_SIM * both:
+                sm = difflib.SequenceMatcher(None, k, r["norm"], autojunk=False)
                 q = sm.ratio()
                 if q >= VP_SIM:
                     best.append((q, i))
@@ -162,9 +185,9 @@ def _choose(options):
     return min(best.values(), key=lambda x: x[0])[1]
 
 
-def vp_build(book):
-    """Книга → (фразы, замечания). Фраза: {id, lang, sheet, cell, count, clips: [{kind: 'piece' | 'var', …}]}."""
-    phrases, warn, seen, cache = [], [], {}, {}
+def vp_build(book, note=None):
+    """note(сделано, всего) — ход. Книга → (фразы, замечания). Фраза: {id, lang, sheet, cell, count, clips: [{kind: 'piece' | 'var', …}]}."""
+    phrases, warn, seen, cache, n, total = [], [], {}, {}, 0, sum(len(s["cells"]) for s in book["skeletons"])
     for sk in book["skeletons"]:
         sheets = [t for t in book["tts"] if t["lang"] in (sk["lang"], None)]
         if not sheets:
@@ -172,6 +195,9 @@ def vp_build(book):
         key = (sk["lang"], sk["sheet"])
         tts = cache.setdefault(key, _Tts(sheets, sk["sheet"]))
         for addr, text in sk["cells"]:
+            n += 1
+            if note:
+                note(n, total)
             parts = vp_split(text)
             if not parts or not any(k == 'text' for k, _v in parts):
                 continue

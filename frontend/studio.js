@@ -29,6 +29,27 @@ function stOpen() {
     else stModeRender();
 }
 
+// ---------- чтение таблицы ----------
+// Окно поверх любого экрана (таблицу открывают и из меню): файл, что делается сейчас, полоса. Мелькнуть не успевает — минимум 0,4 с.
+let stXl = { on: false, t0: 0, hide: 0 };
+function stExcelStep(p) {
+    let el = stEl('stExcel');
+    if (p.end) {
+        clearTimeout(stXl.hide);
+        stXl.hide = setTimeout(() => { stXl.on = false; el.classList.remove('is-on'); }, Math.max(0, 400 - (performance.now() - stXl.t0)));
+        return;
+    }
+    clearTimeout(stXl.hide);
+    if (!stXl.on) { stXl.on = true; stXl.t0 = performance.now(); el.classList.add('is-on'); }
+    let k = p.total ? p.done / p.total : 0;
+    el.classList.toggle('is-wait', !k);
+    el.querySelector('b').textContent = p.file || '';
+    el.querySelector('span').textContent = p.text + (k ? ` — ${p.done} из ${p.total}` : '…');
+    el.querySelector('i').style.transform = `scaleX(${k})`;
+}
+// Пока таблица читается, клавиши не должны ничего нажимать под окном.
+window.addEventListener('keydown', e => { if (stXl.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
 // ---------- ход нарезки и распознавания ----------
 // Идёт в фоне и не зависит от экрана: в Студии — на всю сцену, в главном меню — карточкой (home.js). Клик по карточке — в Студию.
 let stJob = null;                              // {name, path, text, pct, left, done, …}; done — закончилось, карточка ждёт клика
