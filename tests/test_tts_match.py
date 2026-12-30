@@ -83,3 +83,37 @@ def test_transcribe_retries_failed_and_silent(api, monkeypatch, tmp_path):
     seg = AudioSegment.from_file(wav(str(tmp_path / 'x.wav'), 'проверка голоса раз два три'))
     heard, words = api._tts_transcribe([seg, seg, seg], 'ru', object())
     assert heard == ['слово0', 'слово1', ''] and api._tts_unheard == 1 and ([1], True) in calls
+
+
+def test_exact_short_beats_similar_longer_and_tail_belongs_to_whole():
+    units = [{"id": 0, "text": 'При переносах доставки указывайте новые даты в приложении', "lang": 'ru'},
+             {"id": 1, "text": 'При любых переносах доставки указывайте новые даты в приложении', "lang": 'ru'},
+             {"id": 2, "text": 'Курьер задержится на складе до самого вечера. Поэтому доставка вашего заказа будет бесплатной', "lang": 'ru'},
+             {"id": 3, "text": 'Поэтому доставка вашего заказа будет бесплатной', "lang": 'ru'}]
+    f = align_stream(stream(units[1]["text"], units[0]["text"], units[1]["text"]), units)
+    assert names(f) == [1, 0, 1]
+    # начало цельной распознано криво — это всё равно она, а не «конец» другой фразы
+    f = align_stream(stream('Курер задержатся на складе до самава вечира. Поэтому доставка вашего заказа будет бесплатной'), units)
+    assert names(f) == [2] and f[0]["i"] == 0
+    f = align_stream(stream('Вам начислено две тысячи бонусов. Поэтому доставка вашего заказа будет бесплатной'), units)
+    assert names(f) == [3]
+
+
+def test_other_language_phrase_inside_sheet(studio, monkeypatch):
+    """Казахская фраза в «ТТС рус»: кусок без фразы дослушивается казахской моделью (на видеокарте) и находится."""
+    a, st, U, wd = studio
+    st["script"] = {"ver": 9}
+    for u in st["units"]:
+        u["lang"] = 'ru'
+    uid = next(u["id"] for u in st["units"] if u["kind"] == 'phrase')
+    st["units"][uid]["text"] = 'Сізге қазақ тілінде сөйлеген ыңғайлы ма?'
+    assert a._tts_unit_lang(uid) == 'ru' and a._tts_say_lang(uid) == 'kz'
+
+    class Gpu:
+        _gvox_gpu = True
+    monkeypatch.setattr(a, '_auto_check_model', lambda lg=None: (Gpu(), None), raising=False)
+    monkeypatch.setattr(a, '_tts_transcribe', lambda segs, lang, model: (None, [[(' ' + w, i, i + 1) for i, w in enumerate(st["units"][uid]["text"].split())]
+                                                                                 for _ in segs]), raising=False)
+    words = [[(' что', 0, 1), (' то', 1, 2), (' непонятное', 2, 3)]]
+    a._tts_mixed([('0001', None, 0)], words, 'ru')
+    assert ''.join(w[0] for w in words[0]).split()[1] == 'қазақ'

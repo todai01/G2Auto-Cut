@@ -595,7 +595,7 @@ class TtsLiveMixin:
         if pos is None:
             pos = st.get("prompt_pos", 0)
         ids = items[pos] if items and 0 <= pos < len(items) else None
-        return self._tts_unit_lang(ids[0]) if ids else st.get("lang", "ru")
+        return self._tts_say_lang(ids[0]) if ids else st.get("lang", "ru")
 
     def _tts_live_model(self, lang):
         live = self._tts_live

@@ -102,7 +102,8 @@ def vp_read(path, sheets=None):
     from openpyxl.utils import get_column_letter
     if sheets is None:
         wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-        sheets = [(ws.title, sheet_rows(ws)) for ws in wb.worksheets]
+        shown = [ws for ws in wb.worksheets if ws.sheet_state == 'visible']      # скрытые листы — прежние версии
+        sheets = [(ws.title, sheet_rows(ws)) for ws in (shown if any(re.search(r'ттс|tts', ws.title.lower()) for ws in shown) else wb.worksheets)]
         wb.close()
     skel, tts = [], []
     for title, rows in sheets:

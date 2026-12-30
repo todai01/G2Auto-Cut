@@ -13,7 +13,7 @@ from pydub import AudioSegment
 
 from core.listen_mode import listen_lang_of
 from core.tts_flow import OUT_SPEECH_DB, TTS_DONE_DIR, _common_name, clean_name
-from core.var_phrases import (VP_BUCKET, VP_FILE, VP_JOIN_MS, VP_PAUSE_MS, VarPhrasesMixin, vp_build, vp_norm, vp_read)
+from core.var_phrases import (VP_BUCKET, VP_FILE, VP_JOIN_MS, VP_PAUSE_MS, _VAR, VarPhrasesMixin, vp_build, vp_norm, vp_read)
 from utils.wav_io import segment_to
 
 SCRIPT_SHEET = 'ТТС'
@@ -127,6 +127,9 @@ def script_sheet(path, sheets=None, note=None):
     pieces = sum(u["kind"] == 'piece' for u in units)
     if no_name:
         warn.append(f"Без названия, не в счёт: {len(no_name)} ({'; '.join(no_name[:3])}{'…' if len(no_name) > 3 else ''}).")
+    whole_var = [(s["sheet"], row, name) for s in book["tts"] for row, text, name in s["rows"] if name and _VAR.search(text)]
+    if whole_var:                                                  # в ТТС фразу с переменной не разделили на начало и конец
+        warn.append(f"В ТТС не разделено по переменной: {'; '.join(f'{sh}, строка {r} ({n})' for sh, r, n in whole_var[:4])}{'…' if len(whole_var) > 4 else ''}.")
     if same:
         warn.append(f"Одинаковые строки (тот же текст и название) посчитаны один раз: {same}.")
     if twice:

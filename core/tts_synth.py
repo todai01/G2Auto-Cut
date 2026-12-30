@@ -1287,7 +1287,7 @@ class TtsSynthMixin:
                     continue
                 if not strict and k.get("status") not in ("ok", "manual"):
                     continue
-                if self._tts_unit_lang(uid) != lang:
+                if self._tts_say_lang(uid) != lang:
                     continue
                 path = os.path.join(wd, k["file"])
                 if os.path.exists(path) and k.get("ms", 0) >= 700:
@@ -1342,7 +1342,7 @@ class TtsSynthMixin:
             return {"error": "Дубль не привязан к фразе — сначала выберите фразу (F)."}
         u = st["units"][t["unit"]]
         words = str(u["text"]).split()
-        lang = self._tts_unit_lang(t["unit"])
+        lang = self._tts_say_lang(t["unit"])
         fake = self._synth_is_fake(t)
         if fake:
             start = max(1, len(words) // 2) if len(words) > 1 else 0
@@ -1387,7 +1387,7 @@ class TtsSynthMixin:
             return {"error": "Дубль не привязан к фразе."}
         words = str(st["units"][t["unit"]]["text"]).split()
         start = max(0, min(int(start), len(words)))
-        lang = self._tts_unit_lang(t["unit"])
+        lang = self._tts_say_lang(t["unit"])
         stop = len(words) if end is None else max(start + 1, min(int(end) + 1, len(words)))
         first = max(0, start - int(overlap or 0))
         text = (text or '').strip() or ' '.join(words[first:stop])
@@ -1492,7 +1492,7 @@ class TtsSynthMixin:
         need = [i for i in ids if i not in good and not os.path.exists(self._tts_target(st["units"][i]))] or ids
         jobs = []
         for uid in need:
-            lang = self._tts_unit_lang(uid)
+            lang = self._tts_say_lang(uid)
             try:
                 ref, ref_text, ref_name = self._take_synth_ref(lang, mode=mode)
             except RuntimeError as e:

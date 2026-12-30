@@ -241,3 +241,30 @@ def test_home_strip_language_not_recorded_is_not_missing(st_script):
     a._tts_save()
     cells = {n: c for _i, n, c in project_cells(wd)}
     assert cells['ord_ru_da_1_1'] == 'f' and cells['ord_ru_da_1_3'] == 's' and cells['ord_ru_bye'] == 'm' and cells['ord_kz_da_1_1'] == 'e'
+
+
+def test_hidden_sheets_are_ignored_and_takes_return(api, grouped, tmp_path):
+    """Скрытый старый лист TTS раздувал счёт и забирал дубли с тем же текстом: не читается, дубли возвращаются по тексту."""
+    wb = openpyxl.load_workbook(grouped)
+    ws = wb.create_sheet('TTS старый')
+    ws.append(['', 'Ответ робота', 'Название'])
+    ws.append(['', 'Добрый день. Удобно говорить?', 'old_hi_1'])
+    ws.append(['', 'Этой фразы больше нет.', 'old_gone'])
+    ws.append(['', 'Неразделённая фраза |<nomer>| целиком', 'old_var'])
+    path = str(tmp_path / 'скрытый.xlsx')
+    wb.save(path)
+    a = api
+    a._tts()["work_dir"] = str(tmp_path / 'П')
+    os.makedirs(a._tts()["work_dir"])
+    r = a.tts_load_excel(path)                                              # лист виден — читается
+    U = {u["name"]: u["id"] for u in r["units"]}
+    assert 'old_hi_1' in U and any('не разделено' in w and 'old_var' in w for w in r["script"]["warn"])
+    a._tts()["takes"] = [{"file": f'Чанки/000{k}.wav', "unit": U[n], "ms": 1, "start_ms": 0, "approved": True}
+                         for k, n in enumerate(('old_hi_1', 'old_gone', 'ord_ru_bye'), 1)]
+    wb[ws.title].sheet_state = 'hidden'
+    wb.save(path)
+    r = a.tts_load_excel(path)
+    names = {u["id"]: u["name"] for u in r["units"]}
+    assert len(r["units"]) == len(U) - 3 and len(r["script"]["count"]) == 2
+    assert [names.get(t["unit"]) for t in r["takes"]] == ['ord_ru_hi_1', None, 'ord_ru_bye']
+    assert [t["approved"] for t in r["takes"]] == [False, True, True]

@@ -208,11 +208,16 @@ def parse_tts_workbook(path, note=None):
     for k, ws in enumerate(wb.worksheets):
         note(f"Читаю лист «{ws.title}»", k, len(wb.worksheets))
         book.append((ws.title, sheet_rows(ws)))
+    hidden = {ws.title for ws in wb.worksheets if ws.sheet_state != 'visible'}
     wb.close()
     heads = {t: next((i for i, r in enumerate(rows[:10]) if any(_text_tag(_tag(c)) for c in r)), None) for t, rows in book}
     script, used = None, set()
-    if any(re.search(r'ттс|tts', t.lower()) and heads[t] is None for t, _r in book):
+    is_tts = lambda t: re.search(r'ттс|tts', t.lower()) and heads[t] is None
+    if any(is_tts(t) for t, _r in book):
         from core.tts_script import script_sheet             # книга сценария: скелет + «ТТС рус / каз» — один список фраз
+        shown = [x for x in book if x[0] not in hidden]      # скрытые листы — прежние версии сценария, их фразы не считаем
+        if any(is_tts(t) for t, _r in shown):
+            book = shown
         script = script_sheet(path, book, lambda n, m: note("Делю на цельные и переменные", n, m))
         used = set(script["script"]["skeletons"] + script["script"]["tts"]) if script else used
     for title, rows in book:
@@ -440,6 +445,8 @@ FIND_SCORE = 0.75         # окно слов засчитываем как фр
 FIND_SCORE_SHORT = 0.90   # …а для фраз из 1–2 слов — только почти дословно
 LONGER_TIE = 0.05         # почти равные окна — берём то, что длиннее (целая фраза, а не её начало)
 AGAIN_MIN_MS = 600        # кусок с голосом от стольких мс без распознанного текста — слушаем ещё раз
+NEXT_BONUS = 0.03         # следующая по таблице фраза при почти равном совпадении
+HEAD_SCORE = 0.55         # узнан только конец длинной фразы: слова перед ним похожи на её начало хотя бы так
 LEAD_S = 0.40             # сколько тишины оставлять перед/после фразы (макс.)
 
 
@@ -470,7 +477,14 @@ def align_stream(words, units, expected=0):
         t = _lat_to_cyr(_norm(spoken_text(u["text"], u.get("lang"))))
         if t:
             targets.append((u["id"], t, len(t.split()), t.split()[0]))
-    found, i = [], 0
+    # концовка одной фразы — это другая фраза целиком (конец фразы с переменной и конец цельной): кто длиннее с тем же концом
+    ends = {}
+    for uid, t, n, _f in targets:
+        tw = t.split()
+        for q in (1, 2, 3):
+            ends.setdefault(tuple(tw[-q:]), []).append((uid, t, n))
+    longer = {uid: [(u2, t2, n2) for u2, t2, n2 in ends[tuple(t.split()[-min(3, n):])] if n2 > n + 2] for uid, t, n, _f in targets}
+    found, i, free = [], 0, 0
     while i < len(wn):
         cands = []
         for uid, t, n, first in targets:
@@ -492,16 +506,26 @@ def align_stream(words, units, expected=0):
         if not cands:
             i += 1
             continue
-        top = max(c[0] for c in cands)
-        near = [c for c in cands if top - c[0] <= LONGER_TIE]
+        # фраза, которая сейчас на очереди, — чуть важнее: у почти одинаковых фраз решает порядок чтения
+        cands = [(sc + (NEXT_BONUS if 0 <= uid - expected <= 1 else 0), j, uid, n) for sc, j, uid, n in cands]
+        top, top_j = max((c[0], c[1]) for c in cands)
+        # длиннее — только если она и правда занимает больше слов: иначе точная короткая уступала похожей длинной
+        near = [c for c in cands if top - c[0] <= LONGER_TIE and (c[1] > top_j or top - c[0] < 0.005)]
         longest = max(c[3] for c in near)
         near = [c for c in near if c[3] == longest]
         # Одинаковые тексты в разных строках — решает порядок чтения таблицы.
         sc, j, uid, _ = min(near, key=lambda c: (-round(c[0], 2), c[2] < expected, abs(c[2] - expected)))
+        sc -= NEXT_BONUS if 0 <= uid - expected <= 1 else 0
+        n0 = next(n for u, _t, n, _f in targets if u == uid) if longer[uid] else 0
+        whole = max(((_ratio(' '.join(wn[a:i]), ' '.join(t2.split()[:n2 - n0])), a, u2, t2) for u2, t2, n2 in longer[uid]
+                     for a in {max(free, i - (n2 - n0) + d) for d in (-2, -1, 0, 1, 2)} if a < i), default=(0, 0, 0, ''))
+        if whole[0] >= HEAD_SCORE:                           # перед «концом» сказано и начало длинной — это она
+            i, uid = whole[1], whole[2]
+            sc = _ratio(' '.join(wn[i:j]), whole[3])
         found.append({"unit": uid, "score": round(sc, 3), "i": i, "j": j,
                       "status": "ok" if sc >= 0.85 else "doubt"})
         expected = uid + 1
-        i = j
+        i = free = j
     return found
 
 
@@ -1173,6 +1197,7 @@ class TtsFlowMixin:
             for u in st["units"]:
                 if u["kind"] != "value":
                     by_name.setdefault(u["name"], u["id"])
+            was = [t.get("unit") for t in st["takes"]]
             for t in st["takes"]:
                 uid = t.get("unit")
                 if uid is None or uid >= len(old):
@@ -1180,6 +1205,8 @@ class TtsFlowMixin:
                 ou = old[uid]
                 t["unit"] = by_row.get((ou.get("row"), ou["name"]),
                                        None if ou.get("kind") == "value" else by_name.get(ou["name"]))
+            if st["script"]:
+                self._tts_rebind_text(old, was)
         moved = self._tts_kind_move(old) if st["script"] else 0
         if st["script"]:
             self._scr_adopt()
@@ -1198,6 +1225,27 @@ class TtsFlowMixin:
                                                                  for c in free["categories"]],
                                 "phrases": free.get("free_phrases", [])}
         return res
+
+    def _tts_rebind_text(self, old, was):
+        """Фразы дубля в новой таблице нет (была со скрытого листа), но есть фраза с тем же текстом — дубль к ней.
+        Сохранять заново: файл лежит под прежним названием."""
+        from core.var_phrases import vp_norm
+        st = self._tts()
+        busy = {t["unit"] for t in st["takes"] if t.get("unit") is not None}
+        by_text = {}
+        for u in st["units"]:
+            if u["kind"] in ("phrase", "piece"):
+                by_text.setdefault((u.get("lang"), vp_norm(u["text"])), []).append(u["id"])
+        given = {}
+        for t, uid in zip(st["takes"], was):
+            if uid is None or uid >= len(old) or t.get("unit") is not None or old[uid].get("kind") not in ("phrase", "piece"):
+                continue
+            if uid not in given:
+                ids = by_text.get((old[uid].get("lang"), vp_norm(old[uid]["text"])), [])
+                given[uid] = next((i for i in ids if i not in busy), ids[0] if ids else None)
+                busy.add(given[uid])
+            if given[uid] is not None:
+                t.update(unit=given[uid], approved=False)
 
     def _tts_kind_move(self, old):
         """Прежняя таблица считала кусочек цельной фразой, и он сохранён в «Проверенные» — файл переезжает в
@@ -1372,6 +1420,16 @@ class TtsFlowMixin:
 
     def _tts_unit_lang(self, uid):
         """Язык фразы: из метки <…_kz>/<…_ru> над ней в таблице, иначе — языка листа."""
+        st = self._tts()
+        u = st["units"][uid] if uid is not None and 0 <= uid < len(st["units"]) else None
+        if not u:
+            return st.get("lang", "ru")
+        if st.get("script") and u.get("lang") and u["kind"] != "value":
+            return u["lang"]                             # книга сценария: язык — лист ТТС (в «ТТС рус» бывают и казахские фразы)
+        return self._tts_say_lang(uid)
+
+    def _tts_say_lang(self, uid):
+        """На каком языке фраза звучит (для распознавания с микрофона и синтеза) — по самому тексту."""
         st = self._tts()
         u = st["units"][uid] if uid is not None and 0 <= uid < len(st["units"]) else None
         if not u:
@@ -1714,6 +1772,8 @@ class TtsFlowMixin:
                     return {"error": "Остановлено."}
             clear()
             self._tts_push({"stage": "match"})
+            for lg in langs:                               # фраза на другом языке внутри этого листа — слова второй модели
+                self._tts_mixed(pieces, words_by[lg], lg, next(words_by[x] for x in langs if x != lg))
             takes = self._tts_build_takes_multi(audio, pieces, words_by, st["units"], chunks_dir, path)
         else:
             lg = langs[0]
@@ -1728,6 +1788,7 @@ class TtsFlowMixin:
             _crash_note('распознано')
             if lang and getattr(self, '_auto_check_stop', False):
                 return {"error": "Остановлено."}
+            self._tts_mixed(pieces, words, lg)
             clear()
             self._tts_push({"stage": "match"})
             mine = [u for u in st["units"] if self._tts_unit_lang(u["id"]) == lang] if lang else st["units"]
@@ -1738,6 +1799,36 @@ class TtsFlowMixin:
         st["index"] = self._tts_next(len(keep) - 1)
         self._tts_save()
         return {"status": "ok"}
+
+    def _tts_mixed(self, pieces, words, lg, other=None):
+        """В листе одного языка есть фразы на другом («Говорите по-русски?» по-казахски в «ТТС рус»): куски записи, где не нашлось
+        своей фразы, сверяются в словах другого языка. other — уже распознанное; None — дослушать (только на видеокарте: там
+        модель одна на оба языка). Подошло — слова куска меняются на месте."""
+        st = self._tts()
+        if not st.get("script"):
+            return
+        ol = 'ru' if lg == 'kz' else 'kz'
+        alien = [u for u in st["units"] if self._tts_unit_lang(u["id"]) == lg and self._tts_say_lang(u["id"]) == ol]
+        if not alien:
+            return
+        stream = self._tts_spoken([(*w[:3], k) for k, ws in enumerate(words) for w in ws], lg)
+        busy = {stream[x][3] for f in align_stream(stream, [u for u in st["units"] if self._tts_unit_lang(u["id"]) == lg])
+                for x in range(f["i"], f["j"])}
+        rest = [k for k in range(len(pieces)) if k not in busy]
+        if other is None:
+            model, err = self._auto_check_model(ol)
+            if err or not rest or not getattr(model, '_gvox_gpu', False):
+                return
+            self._tts_pass = ol.upper()
+            try:
+                _h, got = self._tts_transcribe([pieces[k][1] for k in rest], 'kk' if ol == 'kz' else 'ru', model)
+            finally:
+                self._tts_pass = None
+            other = dict(zip(rest, got))
+        sub = self._tts_spoken([(*w[:3], k) for k in rest for w in other[k]], ol)
+        for f in align_stream(sub, alien):
+            for k in {sub[x][3] for x in range(f["i"], f["j"])}:
+                words[k] = other[k]
 
     def _tts_build_takes(self, audio, pieces, words, units, chunks_dir, raw_path, first_n=1, lang=None):
         """Сплошной поток слов всей записи → фразы таблицы → по файлу на
