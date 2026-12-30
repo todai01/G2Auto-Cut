@@ -118,6 +118,25 @@ def test_play_with_sample_and_save(vp, dialog, tmp_path):
     assert md5(path) == orig
 
 
+def test_variables_folder(vp, dialog, tmp_path):
+    """Общая папка переменных: подпапка — класс; ru / kz внутри — по языку фразы; несовпавшее имя выбирают из списка."""
+    a, st, d = vp
+    root = tmp_path / 'переменные'
+    for n in (10, 2, 1):
+        wav(str(root / 'Nomer' / f'{n}.wav'), 'раз ' * n)
+    wav(str(root / 'gorod' / 'ru' / 'Алматы.wav'), 'город')
+    wav(str(root / 'gorod' / 'kz' / 'Астана.wav'), 'қала')
+    wav(str(root / 'punkt' / 'x.wav'), 'пункт')
+    dialog(str(root / 'gorod' / 'ru'), str(root))
+    assert 'общую папку' in a.vphr_pick_vars()["error"]
+    s = a.vphr_pick_vars()
+    assert s["vardirs"] == ['Nomer', 'gorod', 'punkt'] and s["vars"]["nomer"]["values"]["ru"] == ['1', '2', '10']
+    assert s["vars"]["gorod"]["values"] == {"ru": ['Алматы'], "kz": ['Астана']} and not s["vars"]["srok"]["sample"]
+    assert a.vphr_set_var('srok', 'dir:punkt')["vars"]["srok"]["values"]["ru"] == ['x']
+    r = a.vphr_play(0, None, 50, {"nomer": 2}, 2)
+    assert abs(r["marks"][1][1] - len(AudioSegment.from_file(str(root / 'Nomer' / '10.wav')))) <= 1 and r["from"] == r["marks"][2][0] + 50
+
+
 class Aud:
     """Audacity в памяти: дорожки с клипами (имя, начало, звук)."""
     def __init__(self):

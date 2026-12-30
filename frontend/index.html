@@ -37,7 +37,7 @@
     <link rel="stylesheet" href="light.css?v=18">
     <link rel="stylesheet" href="home.css?v=4">
     <link rel="stylesheet" href="studio.css?v=2">
-    <link rel="stylesheet" href="vphr.css?v=1">
+    <link rel="stylesheet" href="vphr.css?v=2">
 
 </head>
 <body>
@@ -1647,6 +1647,7 @@
                     <div class="tts-dd__menu">
                         <button type="button" onclick="ttsDdClose(); vpPick('table')">Таблица…</button>
                         <button type="button" onclick="ttsDdClose(); vpPick('folder')">Папка с аудио…</button>
+                        <button type="button" onclick="ttsDdClose(); vpPick('vars')" title="Общая папка, внутри — папка на каждую переменную с её названием">Папка переменных…</button>
                         <button type="button" onclick="ttsDdClose(); vpReload()" title="Поправили Excel или добавили записи">Перечитать</button>
                     </div></div>
                 <div class="tts-dd" id="vpAud"><button type="button" class="st-b" onclick="ttsDd(this, event)">Audacity <svg class="icon"><use href="#icon-chevron"></use></svg></button>
@@ -1658,9 +1659,10 @@
                     </div></div>
             </div>
         </header>
-        <div class="vp-bar" id="vpBar"></div>
-        <div class="vp-list" id="vpList"></div>
-        <footer class="vp-foot" id="vpFoot"></footer>
+        <div class="st-main">
+            <aside class="st-side"><div class="vp-bar" id="vpBar"></div><div class="st-list" id="vpList"></div></aside>
+            <div class="vp-work"><div class="vp-one" id="vpOne"></div><footer class="vp-foot" id="vpFoot"></footer></div>
+        </div>
     </div>
 
     <div id="stage5-listen" class="stage stage-listen" style="display: none;">
@@ -1983,6 +1985,6 @@
     <script src="home.js?v=5"></script>
     <script src="tutorial.js?v=19"></script>
     <script src="listen.js?v=40"></script>
-    <script src="vphr.js?v=1"></script>
+    <script src="vphr.js?v=2"></script>
 </body>
 </html>

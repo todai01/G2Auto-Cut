@@ -1,8 +1,7 @@
 // ===== «Фразы с переменными» (core/var_phrases.py) =====
-// Дорожка на фразу, как в Audacity: кусочки по порядку, между ними — место переменной. Клик по дорожке выбирает фразу; у выбранной
-// края кусочков тянутся мышью. Правка — в vpEd (по файлу), в файлы уходит по «Сохранить».
+// Слева — список фраз, справа — одна выбранная: кусочки по порядку, между ними — место переменной; края кусочков тянутся мышью. Правка — в vpEd (по файлу), в файлы уходит по «Сохранить».
 let VP = null;                                  // состояние с сервера
-let vp = { k: 0, clip: null, lang: 'all', f: 'all', waves: {}, ed: {}, play: null, drag: null, io: null, busy: '' };
+let vp = { k: 0, clip: null, lang: 'all', f: 'all', waves: {}, ed: {}, val: {}, play: null, drag: null, busy: '' };
 const vpEl = id => document.getElementById(id);
 function vpToast(text, ms) { document.querySelectorAll('.toast').forEach(t => t.remove()); if (text) showToast(text, ms); }      // одно уведомление, без стопки
 const vpWhy = { tts: 'нет в ТТС', name: 'нет названия', file: 'нет записи' };
@@ -19,12 +18,17 @@ async function vpExit() {
     vpStop(); vp.ed = {};
     showMenu();
 }
+const VP_PICK = { table: 'vphr_pick_table', folder: 'vphr_pick_folder', vars: 'vphr_pick_vars' };
 async function vpPick(what) {
     if (vpDirtyAny() && !(await showBeautifulConfirm('Правка не сохранена. Продолжить без сохранения?', 'Продолжить', 'Остаться'))) return;
-    let r = await pywebview.api[what === 'table' ? 'vphr_pick_table' : 'vphr_pick_folder']();
+    let r = await pywebview.api[VP_PICK[what]]();
     if (!r || r.error === 'cancel') return;
     if (r.error) { if (r.state) { VP = r.state; vpRender(); } showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
-    vpSet(r, true);
+    vpSet(r, what !== 'vars');
+    if (what === 'vars') {
+        let no = Object.keys(VP.vars).filter(n => !VP.vars[n].sample);
+        vpToast(no.length ? `Без папки: ${no.join(', ')} — выберите на дорожке` : 'Папки подставлены ко всем переменным', 6000);
+    }
     if (what === 'table' && !VP.folder) vpPick('folder');
 }
 async function vpReload() {
@@ -55,8 +59,8 @@ function vpRender() {
     vpEl('vpAud').style.display = has ? '' : 'none';
     vpEl('vpSub').innerText = [VP.table, VP.folder && `${VP.folder} · ${VP.files} аудио`].filter(Boolean).join(' · ');
     if (!has) {
-        vpEl('vpBar').innerHTML = vpEl('vpFoot').innerHTML = '';
-        vpEl('vpList').innerHTML = `<div class="vp-start">
+        vpEl('vpBar').innerHTML = vpEl('vpFoot').innerHTML = vpEl('vpList').innerHTML = '';
+        vpEl('vpOne').innerHTML = `<div class="vp-start">
             <button type="button" class="${VP.table ? 'is-done' : 'is-next'}" onclick="vpPick('table')"><i>${VP.table ? iconHTML('check') : 1}</i><b>${VP.table ? escapeHtml(VP.table) : 'Таблица сценария'}</b>
                 <span>${VP.table ? `фраз с переменными: ${VP.phrases.length}` : 'Листы «… рус», «ТТС рус», «… каз», «ТТС каз»'}</span></button>
             <button type="button" class="${VP.table ? 'is-next' : ''}" onclick="vpPick('folder')"><i>2</i><b>Папка с аудио</b><span>Записи с названиями из листов ТТС</span></button></div>`;
@@ -65,6 +69,7 @@ function vpRender() {
     if (!vpShown().some(p => p.id === vp.k)) vp.k = (vpShown()[0] || { id: vp.k }).id;
     vpRenderBar();
     vpRenderList();
+    vpRenderOne();
     vpRenderFoot();
 }
 function vpRenderBar() {
@@ -80,21 +85,31 @@ function vpRenderBar() {
 function vpTextHTML(p) {
     return p.clips.map(c => c.kind === 'var' ? `<em>${escapeHtml(c.name)}</em>` : `<span class="${c.why ? 'is-m' : ''}">${escapeHtml(c.text)}</span>`).join(' ');
 }
-function vpTrackHTML(p) {
-    let on = p.id === vp.k, tag = p.miss ? ['is-miss', p.clips.find(c => c.why === 'tts') ? 'нет в ТТС' : p.clips.find(c => c.why === 'name') ? 'нет названия' : 'нет записи']
+function vpTag(p) {
+    return p.miss ? ['is-miss', p.clips.find(c => c.why === 'tts') ? 'нет в ТТС' : p.clips.find(c => c.why === 'name') ? 'нет названия' : 'нет записи']
         : vpDirty(p) ? ['is-var', 'не сохранена'] : p.done ? ['is-good', 'проверена'] : p.doubt ? ['is-var', 'похожий текст'] : null;
-    return `<section class="vp-t ${on ? 'is-on' : ''}" data-k="${p.id}">
-        <div class="vp-t__h"><button type="button" class="vp-play" title="Слушать">${iconHTML('play')}</button><i>${p.id + 1}</i><small title="${escapeHtml(p.sheet)}, ${p.cell}${p.count > 1 ? `, повторов в скелете: ${p.count}` : ''}">${p.lang.toUpperCase()}</small>
-            <p>${vpTextHTML(p)}</p>${tag ? `<span class="st-chip ${tag[0]}">${tag[1]}</span>` : ''}</div>
+}
+function vpRowHTML(p) {
+    let c = p.miss ? 'is-m' : vpDirty(p) || (p.doubt && !p.done) ? 'is-d' : p.done ? 'is-s' : '', first = p.clips.find(x => x.kind === 'piece' && x.name);
+    return `<button type="button" class="st-row ${c} ${p.id === vp.k ? 'is-current' : ''}" data-k="${p.id}" title="${escapeHtml(p.clips.map(x => x.kind === 'var' ? `<${x.name}>` : x.text).join(' '))}">
+        <span class="st-row__n">${p.done && !p.miss ? iconHTML('check') : p.id + 1}</span><span class="st-row__t"><b>${escapeHtml(p.clips.map(x => x.kind === 'var' ? '…' : x.text).join(' '))}</b><small>${first ? escapeHtml(first.name) : vpWhy.tts}</small></span><em>${p.lang.toUpperCase()}</em></button>`;
+}
+function vpTrackHTML(p) {
+    let tag = vpTag(p);
+    return `<section class="vp-t is-on" data-k="${p.id}">
+        <div class="vp-t__h"><i>${p.id + 1} из ${VP.phrases.length}</i><small>${p.lang.toUpperCase()}</small><span>${escapeHtml(p.sheet)}, ${p.cell}${p.count > 1 ? ` · повторов в скелете: ${p.count}` : ''}</span>${tag ? `<span class="st-chip ${tag[0]}">${tag[1]}</span>` : ''}</div>
+        <p>${vpTextHTML(p)}</p>
         <div class="vp-lane">${p.clips.map((c, i) => vpClipHTML(p, c, i)).join('')}<i class="vp-head"></i></div></section>`;
 }
 function vpClipHTML(p, c, i) {
     if (c.kind === 'var') {
-        let v = VP.vars[c.name] || {};
-        return `<div class="vp-var" data-i="${i}"><div class="tts-dd"><button type="button" onclick="ttsDd(this, event)" title="Пример значения — только для прослушивания"><b>${escapeHtml(c.name)}</b><span>${v.sample ? escapeHtml(v.sample) : 'переменная'}</span></button>
-            <div class="tts-dd__menu"><div class="tts-dd__head">Пример значения для прослушивания</div>
-                <button type="button" onclick="vpVar(${p.id}, ${i}, 'file')">Аудиофайл…</button><button type="button" onclick="vpVar(${p.id}, ${i}, 'folder')" title="Каждый раз звучит следующая запись">Папка с записями…</button>
-                ${v.sample ? `<hr><button type="button" onclick="vpVar(${p.id}, ${i}, null)">Без примера (пауза)</button>` : ''}</div></div></div>`;
+        let v = VP.vars[c.name] || {}, vs = (v.values || {})[p.lang] || [], n = vpVal(c.name, vs), cur = v.sample && !v.sample.match(/\.\w+$/) && v.sample;
+        return `<div class="vp-var" data-i="${i}"><div class="tts-dd"><button type="button" onclick="ttsDd(this, event)" title="Записи этой переменной — для прослушивания"><b>${escapeHtml(c.name)}</b><span>${vs.length ? escapeHtml(vs[n]) : 'выбрать записи'}</span></button>
+            <div class="tts-dd__menu"><div class="tts-dd__head">Записи переменной</div>
+                ${VP.vardirs.map((d, j) => `<button type="button" class="${cur === d ? 'is-on' : ''}" onclick="vpVar(${p.id}, ${i}, 'dir:' + VP.vardirs[${j}])">${escapeHtml(d)}</button>`).join('')}${VP.vardirs.length ? '<hr>' : `<button type="button" onclick="ttsDdClose(); vpPick('vars')">Папка всех переменных…</button>`}
+                <button type="button" onclick="vpVar(${p.id}, ${i}, 'folder')">Другая папка…</button><button type="button" onclick="vpVar(${p.id}, ${i}, 'file')">Аудиофайл…</button>
+                ${v.sample ? `<button type="button" onclick="vpVar(${p.id}, ${i}, null)">Без записи (пауза)</button>` : ''}</div></div>
+            ${vs.length > 1 ? `<div class="vp-var__n"><button type="button" onclick="vpValStep(${i}, -1)" title="Предыдущее значение">${iconHTML('prev')}</button><small>${n + 1} / ${vs.length}</small><button type="button" onclick="vpValStep(${i}, 1)" title="Следующее значение (V)">${iconHTML('next')}</button></div>` : ''}</div>`;
     }
     let title = `${c.text}${c.row ? `\n${c.sheet}, строка ${c.row}` : ''}`;
     if (c.why) return `<div class="vp-clip is-void" data-i="${i}" title="${escapeHtml(title)}"><b>${vpWhy[c.why]}</b><span>${escapeHtml(c.why === 'file' ? c.name : c.text)}</span></div>`;
@@ -102,15 +117,24 @@ function vpClipHTML(p, c, i) {
     return `<div class="vp-clip ${vp.k === p.id && vp.clip === i ? 'is-sel' : ''}" data-i="${i}" title="${escapeHtml(title)}"><div class="vp-clip__n"><b>${escapeHtml(c.name)}</b>${q}<span></span></div><canvas></canvas></div>`;
 }
 function vpRenderList() {
-    let box = vpEl('vpList'), top = box.scrollTop, list = vpShown();
-    box.innerHTML = list.map(vpTrackHTML).join('') || '<div class="st-none">Таких фраз нет</div>';
+    let box = vpEl('vpList'), top = box.scrollTop;
+    box.innerHTML = vpShown().map(vpRowHTML).join('') || '<div class="st-none">Таких фраз нет</div>';
     box.scrollTop = top;
-    if (vp.io) vp.io.disconnect();
-    vp.io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) vpLoad(+e.target.dataset.k); }), { root: box, rootMargin: '300px' });
-    box.querySelectorAll('.vp-t').forEach(t => vp.io.observe(t));
 }
-const vpTrack = k => vpEl('vpList').querySelector(`.vp-t[data-k="${k}"]`);
-async function vpLoad(k) {                                         // волны дорожки — когда она на экране
+function vpRenderOne() {
+    let p = vpCur();
+    vpEl('vpOne').innerHTML = p ? vpTrackHTML(p) : '';
+    if (p) vpLoad(p.id);
+}
+const vpTrack = k => vpEl('vpOne').querySelector(`.vp-t[data-k="${k}"]`);
+// какое значение переменной звучит: номер в списке записей, свой на каждую переменную
+const vpVal = (name, vs) => vs.length ? (((vp.val[name] || 0) % vs.length) + vs.length) % vs.length : 0;
+function vpValStep(i, d) {
+    let p = vpCur(), c = p.clips[i], vs = (VP.vars[c.name].values || {})[p.lang] || [];
+    vp.val[c.name] = vpVal(c.name, vs) + d;
+    vpStop(); vpRenderOne(); vpPlay();
+}
+async function vpLoad(k) {                                         // волны фразы
     let p = VP.phrases[k], need = vpPieces(p).map(c => c.path).filter(x => !vpW(x));
     if (need.length) Object.assign(vp.waves, await pywebview.api.vphr_waves(need));
     if (k === vp.k && vp.clip === null) vp.clip = p.clips.findIndex(c => c.path);
@@ -121,7 +145,8 @@ function vpRedraw(k) {                                             // одна �
     let t = vpTrack(k);
     if (!t) return;
     t.outerHTML = vpTrackHTML(VP.phrases[k]);
-    vp.io.observe(vpTrack(k));
+    let row = vpEl('vpList').querySelector(`[data-k="${k}"]`);
+    if (row) row.outerHTML = vpRowHTML(VP.phrases[k]);
     vpDraw(k);
 }
 
@@ -165,14 +190,13 @@ function vpDrawClip(cv, w, e, on) {
 }
 
 // ----- выбор, мышь -----
-function vpGo(k, clip = null, scroll = true) {
-    let old = vp.k;
-    vp.k = k; vp.clip = clip === null ? VP.phrases[k].clips.findIndex(c => c.path) : clip;
-    if (old !== k) { let a = vpTrack(old); if (a) a.classList.remove('is-on'); let b = vpTrack(k); if (b) b.classList.add('is-on'); vpDraw(old); }
-    vpDraw(k);
-    let t = vpTrack(k);
-    if (t && scroll) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    vpRenderFoot();
+function vpGo(k, clip = null) {
+    if (k === vp.k) { if (clip !== null) vp.clip = clip; vpDraw(k); vpRenderFoot(); return; }
+    vpStop();
+    vp.k = k; vp.clip = null;
+    vpRenderList(); vpRenderOne(); vpRenderFoot();
+    let row = vpEl('vpList').querySelector('.is-current');
+    if (row) row.scrollIntoView({ block: 'nearest' });
 }
 function vpPos(e, cv, w) { let r = cv.getBoundingClientRect(); return Math.max(0, Math.min(w.dur, (e.clientX - r.left) / r.width * w.dur)); }
 function vpEdge(e, cv, w, ed) {
@@ -191,16 +215,18 @@ function vpPut(path, ranges, gain) {
     else vp.ed[path] = { ranges, gain };
 }
 document.addEventListener('DOMContentLoaded', () => {
-    let box = vpEl('vpList');
-    box.addEventListener('pointerdown', e => {
-        let t = e.target.closest('.vp-t');
-        if (!t || e.button || e.target.closest('.tts-dd')) return;
-        let k = +t.dataset.k, el = e.target.closest('.vp-clip'), i = el ? +el.dataset.i : null, c = i !== null && VP.phrases[k].clips[i];
-        if (e.target.closest('.vp-play')) { vpGo(k); vpPlay(); return; }
-        if (!c || !c.path || !vpW(c.path) || e.target.tagName !== 'CANVAS') { if (k !== vp.k || (c && c.path)) vpGo(k, c && c.path ? i : null, false); return; }
-        let was = k === vp.k, side = was && vpEdge(e, e.target, vpW(c.path), vpEdit(c.path));
-        vpGo(k, i, false);
-        vp.drag = { path: c.path, i, side, cv: vpTrack(k).querySelector(`.vp-clip[data-i="${i}"] canvas`), play: was && !side };
+    vpEl('vpList').addEventListener('click', async e => {
+        let row = e.target.closest('.st-row');
+        if (row) { row.blur(); vpGo(+row.dataset.k); await vpLoad(vp.k); vpPlay({ i: 0, ms: 0 }); }
+    });
+    vpEl('vpOne').addEventListener('pointerdown', e => {
+        let el = e.target.closest('.vp-clip');
+        if (e.button || !el || e.target.tagName !== 'CANVAS') return;
+        let i = +el.dataset.i, c = vpCur().clips[i];
+        if (!c.path || !vpW(c.path)) return;
+        let side = vpEdge(e, e.target, vpW(c.path), vpEdit(c.path));
+        vpGo(vp.k, i);
+        vp.drag = { path: c.path, i, side, cv: e.target, play: !side };
         if (side) vpStop();
         e.preventDefault();
     });
@@ -216,7 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!g || !isShown('stage6-vphr')) return;
         if (g.side) { vpRedraw(vp.k); vpRenderFoot(); } else if (g.play) vpPlay({ i: g.i, ms: vpPos(e, g.cv, vpW(g.path)) });
     });
-    window.addEventListener('resize', () => { if (VP && isShown('stage6-vphr')) vpEl('vpList').querySelectorAll('.vp-t').forEach(t => vpDraw(+t.dataset.k)); });
+    window.addEventListener('resize', () => { if (VP && VP.folder && isShown('stage6-vphr')) vpDraw(vp.k); });
 });
 
 // ----- прослушивание -----
@@ -235,19 +261,12 @@ async function vpPlay(from) {
     if (!p) return;
     if (vp.play && vp.play.k === k && !from) { vpStop(); return; }
     vpHeadStop();
-    let at = 0;
-    if (from) for (let i = 0; i <= from.i; i++) {                    // место клика: длины предыдущих клипов — как соберёт Python
-        let c = p.clips[i], e = c.path && vpEdit(c.path), join = i && at ? 60 : 0;
-        if (i === from.i) at += join + vpInner(e, from.ms);
-        else if (c.kind === 'var') at += join + ((vp.vlen || {})[c.name] || 700);
-        else if (e) at += join + e.ranges.reduce((s, r) => s + r[1] - r[0], 0);
-    }
-    let r = await pywebview.api.vphr_play(k, vpEdits(p), Math.round(at));
+    let c = from && p.clips[from.i], e = c && c.path && vpW(c.path) && vpEdit(c.path);     // место клика — от начала этого клипа
+    let vals = Object.fromEntries(p.clips.filter(x => x.kind === 'var').map(x => [x.name, vpVal(x.name, (VP.vars[x.name].values || {})[p.lang] || [])]));
+    let r = await pywebview.api.vphr_play(k, vpEdits(p), e ? Math.round(vpInner(e, from.ms)) : 0, vals, e ? from.i : null);
     if (!r || r.error === 'skip') return;
     if (r.error) { vpToast(r.error); return; }
     if (k !== vp.k) return;
-    vp.vlen = vp.vlen || {};
-    p.clips.forEach((c, i) => { if (c.kind === 'var') vp.vlen[c.name] = r.marks[i][1]; });
     vp.play = { k, t0: performance.now() - r.from, ms: r.ms, marks: r.marks };
     vpEl('stage6-vphr').classList.add('is-playing');
     vpRenderFoot();
@@ -281,8 +300,8 @@ async function vpVar(k, i, what) {
     let r = await pywebview.api.vphr_set_var(VP.phrases[k].clips[i].name, what);
     if (!r || r.error === 'cancel') return;
     if (r.error) { vpToast(r.error); return; }
-    VP = r; vp.vlen = {};
-    vpRenderList();
+    VP = r; vp.val = {}; vpStop();
+    vpRenderOne();
 }
 
 // ----- правка выбранной фразы -----
@@ -314,7 +333,7 @@ async function vpUndo() {
         if (r && r.error) { vpToast(r.error); return; }
         Object.assign(vp.waves, r.waves);
     }
-    vpRenderList(); vpRenderFoot();
+    vpRedraw(vp.k); vpRenderFoot();
 }
 async function vpSave() {
     let p = vpCur(), k = vp.k, list = vpShown(), at = list.findIndex(x => x.id === k), next = list[at + 1], ed = vpEdits(p);
@@ -331,8 +350,8 @@ async function vpSave() {
     Object.keys(ed).forEach(x => { delete vp.ed[x]; delete vp.waves[x]; });
     if (next) { vp.k = next.id; vp.clip = null; }
     vpRender();
-    let t = vpTrack(vp.k);
-    if (t) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    let row = vpEl('vpList').querySelector('.is-current');
+    if (row) row.scrollIntoView({ block: 'nearest' });
     if (next) { await vpLoad(next.id); vpPlay(); } else vpToast(vpShown().every(x => x.done) ? 'Все фразы проверены' : 'Сохранено');
 }
 
@@ -368,8 +387,8 @@ function vpKey(e) {
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if (!VP || !VP.table || !VP.folder || vp.busy) return;
     let list = vpShown(), at = list.findIndex(p => p.id === vp.k), p = vpCur();
-    let go = { Space: () => { if (!e.repeat) vpPlay(); }, Numpad0: () => { if (!e.repeat) vpPlay(); }, Enter: () => { if (!e.repeat) vpSave(); }, NumpadEnter: () => { if (!e.repeat) vpSave(); }, KeyA: vpAuto,
-        ArrowDown: () => { if (list[at + 1]) { vpStop(); vpGo(list[at + 1].id); vpLoad(vp.k); } }, ArrowUp: () => { if (list[at - 1]) { vpStop(); vpGo(list[at - 1].id); vpLoad(vp.k); } },
+    let go = { Space: () => { if (!e.repeat) vpPlay(); }, Numpad0: () => { if (!e.repeat) vpPlay(); }, Enter: () => { if (!e.repeat) vpSave(); }, NumpadEnter: () => { if (!e.repeat) vpSave(); }, KeyA: vpAuto, KeyV: () => { let i = p.clips.findIndex(c => c.kind === 'var' && ((VP.vars[c.name].values || {})[p.lang] || []).length > 1); if (i >= 0) vpValStep(i, 1); },
+        ArrowDown: () => { if (list[at + 1]) vpGo(list[at + 1].id); }, ArrowUp: () => { if (list[at - 1]) vpGo(list[at - 1].id); },
         ArrowRight: () => vpClipStep(p, 1), ArrowLeft: () => vpClipStep(p, -1) }[e.code];
     if (!go) return;
     e.preventDefault();
@@ -378,5 +397,5 @@ function vpKey(e) {
 }
 function vpClipStep(p, d) {
     let ix = p.clips.map((c, i) => c.path ? i : -1).filter(i => i >= 0), n = ix.indexOf(vp.clip) + d;
-    if (ix[n] !== undefined) vpGo(vp.k, ix[n], false);
+    if (ix[n] !== undefined) vpGo(vp.k, ix[n]);
 }

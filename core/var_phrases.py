@@ -212,11 +212,11 @@ class VarPhrasesMixin:
     def _vp(self):
         st = self.__dict__.get('_vp_st')
         if st is None:
-            st = self._vp_st = {"table": None, "folder": None, "phrases": [], "warn": [], "sheets": [], "index": {}, "vars": {}, "done": {}, "aud": []}
+            st = self._vp_st = {"table": None, "folder": None, "varroot": None, "phrases": [], "warn": [], "sheets": [], "index": {}, "vars": {}, "done": {}, "aud": []}
             try:
                 with open(VP_FILE, encoding='utf-8') as f:
                     old = json.load(f)
-                st.update({k: old[k] for k in ("table", "folder", "vars", "done", "aud") if k in old})
+                st.update({k: old[k] for k in ("table", "folder", "varroot", "vars", "done", "aud") if k in old})
             except (OSError, ValueError):
                 pass
             try:                                               # прошлая таблица — сразу на экране
@@ -236,7 +236,7 @@ class VarPhrasesMixin:
         try:
             os.makedirs(os.path.dirname(VP_FILE), exist_ok=True)
             with open(VP_FILE + '.tmp', 'w', encoding='utf-8') as f:
-                json.dump({k: st[k] for k in ("table", "folder", "vars", "done", "aud")}, f, ensure_ascii=False)
+                json.dump({k: st[k] for k in ("table", "folder", "varroot", "vars", "done", "aud")}, f, ensure_ascii=False)
             os.replace(VP_FILE + '.tmp', VP_FILE)
         except OSError:
             pass
@@ -247,6 +247,38 @@ class VarPhrasesMixin:
         phrases, warn = vp_build(book)
         st.update(table=path, phrases=phrases, warn=warn,
                   sheets=[{"sheet": s["sheet"], "lang": s["lang"], "tts": 'rows' in s} for s in book["skeletons"] + book["tts"]])
+        self._vp_match_vars()
+
+    # ---- папка переменных: подпапка на класс («category_name», «quantity_otmena»), внутри — записи (можно по ru / kz) ----
+    def _vp_var_dirs(self):
+        """{название подпапки: путь} — подпапки, где есть аудио."""
+        root = self.__dict__['_vp_st'].get("varroot")
+        if not root or not os.path.isdir(root):
+            return {}
+        return {d: os.path.join(root, d) for d in sorted(os.listdir(root))
+                if not d.startswith(('_', '.')) and os.path.isdir(os.path.join(root, d)) and self._vp_folder_files(os.path.join(root, d))}
+
+    def _vp_match_vars(self, force=False):
+        """Переменной фраз — подпапка с тем же названием. Выбранное вручную не меняем (force — папку выбрали заново)."""
+        st, plain = self.__dict__['_vp_st'], lambda s: re.sub(r'[\W_]+', '', s.lower())
+        dirs = {plain(d): p for d, p in self._vp_var_dirs().items()}
+        for name in {c["name"] for p in st["phrases"] for c in p["clips"] if c["kind"] == 'var'}:
+            if plain(name) in dirs and (force or not os.path.exists(st["vars"].get(name) or '')):
+                st["vars"][name] = dirs[plain(name)]
+
+    def vphr_pick_vars(self):
+        """Папка с переменными: внутри — папки классов."""
+        path = self._vp_pick(webview.FileDialog.FOLDER)
+        if not path:
+            return {"error": "cancel"}
+        st = self._vp()
+        old, st["varroot"] = st["varroot"], os.path.normpath(path)
+        if not self._vp_var_dirs():
+            st["varroot"] = old
+            return {"error": "Внутри нет папок с записями. Выберите общую папку, в которой лежат папки переменных."}
+        self._vp_match_vars(force=True)
+        self._vp_keep()
+        return self.vphr_state()
 
     def _vp_scan(self):
         """Аудио папки (с подпапками): название без расширения → пути; служебные папки («_до_правок», «_Корзина»…) — мимо."""
@@ -293,8 +325,9 @@ class VarPhrasesMixin:
                     names[c["name"]] = names.get(c["name"], 0) + 1
         smp = {k: v for k, v in st["vars"].items() if k in names and os.path.exists(v)}
         return {"table": nm(st["table"]), "folder": nm(st["folder"]), "files": sum(len(v) for v in st["index"].values()), "phrases": out,
-                "warn": st["warn"], "sheets": st["sheets"], "vars": {k: {"n": n, "sample": nm(smp.get(k)), "folder": bool(smp.get(k)) and os.path.isdir(smp[k])}
-                                                                   for k, n in names.items()}, "aud": bool(st["aud"])}
+                "warn": st["warn"], "sheets": st["sheets"], "aud": bool(st["aud"]), "varroot": nm(st["varroot"]), "vardirs": list(self._vp_var_dirs()),
+                "vars": {k: {"n": n, "sample": nm(smp.get(k)), "values": {lg: [os.path.splitext(os.path.basename(f))[0] for f in self._vp_values(k, lg)]
+                                                                          for lg in ('ru', 'kz')}} for k, n in names.items()}}
 
     def _vp_pick(self, *a, **k):
         got = webview.windows[0].create_file_dialog(*a, **k)
@@ -341,10 +374,15 @@ class VarPhrasesMixin:
         return self.vphr_state()
 
     def vphr_set_var(self, name, what):
-        """Пример значения переменной (только для прослушивания): what — 'file' / 'folder' (каждый раз другая запись) / None — убрать."""
+        """Пример значения переменной (только для прослушивания): what — 'file' / 'folder' / 'dir:<подпапка папки переменных>' / None — убрать."""
         st = self._vp()
         if what is None:
             st["vars"].pop(name, None)
+        elif str(what).startswith('dir:'):
+            path = self._vp_var_dirs().get(what[4:])
+            if not path:
+                return {"error": "Этой папки больше нет."}
+            st["vars"][name] = path
         else:
             path = self._vp_pick(webview.FileDialog.FOLDER) if what == 'folder' else \
                 self._vp_pick(webview.FileDialog.OPEN, file_types=('Аудио (*.wav;*.mp3;*.m4a;*.ogg;*.flac)', 'Все файлы (*.*)'))
@@ -358,10 +396,21 @@ class VarPhrasesMixin:
 
     @staticmethod
     def _vp_folder_files(path):
-        try:
-            return sorted(os.path.join(path, f) for f in os.listdir(path) if f.lower().endswith(VP_AUDIO) and not f.startswith('.'))
-        except OSError:
+        """Аудио папки с подпапками (служебные — мимо), числа по порядку: 2 раньше 10."""
+        out = []
+        for root, dirs, files in os.walk(path):
+            dirs[:] = [d for d in dirs if not d.startswith(('_', '.'))]
+            out += [os.path.join(root, f) for f in files if f.lower().endswith(VP_AUDIO) and not f.startswith('.')]
+        return sorted(out, key=lambda p: [(0, int(x), '') if x.isdigit() else (1, 0, x) for x in re.split(r'(\d+)', os.path.basename(p).lower()) if x])
+
+    def _vp_values(self, name, lang):
+        """Записи значений переменной для языка фразы: папки ru / kz внутри — своя, без деления — все."""
+        path = self._vp()["vars"].get(name)
+        if not path or not os.path.exists(path):
             return []
+        if not os.path.isdir(path):
+            return [path]
+        return [f for f in self._vp_folder_files(path) if listen_lang_of(f, path) in (lang, None)]
 
     def vphr_check(self, k, on=True):
         """Отметка «проверена»."""
@@ -403,9 +452,9 @@ class VarPhrasesMixin:
             out[p] = {"dur": r["dur"], "peaks": r["peaks"], "ranges": r["ranges"], "gain": gain, "edited": edited, "auto": auto}
         return out
 
-    def vphr_play(self, k, edits=None, at=0):
+    def vphr_play(self, k, edits=None, at=0, vals=None, clip=None):
         """Фраза k целиком: кусочки (с правкой, ещё не сохранённой) и на месте переменной — пример значения или пауза.
-        at — с какого места, мс. marks — длины по порядку клипов (нет записи — 0)."""
+        at — с какого места, мс (clip — считая от начала этого клипа). vals — {переменная: номер значения}. marks — длины по порядку клипов (нет записи — 0)."""
         with _LISTEN_PLAY_LOCK:                                # звучит только последний запрос (общий счётчик с «Прослушкой»)
             _LISTEN_PLAY["n"] += 1
             my = _LISTEN_PLAY["n"]
@@ -416,7 +465,7 @@ class VarPhrasesMixin:
         ph = st["phrases"][int(k)]
         for c in ph["clips"]:
             if c["kind"] == 'var':
-                seg = self._vp_sample(c["name"])
+                seg = self._vp_sample(c["name"], ph["lang"], (vals or {}).get(c["name"], 0))
             else:
                 path = self._vp_path(c["name"], ph["lang"]) if c["name"] else None
                 e = edits.get(path) if path else None
@@ -433,7 +482,7 @@ class VarPhrasesMixin:
             join = VP_JOIN_MS if i and len(s) and len(out) else 0
             out += segment_to(AudioSegment.silent(join, frame_rate=rate), rate, ch) + (segment_to(s, rate, ch) if len(s) else AudioSegment.empty())
             marks.append([len(out) - len(s), len(s)])
-        at = max(0, min(int(at or 0), len(out) - 40))
+        at = max(0, min(int(at or 0) + (marks[int(clip)][0] if clip is not None else 0), len(out) - 40))
         dst = os.path.join(tempfile.gettempdir(), f"gvox_listen_{os.getpid()}_{my}.wav")
         out[at:].export(dst, format='wav')
         if my != _LISTEN_PLAY["n"]:
@@ -446,15 +495,10 @@ class VarPhrasesMixin:
             self._listen_play_rm(old)
         return {"playing": True, "ms": len(out), "from": at, "marks": marks}
 
-    def _vp_sample(self, name):
-        path = self._vp()["vars"].get(name)
-        if path and os.path.isdir(path):
-            files = self._vp_folder_files(path)
-            n = self.__dict__.setdefault('_vp_turn', {})
-            n[name] = n.get(name, -1) + 1
-            path = files[n[name] % len(files)] if files else None
+    def _vp_sample(self, name, lang, n=0):
+        files = self._vp_values(name, lang)
         try:
-            return AudioSegment.from_file(path) if path and os.path.exists(path) else None
+            return AudioSegment.from_file(files[int(n or 0) % len(files)]) if files else None
         except Exception:
             return None
 
