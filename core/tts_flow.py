@@ -270,6 +270,39 @@ def _lang_mark(v):
 _KZ_LETTERS = re.compile(r'[әғқңөұүһі]', re.I)
 
 
+def _relinker(root):
+    """Прежний полный путь → тот же файл в перенесённой папке проекта `root`: сначала то же место внутри папки (хвост пути),
+    потом — по имени где угодно в ней, кроме служебных папок; стерео-исходник вместо не скопированной моно-копии. Нет — путь как был."""
+    skip = {TTS_CHUNKS_DIR, TTS_DONE_DIR, TTS_VAR_DIR, TTS_TRASH_DIR, TTS_UNDO_DIR, 'Значения', '_Кэш'}
+    names, seen = {}, {}
+
+    def index():
+        for d, dirs, files in os.walk(root):
+            dirs[:] = sorted(x for x in dirs if x not in skip)
+            for f in sorted(files):
+                names.setdefault(f.lower(), os.path.join(d, f))
+        names.setdefault('', '')
+
+    def find(old):
+        parts = [p for p in re.split(r'[\\/]+', old) if p]
+        for k in range(1, len(parts)):                          # самый длинный хвост — самое точное место
+            alt = os.path.join(root, *parts[k:])
+            if os.path.isfile(alt):
+                return alt
+        if not names:
+            index()
+        name = parts[-1].lower() if parts else ''
+        return names.get(name) or names.get(name.replace('_моно.wav', '.wav')) or old
+
+    def relink(old):
+        if not old or os.path.exists(old):
+            return old
+        if old not in seen:
+            seen[old] = find(old)
+        return seen[old]
+    return relink
+
+
 def text_lang(text):
     """Язык по самому тексту: казахские буквы → 'kz'; длинный текст без них →
     'ru'; короткий без них («Рахмет») — не понять, None."""
@@ -1389,15 +1422,20 @@ class TtsFlowMixin:
         old = data.get("v") != TTS_STATE_VERSION
         st.update(data)
         st["work_dir"] = path
-        # Папку проекта перенесли (другой диск, другой компьютер) — исходные
-        # записи ищем в её «Записи» по имени файла.
-        def relink(raw):
-            if not raw or os.path.exists(raw):
-                return raw
-            alt = os.path.join(path, TTS_RECORDS_DIR, os.path.basename(raw.replace('\\', '/')))
-            return alt if os.path.exists(alt) else raw
+        # Папку проекта перенесли (другой диск, другой компьютер) — её файлы ищем внутри неё.
+        relink = _relinker(path)
+        st["excel_path"] = relink(st.get("excel_path"))
+        for f in (st.get("find_src") or {},):
+            for k in ("raw", "main"):
+                if f.get(k):
+                    f[k] = relink(f[k])
         for t in st["takes"]:
+            self._tts_raw_back(t, relink)
             t["raw"] = relink(t.get("raw"))
+            if t.get("ptt_raw"):
+                t["ptt_raw"] = relink(t["ptt_raw"])
+            if t.get("src"):
+                t["src"] = [relink(t["src"][0]), *t["src"][1:]]
             for c in t.get("clips") or []:
                 c["raw"] = relink(c.get("raw"))
             for c in t.get("clips_orig") or []:
@@ -1418,6 +1456,41 @@ class TtsFlowMixin:
             st["v"] = TTS_STATE_VERSION
             self._tts_save()
         return self.tts_state()
+
+    LOST_KEYS = ("raw", "orig", "start_ms", "clips", "clips_orig", "edit", "lanes")
+
+    def _tts_raw_lost(self, t):
+        """Исходной записи нет (не скопировали вместе с проектом) — исходником дубля становится копия его файла: волна видна,
+        подрезать можно, вытянуть край наружу — нет. Прежняя привязка — в t["lost"]: запись нашлась — вернётся (`_tts_raw_back`)."""
+        wd = self._tts().get("work_dir")
+        src = os.path.join(wd, t["file"]) if wd and t.get("file") else ''
+        if not os.path.exists(src):
+            return False
+        ms = len(AudioSegment.from_file(src))
+        os.makedirs(os.path.join(wd, TTS_RECORDS_DIR), exist_ok=True)
+        dst = os.path.join(wd, TTS_RECORDS_DIR, f"Дубль_{os.path.splitext(os.path.basename(src))[0]}_{time.time_ns()}.wav")
+        shutil.copy2(src, dst)
+        t["lost"] = {k: t[k] for k in self.LOST_KEYS if k in t}
+        for k in self.LOST_KEYS:
+            t.pop(k, None)
+        t.update(raw=dst, orig=[0, ms], start_ms=0)
+        t["lost"]["copy"] = os.path.basename(dst)
+        self._tts_save()
+        return True
+
+    @staticmethod
+    def _tts_raw_back(t, relink):
+        """Исходная запись снова на месте, а дубль за это время не правили — прежняя привязка (волна с запасом вокруг)."""
+        lost = t.get("lost")
+        if not lost:
+            return
+        raws = {lost.get("raw")} | {c.get("raw") for c in lost.get("clips") or []}
+        same = os.path.basename((t.get("raw") or '').replace('\\', '/')) == lost.get("copy")
+        if not same or t.get("clips") or t.get("edit"):
+            t.pop("lost")
+        elif all(r and os.path.exists(relink(r)) for r in raws if r):
+            t.pop("lost")
+            t.update({k: v for k, v in lost.items() if k != "copy"})
 
     @staticmethod
     def tts_is_project(path):
@@ -2611,6 +2684,8 @@ class TtsFlowMixin:
         if not t:
             return {"error": "Нет такого дубля."}
         clips = self._tts_clips(t)
+        if any(not c["raw"] or not os.path.exists(c["raw"]) for c in clips) and self._tts_raw_lost(t):
+            clips = self._tts_clips(t)
         import tempfile
         out, top = [], 0.0
         for c in clips:
