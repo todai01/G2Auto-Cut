@@ -24,21 +24,65 @@ function stMode(m) {
 // Вход в Студию: есть нарезанное — сразу срезка, нет — суфлёр.
 function stOpen() {
     stSeen = null; stWas = null; stFind = ''; stEl('stFind').value = '';
-    stEl('stBusy').classList.remove('is-on');
+    stJobRender();
     if (!ttsRec.on) ttsShowAssembly(!!tts.takes.length || !tts.loaded);
     else stModeRender();
 }
 
 // ---------- ход нарезки и распознавания ----------
-function ttsShowBusy(text, pct) {
-    let el = stEl('stBusy');
-    el.classList.add('is-on');
-    if (!el.querySelector('.st-busy__box')) el.innerHTML = `<div class="st-busy__box"><b class="st-busy__pct"></b><div class="st-busy__track"><i></i></div>
-        <span class="st-busy__text"></span><button type="button" class="st-b" onclick="pywebview.api.tts_stop()">Остановить</button></div>`;
-    el.classList.toggle('is-wait', !pct);
-    el.querySelector('.st-busy__pct').textContent = pct ? pct + '%' : '';
-    el.querySelector('.st-busy__track i').style.transform = `scaleX(${(pct || 0) / 100})`;
-    el.querySelector('.st-busy__text').textContent = text;
+// Идёт в фоне и не зависит от экрана: в Студии — на всю сцену, в главном меню — карточкой (home.js). Клик по карточке — в Студию.
+let stJob = null;                              // {name, path, text, pct, left, done, …}; done — закончилось, карточка ждёт клика
+const stJobOn = () => !!(stJob && !stJob.done);
+function stJobStep(p) {
+    if (!stJobOn()) stJob = {};
+    if (p.job) Object.assign(stJob, p.job);
+    let pass = p.stage + (p.pass || ''), now = performance.now(), n = p.total ? `${p.done} из ${p.total}` : '';
+    if (stJob.pass !== pass) Object.assign(stJob, { pass, t0: now, d0: p.done || 0, left: '' });
+    // сколько осталось — по скорости этого же прохода; первые секунды она ещё ни о чём не говорит
+    let got = (p.done || 0) - stJob.d0, sec = (now - stJob.t0) / 1000;
+    if (p.stage === 'asr') stJob.left = p.done < p.total && got > 0 && sec > 8 ? stLeft(sec / got * (p.total - p.done)) : '';
+    stJob.pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+    stJob.text = p.stage === 'cut' ? (n ? `Режу запись: ${n}` : 'Режу запись на дубли…')
+        : p.stage === 'model' ? `Загружаю модель распознавания${p.pass ? ' ' + p.pass : ''}…`
+        : p.stage === 'save' ? `Раскладываю фразы: ${n}`
+        : `Слушаю дубли${p.pass ? ` (${p.pass}${p.pass === 'RU' ? ', потом KZ' : ''})` : ''}: ${n}`;
+    stJobRender();
+}
+function stLeft(sec) {
+    let m = Math.round(sec / 60);
+    return m < 1 ? 'осталось меньше минуты' : m < 60 ? `осталось ≈ ${m} мин` : `осталось ≈ ${Math.floor(m / 60)} ч ${m % 60} мин`;
+}
+// Закончилось: из меню это видно по карточке «Готово», в Студии — сразу дубли.
+function stJobEnd(st) {
+    stJob = st && stJob && !isShown('stage4-tts') ? { ...stJob, done: true, pct: 100, left: '', text: `Найдено фраз: ${st.stats.units - st.stats.missing} из ${st.stats.units}` } : null;
+    stJobRender();
+    if (isShown('stage1-loading')) { homeSt.projKey = ''; loadMenuRecent(); }          // карточка проекта — с новыми дублями
+}
+function stJobRender() {
+    let el = stEl('stBusy'), on = stJobOn();
+    el.classList.toggle('is-on', on);
+    if (stJob && stJob.done && isShown('stage4-tts')) stJob = null;            // пришли смотреть — карточка больше не нужна
+    if (typeof homeJobRender === 'function') homeJobRender();
+    if (!on) return;
+    if (!el.firstElementChild) el.innerHTML = `<div class="st-busy__box"><b class="st-busy__pct"></b><div class="st-busy__track"><i></i></div>
+        <span class="st-busy__text"></span><span class="st-busy__left"></span><button type="button" class="st-b" onclick="pywebview.api.tts_stop()">Остановить</button></div>`;
+    el.classList.toggle('is-wait', !stJob.pct);
+    el.querySelector('.st-busy__pct').textContent = stJob.pct ? stJob.pct + '%' : '';
+    el.querySelector('.st-busy__track i').style.transform = `scaleX(${stJob.pct / 100})`;
+    el.querySelector('.st-busy__text').textContent = stJob.text || '';
+    el.querySelector('.st-busy__left').textContent = stJob.left || '';
+}
+async function stJobShow() {
+    let st = await pywebview.api.tts_state();
+    if (st) openTtsScreen(st);
+}
+// Дубли лягут в распознаваемый проект — до конца разбора его нельзя сменить и править.
+function stJobBusy() {
+    if (stJobOn()) showToast('Идёт распознавание — дождитесь конца или остановите');
+    return stJobOn();
+}
+async function stJobAsk() {
+    if (await showBeautifulConfirm(`Сейчас распознаётся <b>${escapeHtml(stJob.name || '')}</b>.<br><br>Другой проект откроется, когда распознавание закончится.`, 'Показать ход', 'Понятно')) stJobShow();
 }
 
 // ---------- список фраз ----------

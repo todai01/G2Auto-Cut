@@ -37,6 +37,7 @@ function homeInit() {
             <nav class="hs__nav" id="homeNav"></nav><div class="hs__bottom" id="homeBottom"></div></aside>
         <main class="hm">
             <h1 class="hm__hello" id="homeHello"></h1><p class="hm__sub" id="homeSub"></p>
+            <button type="button" class="hj" id="homeJob" onclick="stJobShow()" style="display:none"></button>
             <section class="hc" id="homeCard" style="display:none"></section>
             <div class="ha" id="homeActs"></div>
             <section class="ho" id="homeOthers" style="display:none"></section>
@@ -210,6 +211,7 @@ function homeRender() {
         STUDIO_ONLY ? '' : ['names', 'headphones', 'Прослушать фамилии', 'По одной, в составе фразы'],
     ].filter(Boolean).map(([a, ic, t, d], i) => `<button type="button" class="ha__b ha__b--${a}" data-act="${a}" style="--i:${i}" title="${d}">${iconHTML(ic)}<b>${t}</b></button>`).join(''));
     homeHelloRender(false);
+    homeJobRender();
     homeCardRender();
     homeOthersRender();
 }
@@ -218,6 +220,27 @@ function homeExtraRender(opts, cut, col) {
     let slot = document.querySelector('#homeVarOpts > div');
     if (opts && slot && opts.parentNode !== slot) slot.appendChild(opts);
     if (cut && col && cut.parentNode !== col) col.insertBefore(cut, radialEl('btnLoadFolder'));
+}
+
+// ---------- распознавание в фоне ----------
+// Мини-карточка: сколько сделано и сколько осталось; клик — в Студию (ход и «Остановить» — там).
+function homeJobRender() {
+    let el = homeEl('homeJob');
+    if (!el) return;
+    let j = stJob, was = el.style.display !== 'none';
+    el.style.display = j ? '' : 'none';
+    if (!j) { el.innerHTML = ''; return; }
+    if (!el.firstElementChild) el.innerHTML = `<span class="hj__ring"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="hj__arc" cx="22" cy="22" r="19" pathLength="100"/></svg><b></b></span>
+        <span class="hj__t"><b></b><small></small></span><span class="hj__left"></span>${iconHTML('next')}`;
+    el.classList.toggle('is-wait', !j.done && !j.pct);
+    el.classList.toggle('is-done', !!j.done);
+    el.querySelector('.hj__arc').style.strokeDashoffset = 100 - (j.pct || 22);
+    homeSet(el.querySelector('.hj__ring b'), j.done ? iconHTML('check') : j.pct ? `${j.pct}%` : '');
+    el.querySelector('.hj__t b').textContent = `${j.done ? 'Распознано' : 'Распознаётся'}${j.name ? ` «${j.name}»` : ''}`;
+    el.querySelector('.hj__t small').textContent = j.text || '';
+    el.querySelector('.hj__left').textContent = j.done ? 'Открыть' : j.left || '';
+    el.title = j.done ? 'Открыть Студию' : 'Показать в Студии';
+    if (!was && motionOK()) el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.25,1)' });
 }
 
 // ---------- карточка последнего проекта ----------
@@ -316,6 +339,7 @@ async function homeOpenUnit(id, name) {
 
 // «Нарезать запись»: новый проект (текущий сохранён на диске) → таблица → файл записи.
 async function homeCut() {
+    if (stJobOn()) { stJobAsk(); return; }
     let st = await pywebview.api.tts_state();
     if (st && st.loaded) {
         let r = await pywebview.api.tts_reset();

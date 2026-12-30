@@ -230,6 +230,7 @@ html[data-theme="light"] .st .st-sv{ color: #fff; }
 .st-busy.is-wait .st-busy__track i{ width: 35%; transform: none !important; animation: stWait 1.3s ease-in-out infinite; }
 @keyframes stWait{ from{ transform: translateX(-110%); } to{ transform: translateX(300%); } }
 .st-busy__text{ color: var(--text-dim); font-size: 15px; }
+.st-busy__left{ margin-top: -8px; min-height: 21px; font-size: 15px; font-weight: 600; }
 
 /* запись */
 .st-rec{ flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 20px 28px 24px; background: radial-gradient(1000px 520px at 50% 108%, rgba(45, 212, 176, .13), transparent 70%), var(--card); }

@@ -574,6 +574,8 @@ class TtsFlowMixin:
         его можно открыть снова) и начать с чистого листа, без перезапуска."""
         if getattr(self, '_tts_rec', None):
             return {"error": "Сначала остановите запись (R)."}
+        if self._tts_job_error():
+            return self._tts_job_error()
         try:
             self.player.stop()
         except Exception:
@@ -604,7 +606,15 @@ class TtsFlowMixin:
         self._tts_disk_flush()
         recent_projects.touch(wd, os.path.basename(wd))
 
+    # Запись из файла режется и распознаётся в фоне; до конца разбора проект менять нельзя: дубли лягут в него.
+    def _tts_job_error(self):
+        job = getattr(self, '_tts_job', None)
+        return {"error": f"Сейчас распознаётся «{job['name']}». Дождитесь конца или остановите.", "job": dict(job)} if job else None
+
     def _tts_push(self, payload):
+        job = getattr(self, '_tts_job', None)
+        if job and payload.get("stage") in ("cut", "model", "asr", "save"):
+            payload = {**payload, "job": dict(job)}
         try:
             webview.windows[0].evaluate_js(f"ttsProgress({json.dumps(payload, ensure_ascii=False)})")
         except Exception:
@@ -1012,10 +1022,11 @@ class TtsFlowMixin:
                           "unit_saved": saved.get(t.get("unit"), False),
                           "take_no": same.index(i) + 1 if i in same else 0, "take_total": len(same)})
         pieces = [u for u in units if u["kind"] == "piece"]
+        langs = self._tts_langs()
         return {
             "loaded": bool(units), "has_takes": bool(st["takes"]),
             "excel_name": os.path.basename(st["excel_path"] or ''), "sheet": st.get("sheet"),
-            "lang": st.get("lang", "ru"), "lang_auto": bool(units) and len(self._tts_langs()) > 1,
+            "lang": langs[0] if len(langs) == 1 else st.get("lang", "ru"), "lang_auto": len(langs) > 1,
             "project": os.path.basename(wd) if wd else '',
             "units": [{**u, "saved": saved[u["id"]], "takes": takes_by_unit.get(u["id"], []), "lg": self._tts_unit_lang(u["id"])}
                       for u in units],
@@ -1054,6 +1065,8 @@ class TtsFlowMixin:
         return self.tts_load_excel(path)
 
     def tts_load_excel(self, path, sheet=None):
+        if self._tts_job_error():
+            return self._tts_job_error()
         try:
             parsed = parse_tts_workbook(path)
         except Exception as e:
@@ -1278,9 +1291,10 @@ class TtsFlowMixin:
         u = st["units"][uid] if uid is not None and 0 <= uid < len(st["units"]) else None
         if not u:
             return st.get("lang", "ru")
-        # Что на экране у диктора: казахские буквы — казахская модель, иначе
-        # метка <…_kz>/<…_ru> над фразой, иначе язык листа.
-        return text_lang(u.get("text")) or u.get("lang") or st.get("lang", "ru")
+        # Казахские буквы — казахский. Нет их («болды?») — язык из названия файла («…_kz_1»), потом по длине текста,
+        # метка <…_kz>/<…_ru> над фразой, язык листа. Без названия казахская таблица считалась двуязычной: запись слушали дважды.
+        by_text = text_lang(u.get("text"))
+        return 'kz' if by_text == 'kz' else self._audit_name_lang(u.get("name") or '') or by_text or u.get("lang") or st.get("lang", "ru")
 
     def _tts_langs(self):
         st = self._tts()
@@ -1361,6 +1375,10 @@ class TtsFlowMixin:
 
     def tts_open_project(self, path):
         """Продолжить TTS-проект (tts_project.json в папке)."""
+        job = getattr(self, '_tts_job', None)
+        if job:                                          # распознаётся он сам — просто показать; другой — нельзя
+            same = os.path.normcase(os.path.normpath(path)) == os.path.normcase(os.path.normpath(job["path"]))
+            return self.tts_state() if same else self._tts_job_error()
         try:
             with open(os.path.join(path, TTS_STATE_FILE), 'r', encoding='utf-8') as f:
                 data = json.load(f)
@@ -1409,6 +1427,8 @@ class TtsFlowMixin:
         st = self._tts()
         if not st["units"]:
             return {"error": "Сначала загрузите таблицу."}
+        if self._tts_job_error():                        # уже идёт — об этом говорим до выбора файла, а не после
+            return self._tts_job_error()
         picked = webview.windows[0].create_file_dialog(
             webview.FileDialog.OPEN, file_types=('Audio Files (*.wav;*.mp3)', 'All files (*.*)'))
         if not picked:
@@ -1424,8 +1444,12 @@ class TtsFlowMixin:
                                           "Сохранённые фразы останутся на месте.", "Нарезать заново", "Отмена"):
             # Отказались — но прежнюю работу из этой папки всё равно показываем.
             return {"error": "cancel", "state": self.tts_state() if note else None, "message": note}
+        if self._tts_job_error():
+            return self._tts_job_error()
+        root = st.get("work_dir") or self.tts_project_root(os.path.dirname(path))
+        self._tts_job = {"name": os.path.basename(root), "path": root, "file": os.path.basename(path)}
         threading.Thread(target=self._tts_process, args=(path,), daemon=True).start()
-        return {"status": "started"}
+        return {"status": "started", "job": dict(self._tts_job)}
 
     # ---------------- нарезка + распознавание ----------------
 
@@ -1456,8 +1480,9 @@ class TtsFlowMixin:
         lock = getattr(self, '_auto_check_lock', None)
         if lock is None:
             lock = self._auto_check_lock = threading.Lock()
-        if not lock.acquire(blocking=False):
-            self._tts_push({"stage": "error", "error": "Распознавание уже идёт."})
+        if not lock.acquire(blocking=False):             # занято проверкой по голосу (аудит)
+            self._tts_job = None
+            self._tts_push({"stage": "error", "error": "Сейчас идёт проверка по голосу в аудите. Дождитесь её конца и выберите запись ещё раз."})
             return
         try:
             self._auto_check_stop = False
@@ -1466,6 +1491,7 @@ class TtsFlowMixin:
         except Exception as e:
             res = {"error": f"Не удалось обработать запись: {e}"}
         finally:
+            self._tts_job = None
             lock.release()
         if res.get("error"):
             self._tts_push({"stage": "error", **res})
@@ -1533,14 +1559,15 @@ class TtsFlowMixin:
                     return {"error": "Остановлено."}
             takes = self._tts_build_takes_multi(audio, pieces, words_by, st["units"], chunks_dir, path)
         else:
+            lg = langs[0]
             self._tts_push({"stage": "model", "done": 0, "total": 0})
-            model, err = self._auto_check_model(st["lang"])
+            model, err = self._auto_check_model(lg)
             if err is NEED_MODEL:
-                return {"error": "need_model_kz" if st["lang"] == 'kz' else "need_model"}
+                return {"error": "need_model_kz" if lg == 'kz' else "need_model"}
             if err:
                 return {"error": err}
-            _crash_note(f'распознаю {st["lang"]}')
-            heards, words = self._tts_transcribe([p[1] for p in pieces], 'kk' if st["lang"] == 'kz' else 'ru', model)
+            _crash_note(f'распознаю {lg}')
+            heards, words = self._tts_transcribe([p[1] for p in pieces], 'kk' if lg == 'kz' else 'ru', model)
             _crash_note('распознано')
             takes = self._tts_build_takes(audio, pieces, words, st["units"], chunks_dir, path)
         st.update({"work_dir": work_dir, "raw_path": path, "index": 0, "takes": takes})

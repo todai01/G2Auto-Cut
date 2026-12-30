@@ -718,6 +718,7 @@ let isProcessing = false;
         async function openRecentProject(idx) {
             let item = recentProjectsCache[idx];
             if (!item) return;
+            if (stJobOn() && stJob.path !== item.path) { stJobAsk(); return; }
 
             updateProgress(0, 'Продолжаем проект...');
             document.getElementById('progressContainer').style.display = 'block';
@@ -8049,6 +8050,7 @@ let isProcessing = false;
 
         async function openTts() {
             let st = await pywebview.api.tts_state();
+            if (stJobOn()) { openTtsScreen(st); return; }          // распознаётся запись — сразу её ход, без вопросов про файл
             if (!st || !st.loaded) {
                 let how = await showBeautifulChoice('<b>Студия записи</b><br><br>Загрузите таблицу: лист фраз с колонками '
                     + '<code>&lt;phrase&gt;</code>, <code>&lt;name_phrase&gt;</code>, флаги <code>&lt;start&gt;</code> / '
@@ -8205,6 +8207,7 @@ let isProcessing = false;
         // «Готовые записи»: папка с уже записанным → на свои места в проекте, суфлёр их пропустит.
         // Готовые фразы с переменными — на ленту: править вместе со значениями.
         async function ttsRestoreTakes() {
+            if (stJobBusy()) return;
             let r = await pywebview.api.tts_restore_takes();
             if (!r || r.error) { if (r) showBeautifulAlert('ℹ️ ' + escapeHtml(r.error)); return; }
             tts = r.state; ttsRender();
@@ -8215,6 +8218,7 @@ let isProcessing = false;
         }
 
         async function ttsReadyToRail() {
+            if (stJobBusy()) return;
             let r = await pywebview.api.tts_ready_to_rail();
             if (!r || r.error) { if (r) showBeautifulAlert('ℹ️ ' + escapeHtml(r.error)); return; }
             tts = r.state; ttsRender();
@@ -8222,6 +8226,7 @@ let isProcessing = false;
         }
 
         async function ttsImportExisting() {
+            if (stJobBusy()) return;
             if (ttsRec && ttsRec.on) { showToast('Сначала остановите запись (R)'); return; }
             let r = await pywebview.api.tts_import_existing();
             if (!r || r.error) { if (r && r.error !== 'cancel') showBeautifulAlert('ℹ️ ' + escapeHtml(r.error)); return; }
@@ -8239,6 +8244,7 @@ let isProcessing = false;
         }
 
         async function ttsImportVars() {
+            if (stJobBusy()) return;
             if (ttsRec && ttsRec.on) { showToast('Сначала остановите запись (R)'); return; }
             let r = await pywebview.api.tts_import_vars();
             if (!r || r.error) { if (r && r.error !== 'cancel') showBeautifulAlert('ℹ️ ' + escapeHtml(r.error)); return; }
@@ -8254,6 +8260,7 @@ let isProcessing = false;
         }
 
         async function ttsLoadExcel() {
+            if (stJobBusy()) return;
             let st = await ttsPickExcelFlow();
             if (st) {
                 tts = st; ttsRender(); ttsPromptKey = null;
@@ -8262,25 +8269,24 @@ let isProcessing = false;
         }
 
         async function ttsLoadRecording() {
+            if (stJobBusy()) return;
             let res = await pywebview.api.tts_pick_recording();
             if (res && res.state) { tts = res.state; ttsRender(); ttsLoadPrompt(); }
             if (res && res.message) showToast(res.message);
             if (!res || res.error === 'cancel') return;
+            if (res.job && res.error) { stJobShow(); return; }        // распознаётся прежняя запись — её ход и показываем
             if (res.error) { showBeautifulAlert('⚠️ ' + escapeHtml(res.error)); return; }
-            ttsShowBusy('Режу запись на дубли…', 0);
+            stJobStep({ stage: 'cut', job: res.job });
         }
 
 
         // Python шлёт сюда ход нарезки и распознавания.
         function ttsProgress(p) {
             if (!p) return;
-            if (p.stage === 'cut') ttsShowBusy(p.total ? `Режу запись: ${p.done} / ${p.total}` : 'Режу запись на дубли…',
-                                               p.total ? Math.round(p.done / p.total * 100) : 0);
-            else if (p.stage === 'model') ttsShowBusy(`Загружаю модель распознавания${p.pass ? ' ' + p.pass : ''}…`, 0);
-            else if (p.stage === 'save') ttsShowBusy(`Раскладываю фразы: ${p.done} / ${p.total}`, Math.round(p.done / p.total * 100));
-            else if (p.stage === 'asr') ttsShowBusy(`Слушаю дубли${p.pass ? ` (${p.pass}${p.pass === 'RU' ? ', потом KZ' : ''})` : ''}: ${p.done} / ${p.total}`, Math.round(p.done / p.total * 100));
+            if (['cut', 'model', 'save', 'asr'].includes(p.stage)) stJobStep(p);
             else if (p.stage === 'error') {
-                ttsRender();
+                stJobEnd();
+                if (tts) ttsRender();
                 if (p.error === 'need_model' || p.error === 'need_model_kz') { showAsrModel(p.error === 'need_model_kz' ? 'kz' : 'ru'); return; }
                 showBeautifulAlert('⚠️ ' + escapeHtml(p.error));
             } else if (p.stage === 'live') {
@@ -8324,6 +8330,7 @@ let isProcessing = false;
                 showToast(p.error);
             } else if (p.stage === 'done') {
                 tts = p.state;
+                stJobEnd(tts);
                 ttsRender();
                 ttsShowAssembly(true);
                 let s = tts.stats;
@@ -8436,6 +8443,7 @@ let isProcessing = false;
         const ttsAutoTakes = () => tts.takes.filter(t => ttsIsAuto(t) && ttsLgOk(t.unit)).sort((a, b) => a.unit - b.unit);
         let ttsAutoBusy = false;
         async function ttsAutoAccept() {
+            if (stJobBusy()) return;
             if (ttsAutoBusy) return;
             ttsAutoBusy = true;
             try {
@@ -10660,6 +10668,7 @@ let isProcessing = false;
                 if (e.code === 'Escape') { e.preventDefault(); ttsCloseList(); }
                 return true;
             }
+            if (stJobOn()) { e.preventDefault(); return true; }           // на экране ход распознавания — дубли под ним не трогаем
             if (e.repeat && !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) { e.preventDefault(); return true; }
             if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
             // Во время записи: держите Space — пишу, Backspace — заново, P — прослушать последнее.
@@ -10710,6 +10719,7 @@ let isProcessing = false;
         async function ttsToggleRec() {
             if (ttsRec.starting) return;
             if (ttsRec.on) { ttsRecStop(); return; }
+            if (stJobBusy()) return;
             if (!tts || !tts.loaded) { showToast('Сначала загрузите таблицу'); return; }
             let list = await pywebview.api.tts_rec_devices();
             if (list && list.error) { showBeautifulAlert('⚠️ ' + escapeHtml(list.error).replace(/\n/g, '<br>')); return; }
@@ -11092,6 +11102,7 @@ let isProcessing = false;
 
         // «Новый проект»: сбросить текущий TTS-проект и загрузить другую папку/таблицу.
         async function ttsResetProject() {
+            if (stJobBusy()) return;
             if (ttsRec.on) { showToast('Сначала остановите запись (R)'); return; }
             if (tts && tts.loaded && !(await showBeautifulConfirm(
                 `Закрыть проект <b>${escapeHtml(tts.project || tts.excel_name || '')}</b> и начать новый?<br><br>Всё записанное и сохранённое останется в его папке — его можно открыть снова.`,

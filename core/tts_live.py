@@ -407,6 +407,8 @@ class TtsLiveMixin:
             return {"error": "Сначала загрузите таблицу."}
         if getattr(self, '_tts_rec', None):
             return {"error": "Запись уже идёт."}
+        if self._tts_job_error():
+            return self._tts_job_error()
         note = None
         if not st.get("work_dir"):
             picked = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
