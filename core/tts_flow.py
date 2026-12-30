@@ -255,7 +255,14 @@ def parse_tts_workbook(path):
                     order.append([key, s, ri])
         var_sheets[_tag(ws.title) or ws.title.strip().lower()] = {
             "title": ws.title, "label": var_label(_tag(ws.title) or ws.title), "categories": cats, "order": order}
+    titles = [ws.title for ws in wb.worksheets]
     wb.close()
+    tagged = {s["title"] for s in sheets if not s.get("auto_head")}
+    if any(re.search(r'ттс|tts', t.lower()) and t not in tagged for t in titles):
+        from core.tts_script import script_sheet             # книга сценария: скелет + «ТТС рус / каз» — один список фраз
+        script = script_sheet(path)
+        if script:
+            return {"phrase_sheets": [script], "var_sheets": var_sheets}
     return {"phrase_sheets": sheets, "var_sheets": var_sheets}
 
 
@@ -1063,7 +1070,7 @@ class TtsFlowMixin:
             "project": os.path.basename(wd) if wd else '',
             "units": [{**u, "saved": saved[u["id"]], "takes": takes_by_unit.get(u["id"], []), "lg": self._tts_unit_lang(u["id"])}
                       for u in units],
-            "chains": st.get("chains", []),
+            "chains": st.get("chains", []), "script": st.get("script"),
             "var_cols": [{"key": k, "label": var_label(k)} for k in (st.get("var_cols") or [])],
             "marks_pending": len(st.get("marks_dirty") or []),
             "takes": takes, "index": min(st.get("index", 0), max(0, len(takes) - 1)),
@@ -1134,6 +1141,7 @@ class TtsFlowMixin:
                    "var_sheets": {k: v for k, v in parsed["var_sheets"].items()
                                   if k in chosen["var_keys"] or not chosen["var_keys"] or k not in referenced}})
         st["vars_only"] = bool(chosen.get("vars_only"))
+        st["script"] = chosen.get("script")          # книга сценария: сколько цельных, сколько с переменной, чего нет в ТТС
         self._tts_ensure_value_units()               # значения переменных — тоже «фразы» для записи
         if rebind:
             # Та же таблица перечитана — номера фраз могли сдвинуться (строки-метки
@@ -1150,12 +1158,16 @@ class TtsFlowMixin:
                 ou = old[uid]
                 t["unit"] = by_row.get((ou.get("row"), ou["name"]),
                                        None if ou.get("kind") == "value" else by_name.get(ou["name"]))
+        moved = self._tts_kind_move(old) if st["script"] else 0
+        if st["script"]:
+            self._scr_adopt()
         st["index"] = 0
         if st["vars_only"]:
             self._tts_vars_focus(None)
         self._tts_save()
         res = self.tts_state()
         res["analysis"] = self.tts_table_analysis()
+        res["moved"] = moved
         if chosen.get("auto_head"):
             res["auto_head"] = chosen["title"]            # шапки не было — A фразы, B имена
         free = next((v for v in parsed["var_sheets"].values() if v.get("free")), None)
@@ -1164,6 +1176,24 @@ class TtsFlowMixin:
                                                                  for c in free["categories"]],
                                 "phrases": free.get("free_phrases", [])}
         return res
+
+    def _tts_kind_move(self, old):
+        """Прежняя таблица считала кусочек цельной фразой, и он сохранён в «Проверенные» — файл переезжает в
+        «Фразы_Переменные» (и наоборот). Занятое место не перезаписывается. → сколько переехало."""
+        st, n = self._tts(), 0
+        if not st.get("work_dir"):
+            return 0
+        kinds = {u["name"]: u for u in old if u.get("kind") in ("phrase", "piece")}
+        for u in st["units"]:
+            ou = kinds.get(u["name"])
+            if not ou or ou["kind"] == u["kind"] or u["kind"] not in ("phrase", "piece"):
+                continue
+            src, dst = self._tts_target(ou), self._tts_target(u)
+            if os.path.exists(src) and not os.path.exists(dst):
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.move(src, dst)
+                n += 1
+        return n
 
     # ---------------- «только переменные»: разбор таблицы ----------------
 
@@ -1496,7 +1526,9 @@ class TtsFlowMixin:
     def tts_is_project(path):
         return bool(path) and os.path.exists(os.path.join(path, TTS_STATE_FILE))
 
-    def tts_pick_recording(self):
+    def tts_pick_recording(self, lang=None):
+        """lang — 'ru' / 'kz': в записи только этот язык (таблица двуязычная) — слушает одна модель, дубли другого
+        языка остаются; None — язык берётся из таблицы, прежняя лента заменяется."""
         st = self._tts()
         if not st["units"]:
             return {"error": "Сначала загрузите таблицу."}
@@ -1513,16 +1545,24 @@ class TtsFlowMixin:
         # подтягиваем прежнюю работу (чтобы не затереть её дубли молча).
         note = self._tts_attach_folder(os.path.dirname(path))
         st = self._tts()
-        if st["takes"] and not ui_confirm("Запись уже нарезана и проверена. Нарезать заново?<br><br>"
-                                          "Сохранённые фразы останутся на месте.", "Нарезать заново", "Отмена"):
+        lang = lang if lang in ('ru', 'kz') and len(self._tts_langs()) > 1 else None
+        again = [t for t in st["takes"] if not (lang and self._tts_take_lang(t) not in (lang, None))]
+        if again and not ui_confirm((f"Запись {lang.upper()} уже нарезана. Нарезать заново?<br><br>Дубли {lang.upper()} заменятся, "
+                                     f"{'KZ' if lang == 'ru' else 'RU'} и сохранённые фразы останутся." if lang else
+                                     "Запись уже нарезана и проверена. Нарезать заново?<br><br>"
+                                     "Сохранённые фразы останутся на месте."), "Нарезать заново", "Отмена"):
             # Отказались — но прежнюю работу из этой папки всё равно показываем.
             return {"error": "cancel", "state": self.tts_state() if note else None, "message": note}
         if self._tts_job_error():
             return self._tts_job_error()
         root = st.get("work_dir") or self.tts_project_root(os.path.dirname(path))
         self._tts_job = {"name": os.path.basename(root), "path": root, "file": os.path.basename(path)}
-        threading.Thread(target=self._tts_process, args=(path,), daemon=True).start()
+        threading.Thread(target=self._tts_process, args=(path, lang), daemon=True).start()
         return {"status": "started", "job": dict(self._tts_job)}
+
+    def _tts_take_lang(self, t):
+        """Язык дубля: его фразы, без фразы — язык записи, из которой нарезан (не знаем — None)."""
+        return self._tts_unit_lang(t["unit"]) if t.get("unit") is not None else t.get("lg")
 
     # ---------------- нарезка + распознавание ----------------
 
@@ -1549,7 +1589,7 @@ class TtsFlowMixin:
             AudioSegment.from_file(path).set_channels(1).export(dst, format="wav")
         return dst
 
-    def _tts_process(self, path):
+    def _tts_process(self, path, lang=None):
         lock = getattr(self, '_auto_check_lock', None)
         if lock is None:
             lock = self._auto_check_lock = threading.Lock()
@@ -1560,7 +1600,7 @@ class TtsFlowMixin:
         try:
             self._auto_check_stop = False
             path = self._tts_mono_source(path)
-            res = self._tts_cut_and_check(path)
+            res = self._tts_cut_and_check(path, lang) if lang else self._tts_cut_and_check(path)
         except Exception as e:
             res = {"error": f"Не удалось обработать запись: {e}"}
         finally:
@@ -1571,7 +1611,7 @@ class TtsFlowMixin:
         else:
             self._tts_push({"stage": "done", "state": self.tts_state()})
 
-    def _tts_cut_and_check(self, path):
+    def _tts_cut_and_check(self, path, lang=None):
         st = self._tts()
         self._tts_push({"stage": "cut", "done": 0, "total": 0})
         audio = AudioSegment.from_file(path)
@@ -1586,12 +1626,6 @@ class TtsFlowMixin:
         work_dir = st.get("work_dir") or self.tts_project_root(os.path.dirname(path))
         chunks_dir = os.path.join(work_dir, TTS_CHUNKS_DIR)
         os.makedirs(chunks_dir, exist_ok=True)
-        for f in os.listdir(chunks_dir):
-            if re.fullmatch(r'\d{4}(_\d+)?\.wav', f):
-                try:
-                    os.remove(os.path.join(chunks_dir, f))
-                except OSError:
-                    pass
         pieces = []
         for i, (a, b) in enumerate(ranges):
             piece = audio[max(0, a - TTS_CUT_PAD_MS):min(len(audio), b + TTS_CUT_PAD_MS)]
@@ -1600,7 +1634,20 @@ class TtsFlowMixin:
                 self._tts_push({"stage": "cut", "done": i + 1, "total": len(ranges)})
 
         from core.auto_check import _crash_note
-        langs = self._tts_langs()
+        langs = [lang] if lang else self._tts_langs()
+        # В записи один язык из двух — дубли другого остаются, новые номера идут после них.
+        keep = [t for t in st["takes"] if self._tts_take_lang(t) not in (lang, None)] if lang else []
+        first_n = max([t.get("chunk") or 0 for t in keep] + [0]) + 1
+
+        def clear():
+            """Прежние дубли убираются, только когда новая запись уже распознана: остановили — лента цела."""
+            stay = {os.path.basename(t["file"]).lower() for t in keep}
+            for f in os.listdir(chunks_dir):
+                if re.fullmatch(r'\d{4}(_\d+)?\.wav', f) and f.lower() not in stay:
+                    try:
+                        os.remove(os.path.join(chunks_dir, f))
+                    except OSError:
+                        pass
         _crash_note(f'Из файла: {len(audio) / 60000:.1f} мин, {audio.frame_rate} Гц, {audio.channels} кан., '
                     f'кусков {len(pieces)}, языки {",".join(langs) or "-"}')
         if len(langs) > 1:                                  # в таблице RU и KZ — запись слушают обе модели, фраза берётся из своего языка
@@ -1630,6 +1677,7 @@ class TtsFlowMixin:
                 _crash_note(f'{lg.upper()} распознано')
                 if getattr(self, '_auto_check_stop', False):
                     return {"error": "Остановлено."}
+            clear()
             takes = self._tts_build_takes_multi(audio, pieces, words_by, st["units"], chunks_dir, path)
         else:
             lg = langs[0]
@@ -1642,13 +1690,19 @@ class TtsFlowMixin:
             _crash_note(f'распознаю {lg}')
             heards, words = self._tts_transcribe([p[1] for p in pieces], 'kk' if lg == 'kz' else 'ru', model)
             _crash_note('распознано')
-            takes = self._tts_build_takes(audio, pieces, words, st["units"], chunks_dir, path)
-        st.update({"work_dir": work_dir, "raw_path": path, "index": 0, "takes": takes})
-        st["index"] = self._tts_next(-1)
+            if lang and getattr(self, '_auto_check_stop', False):
+                return {"error": "Остановлено."}
+            clear()
+            mine = [u for u in st["units"] if self._tts_unit_lang(u["id"]) == lang] if lang else st["units"]
+            takes = self._tts_build_takes(audio, pieces, words, mine, chunks_dir, path, first_n)
+            for t in takes:
+                t["lg"] = lg
+        st.update({"work_dir": work_dir, "raw_path": path, "index": 0, "takes": keep + takes})
+        st["index"] = self._tts_next(len(keep) - 1)
         self._tts_save()
         return {"status": "ok"}
 
-    def _tts_build_takes(self, audio, pieces, words, units, chunks_dir, raw_path):
+    def _tts_build_takes(self, audio, pieces, words, units, chunks_dir, raw_path, first_n=1):
         """Сплошной поток слов всей записи → фразы таблицы → по файлу на
         каждую найденную фразу (разрез — в тишине между словами)."""
         stream = []
@@ -1656,7 +1710,7 @@ class TtsFlowMixin:
             off = max(0, a - TTS_CUT_PAD_MS) / 1000.0
             stream += [(w, off + ws, off + we, k) for w, ws, we in words[k]]
         spans = self._tts_spans(stream, align_stream(stream, units))
-        return self._tts_cut_spans(audio, 0, stream, spans, raw_path, chunks_dir, 1)
+        return self._tts_cut_spans(audio, 0, stream, spans, raw_path, chunks_dir, first_n)
 
     def _tts_build_takes_multi(self, audio, pieces, words_by, units, chunks_dir, raw_path):
         """Запись с фразами на разных языках (RU и KZ вперемешку): её распознали каждой моделью; каждый поток сверяется только
@@ -2010,6 +2064,9 @@ class TtsFlowMixin:
             if os.path.exists(target):
                 self._tts_trash(target)
             self._tts_render_final(os.path.join(st["work_dir"], t["file"]), target, *self._tts_sound(t))
+            early = os.path.join(st["work_dir"], TTS_DONE_DIR, f"{unit['name']}.wav")
+            if unit["kind"] == "piece" and not unit.get("subdir") and os.path.exists(early):
+                self._tts_trash(early)                 # кусочек раньше сохраняли цельной фразой — второй файл не нужен
         for other in st["takes"]:
             if other.get("unit") == t["unit"]:
                 other["approved"] = False
@@ -2382,8 +2439,8 @@ class TtsFlowMixin:
         st = self._tts()
         if not (0 <= unit_id < len(st["units"])):
             return {"playing": False}
-        target = self._tts_target(st["units"][unit_id])
-        if not os.path.exists(target):
+        target = self._tts_saved_file(st["units"][unit_id])
+        if not target:
             return {"playing": False}
         self._tts_mark_listened()
         self.player.play(target)
@@ -4774,6 +4831,8 @@ class TtsFlowMixin:
         """what='role' — value: 'start' | 'start_2' | 'end' | None (снять);
         what='var' — value: ключ колонки (<sum_ru> → 'sum_ru'), отметка переключается."""
         st = self._tts()
+        if st.get("script"):
+            return {"error": "Начало, конец и переменные уже взяты из скелета."}
         if not self._tts_ensure_lines():
             return {"error": "Не нашёл файл таблицы — разметку некуда записать."}
         if not (0 <= unit_id < len(st["lines"])):

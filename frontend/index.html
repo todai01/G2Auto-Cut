@@ -36,7 +36,7 @@
     <link rel="stylesheet" href="gtime.css?v=45">
     <link rel="stylesheet" href="light.css?v=18">
     <link rel="stylesheet" href="home.css?v=4">
-    <link rel="stylesheet" href="studio.css?v=2">
+    <link rel="stylesheet" href="studio.css?v=3">
     <link rel="stylesheet" href="vphr.css?v=3">
 
 </head>
@@ -1862,6 +1862,7 @@
                     <label class="st-search"><svg class="icon"><use href="#icon-search"></use></svg><input type="text" id="stFind" placeholder="Найти фразу или название" spellcheck="false" autocomplete="off" oninput="stFindInput()" onkeydown="stFindKey(event)"></label>
                     <div class="tts-lang" id="stLangs"></div>
                 </div>
+                <div class="st-kinds" id="stKinds"></div>
                 <div class="st-filters" id="ttsRailBar"></div>
                 <div class="st-list" id="ttsRail"></div>
                 <button type="button" class="st-auto" id="stAuto" onclick="ttsAutoAccept()" title="Фразы, распознанные слово в слово, — подрезать по образцу ваших и сохранить с меткой «авто»"><svg class="icon"><use href="#icon-check"></use></svg>Принять уверенные</button>
@@ -1873,6 +1874,7 @@
                     <button type="button" class="st-nb" id="stPrev" onclick="ttsStep(-1)"><svg class="icon"><use href="#icon-prev"></use></svg><span><small></small><em></em></span></button>
                     <div class="st-ctr">
                         <button type="button" class="st-pb tts-asm-play" onclick="ttsTogglePlay()" title="Слушать (Space)"><svg class="icon"><use href="#icon-play"></use></svg><svg class="icon"><use href="#icon-stop"></use></svg></button>
+                        <button type="button" class="st-inphr" id="stInPhr" style="display:none" onclick="stPhrasePlay(event.shiftKey)" title="Вся фраза: кусочки и значение переменной (C). Shift — только этот кусочек с переменной">Во фразе <kbd>C</kbd></button>
                         <button type="button" class="st-sv" id="ttsAsmSaveBtn" onclick="ttsApprove()">Сохранить <kbd>Enter</kbd></button>
                     </div>
                     <button type="button" class="st-nb st-nb--next" id="stNext" onclick="ttsStep(1)"><span><small></small><em></em></span><svg class="icon"><use href="#icon-next"></use></svg></button>
@@ -1980,9 +1982,9 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=100"></script>
-    <script src="studio.js?v=2"></script>
-    <script src="home.js?v=5"></script>
+    <script src="script.js?v=101"></script>
+    <script src="studio.js?v=3"></script>
+    <script src="home.js?v=6"></script>
     <script src="tutorial.js?v=19"></script>
     <script src="listen.js?v=40"></script>
     <script src="vphr.js?v=3"></script>

@@ -135,7 +135,7 @@ function stCurUnit() {
 function stRowHTML(o) {
     return `<button type="button" class="st-row ${o.cls}" ${o.take !== undefined ? `data-i="${o.take}" draggable="true" ondragstart="ttsTakeDragStart(event, ${o.take})" ondragend="ttsTakeDragEnd()"` : ''}
         ${o.unit !== undefined ? `data-u="${o.unit}"` : ''} onclick="${o.click}" data-tip="${escapeHtml(o.text)}" data-tip2="${escapeHtml(o.tip || '')}">
-        <span class="st-row__n">${o.num}</span><span class="st-row__t"><b class="${o.heard ? 'is-heard' : ''}">${escapeHtml(o.text || '—')}</b><small>${escapeHtml(o.name || '—')}</small></span>
+        <span class="st-row__n">${o.num}</span><span class="st-row__t"><b class="${o.heard ? 'is-heard' : ''}">${o.html || escapeHtml(o.text || '—')}</b><small>${escapeHtml(o.name || '—')}</small></span>
         ${o.label ? `<em>${escapeHtml(o.label)}</em>` : ''}</button>`;
 }
 
@@ -151,15 +151,16 @@ function ttsRenderRail() {
 
     let html;
     if (['found', 'miss', 'doubt'].includes(ttsRailF)) {
-        let only = ST_FILTERS[ttsRailF];
+        let only = ST_FILTERS[ttsRailF], chain = null;
         html = groups.filter(g => {
             let u = ttsUnit(g.unit) || {};
             return (!only || st.get(g.unit) === only || g.unit === cur) && stHit(u.text, u.name, stRow(u));
         }).map(g => {
             let u = ttsUnit(g.unit) || {}, k = st.get(g.unit), n = g.takes.length, rep = n ? ttsGroupRep(g.takes) : null;
-            let auto = g.takes.some(ttsIsAuto);
+            let auto = g.takes.some(ttsIsAuto), piece = u.kind === 'piece', first = piece && u.chain !== chain;
+            chain = piece ? u.chain : null;
             return stRowHTML({
-                cls: `is-${k} ${g.unit === cur ? 'is-current' : ''}`, unit: g.unit, take: rep ? rep.i : undefined,
+                cls: `is-${k} ${g.unit === cur ? 'is-current' : ''} ${piece ? 'is-piece' : ''} ${first ? 'is-first' : ''}`, unit: g.unit, html: piece ? stPieceText(u) : '', take: rep ? rep.i : undefined,
                 num: k === 's' ? iconHTML('check') : stRow(u), text: u.text || u.name, name: u.name,
                 label: auto ? 'авто' : ST_LABEL[k] || (n > 1 && k !== 's' ? `${n} ${n < 5 ? 'повтора' : 'повторов'}` : ''),
                 tip: `№ ${stRow(u)}${n > 1 ? ` · повторов: ${n}` : rep && k !== 's' ? ` · совпало ${Math.round((rep.score || 0) * 100)}%` : ''}`,
@@ -203,6 +204,10 @@ function stOpenEmpty(uid) {
 function stFiltersRender(st) {
     let n = { m: 0, d: 0 };
     st.forEach(v => { if (v in n) n[v]++; });
+    let N = { all: 0, whole: 0, var: 0 };
+    if (ttsTwoKinds()) tts.units.forEach(u => { if (ttsIsTableUnit(u) && (ttsRailLg === 'all' || u.lg === ttsRailLg || !ttsTwoLangs())) { N.all++; N[u.kind === 'piece' ? 'var' : 'whole']++; } });
+    stSet(stEl('stKinds'), !N.all ? '' : [['all', 'Все', ''], ['whole', 'Цельные', 'Фразы без переменных'], ['var', 'Переменные', 'Кусочки фраз с переменной: начало, середина, конец']].map(([k, l, tip]) =>
+        `<button type="button" class="${ttsRailKind === k ? 'is-on' : ''} is-${k}" onclick="ttsRailKindSet('${k}')" title="${tip}">${l} <b>${N[k]}</b></button>`).join(''));
     let auto = ttsAutoTakes().length, loose = tts.takes.filter(ttsTakeLoose).length;
     let b = (k, label, c, cls = '') => `<button type="button" class="${c ? cls : ''} ${ttsRailF === k ? 'is-on' : ''}" onclick="ttsRailFilter('${k}')">${label} <b>${c}</b></button>`;
     stSet(stEl('ttsRailBar'), !tts.loaded ? '' : ['none', 'all'].includes(ttsRailF)
@@ -280,6 +285,8 @@ function ttsRenderCurrent() {
     box.classList.toggle('is-off', !t);
     box.style.display = tts.takes.length ? '' : 'none';
     ttsAsmPlayBtn(t);
+    let pu = miss || (t && ttsUnit(t.unit));
+    stEl('stInPhr').style.display = pu && stChainOf(pu) ? '' : 'none';
     ttsVaSaveLabel();
     let order = ttsRailOrder(), k = order.findIndex(g => miss ? g.unit === miss.id : t && g.takes.some(x => x.i === t.i));
     let at = miss ? miss.id : t ? t.unit : null;
@@ -335,9 +342,10 @@ function stChainHTML(u) {
     }
     return `<div class="st-parts">${ids.map(id => tts.units[id]).map((p, k) => (k === 0 ? slot(p.var_before) : '') + block(p) + slot(p.var_after)).join('')}</div>`;
 }
-function stHeadHTML(name, chip, tone, right) {
+function stHeadHTML(name, chip, tone, right, u) {
     return `<div class="st-hd"><span class="st-fn"${copyAttr(name)} title="Клик — скопировать название">${escapeHtml(name || '—')}</span>
-        <span class="st-chip is-${tone}">${escapeHtml(chip)}</span><span class="st-hd__r">${right || ''}</span></div>`;
+        <span class="st-chip is-${tone}">${escapeHtml(chip)}</span>${u && u.kind === 'piece' ? '<span class="st-chip is-var">с переменной</span>' : ''}
+        <span class="st-hd__r">${u ? stChainsHTML(u) : ''}${right || ''}</span></div>`;
 }
 const stMapHTML = '<div class="st-map" id="stMap"></div>';
 
@@ -431,16 +439,16 @@ function ttsRenderAssembly() {
         return;
     }
     if (miss) {
-        let key = JSON.stringify(['miss', miss.id, ttsMissSrc]);
+        let phr = stPhraseHTML(miss), key = JSON.stringify(['miss', miss.id, ttsMissSrc, phr]);
         if (el.dataset.key === key && el.firstElementChild) return;
-        put(key, `<div class="st-sc">${stHeadHTML(miss.name, 'нет записи', 'miss')}
-            <h1 class="st-text ${stTextSize(miss.text)}"${copyAttr(miss.text)} title="Клик — скопировать текст">${ttsUnitTextHTML(miss)}</h1>${stChainHTML(miss)}
+        put(key, `<div class="st-sc">${stHeadHTML(miss.name, 'нет записи', 'miss', '', miss)}
+            ${phr || `<h1 class="st-text ${stTextSize(miss.text)}"${copyAttr(miss.text)} title="Клик — скопировать текст">${ttsUnitTextHTML(miss)}</h1>${stChainHTML(miss)}`}
             <div class="st-wv">${ttsMissLaneHTML(miss)}</div>${stMapHTML}</div>`, 'm' + miss.id);
         stMap(null, miss.id);
         return;
     }
     let u = ttsUnit(t.unit), va = ttsAsmMode === 'var', back = ttsTierBackHere(t), [chip, tone] = stChip(t);
-    let chain = u ? stChainHTML(u) : '';
+    let phr = u && !va ? stPhraseHTML(u) : '', chain = u && !phr ? stChainHTML(u) : '';
     let reps = ttsRailRepeats(t);
     let right = `${back ? `<button type="button" class="st-b st-back" onclick="ttsTierReturn()" title="Вернуться к строке переменных, из которой открыли эту фразу. Сохранили фразу — вернётся само">${iconHTML('back')}К строке ${escapeHtml(ttsTierBack.name)} <kbd>Esc</kbd></button>` : ''}
         ${va ? `<span class="tts-lang"><button type="button" onclick="ttsAsmModeSet('whole')">Цельная</button><button type="button" class="is-on">С переменной</button></span>` : ''}
@@ -448,12 +456,12 @@ function ttsRenderAssembly() {
     // Ничего своего не поменялось (например, только кончилась прослушка) — не перерисовываем:
     // иначе волны пропадают и загружаются заново (мигают).
     let key = JSON.stringify([t.i, t.file, t.ms, t.unit, t.approved, t.unit_saved, !!t.auto_ok, t.status, t.gain_db, t.tempo,
-        t.audacity, !!t.reuse, t.clips || null, t.edit || null, chain, right, ttsAsmMode]);
+        t.audacity, !!t.reuse, t.clips || null, t.edit || null, chain, phr, u ? stChainsHTML(u) : '', right, ttsAsmMode]);
     if (el.dataset.key === key && el.firstElementChild) return;
     if (va) setTimeout(ttsVaLoad, 0);
     let text = u ? u.text : ttsTakeText(t);
-    put(key, `<div class="st-sc">${stHeadHTML(u ? u.name : `дубль ${t.chunk || t.i + 1}`, chip, tone, right)}
-        <h1 class="st-text ${stTextSize(text)} ${u ? '' : 'is-heard'}"${copyAttr(text)} title="Клик — скопировать текст">${u ? ttsUnitTextHTML(u) : escapeHtml(text)}</h1>
+    put(key, `<div class="st-sc">${stHeadHTML(u ? u.name : `дубль ${t.chunk || t.i + 1}`, chip, tone, right, u)}
+        ${phr || `<h1 class="st-text ${stTextSize(text)} ${u ? '' : 'is-heard'}"${copyAttr(text)} title="Клик — скопировать текст">${u ? ttsUnitTextHTML(u) : escapeHtml(text)}</h1>`}
         ${u && t.heard && (t.status === 'doubt' || t.status === 'manual') && !t.unit_saved ? `<div class="st-heard">Услышано: ${escapeHtml(t.heard)}</div>` : ''}
         ${va ? '<div class="tts-va" id="ttsVa"></div>' : chain}
         ${u && u.tiers ? '<div class="tts-tiers" id="ttsTiers"></div>' : ''}
@@ -479,6 +487,148 @@ function ttsRenderAssembly() {
 // Размер волны — от окна: поменялся — вписать заново.
 const stSizer = window.ResizeObserver ? new ResizeObserver(() => { if (ttsEd && stEl('ttsEdCanvas') && !ttsEd.drag) { if (ttsEd.fitW !== tlW()) { ttsEd.fitW = tlW(); ttsEdFit(); } ttsEditorDraw(); } }) : null;
 function stWatch() { let r = stEl('ttsEdCanvas'); if (stSizer) { stSizer.disconnect(); if (r) stSizer.observe(r); } }
+
+// ---------- фраза с переменной: кусочки, значения, прослушивание целиком ----------
+let stVars = null, stVarsFor = null;           // записи переменных проекта (tts_var_samples); для какой таблицы загружены
+const stVals = {};                             // какое значение звучит: «название|язык» → номер
+const stPick = {};                             // кусочек стоит в нескольких фразах — какая открыта
+const stSeq = c => c.seq || (c.values ? null : c.parts.flatMap((id, k) => { let u = tts.units[id]; return [...(k === 0 && u.var_before ? [{ var: u.var_before }] : []), { unit: id }, ...(u.var_after ? [{ var: u.var_after }] : [])]; }));
+const stChainsOf = u => u.kind === 'piece' ? (tts.chains || []).filter(c => (stSeq(c) || []).some(x => x.unit === u.id) && (!c.extra || c.id === u.chain)) : [];
+function stChainOf(u) { let all = stChainsOf(u); return all.find(c => c.id === stPick[u.id]) || all.find(c => c.id === u.chain) || null; }
+const stLangOf = (c, u) => c.lang || (u && u.lg) || 'ru';
+function stValues(name, lang) { let v = stVars && stVars.vars[name]; return v ? v.values[lang] || [] : []; }
+const stValN = (name, lang) => { let n = stValues(name, lang).length; return n ? (((stVals[name + '|' + lang] || 0) % n) + n) % n : 0; };
+const stPieceText = u => [u.var_before && `<i>${escapeHtml(ttsVarLabel(u.var_before))}</i>`, `<span>${escapeHtml(u.text)}</span>`, u.var_after && `<i>${escapeHtml(ttsVarLabel(u.var_after))}</i>`].filter(Boolean).join(' ');
+
+async function stVarsLoad(r) {
+    let key = `${tts.project}|${tts.excel_name}`;
+    if (!r && stVarsFor === key) return;
+    stVarsFor = key;
+    stNear = {};
+    stVars = r || await pywebview.api.tts_var_samples();
+    ttsRenderAssembly();
+    let t = ttsCurTake(); if (t) stNearLoad(t, true, true);
+}
+function stChainsHTML(u) {
+    let all = stChainsOf(u), c = all.length > 1 && stChainOf(u);
+    if (!c) return '';
+    let k = all.indexOf(c);
+    return `<button type="button" class="st-b" onclick="stPick[${u.id}] = ${all[(k + 1) % all.length].id}; ttsRenderAssembly(); stNearLoad(ttsCurTake(), true, true)" title="Этот кусочек стоит в нескольких фразах — показать следующую">фраза ${k + 1} из ${all.length} ${iconHTML('next')}</button>`;
+}
+// Вся фраза текстом: открытый кусочек — ярко, остальные — бледно (клик — открыть), переменные — плашками со значением.
+function stPhraseHTML(u) {
+    let c = stChainOf(u), seq = c && stSeq(c);
+    if (!seq) return '';
+    if (stVarsFor !== `${tts.project}|${tts.excel_name}`) setTimeout(stVarsLoad, 0);
+    let lang = stLangOf(c, u), len = 0;
+    let html = seq.map((x, k) => {
+        if (x.var) {
+            let vs = stValues(x.var, lang), v = stVars && stVars.vars[x.var], n = stValN(x.var, lang), js = escapeHtml(JSON.stringify(x.var));
+            let step = d => vs.length > 1 ? `<button type="button" onclick="stVarStep(${js}, '${lang}', ${d})" title="${d < 0 ? 'Прежнее' : 'Следующее'} значение">${iconHTML(d < 0 ? 'prev' : 'next')}</button>` : '';
+            let own = v && v.sample;
+            let item = (label, what, on) => `<button type="button" class="btn-ghost ${on ? 'is-on' : ''}" onclick="ttsDdClose(); stVarSet(${js}, ${escapeHtml(JSON.stringify(what))})">${escapeHtml(label)}</button>`;
+            return `<span class="tts-dd tts-dd--left st-v" data-seq="${k}">${step(-1)}<button type="button" class="tts-dd__btn" onclick="ttsDd(this, event)" title="Что звучит на месте переменной">${escapeHtml(ttsVarLabel(x.var))}<small>${vs.length ? escapeHtml(vs[n]) : v && v.ready ? 'из «Значений»' : 'пауза'}</small></button>${step(1)}
+                <span class="tts-dd__menu"><span class="tts-dd__head">Записи «${escapeHtml(x.var)}»</span>${(stVars ? stVars.dirs : []).map(d => item(d, 'dir:' + d, own === d)).join('')}
+                <button type="button" class="btn-ghost" onclick="ttsDdClose(); stVarRoot()" title="Общая папка: внутри — папка на каждую переменную, подставятся сами по названию">Папка переменных…</button>
+                ${item('Другая папка…', 'folder')}${item('Один файл…', 'file')}${own ? item('Убрать — пауза', null) : ''}</span></span>`;
+        }
+        if (x.text !== undefined) { len += x.text.length; return `<span class="st-ph is-lost" data-seq="${k}" title="В листах ТТС такого текста нет">${escapeHtml(x.text)}</span>`; }
+        let p = tts.units[x.unit], me = p.id === u.id, has = p.saved || tts.takes.some(t => t.unit === p.id && !t.rejected);
+        len += p.text.length;
+        return me ? `<span class="st-ph is-current" data-seq="${k}"${copyAttr(p.text)} title="Клик — скопировать текст">${escapeHtml(p.text)}</span>`
+            : `<span class="st-ph ${p.saved ? 'is-saved' : has ? '' : 'is-none'}" data-seq="${k}" onclick="stPieceOpen(${p.id})" title="${escapeHtml(p.name)} — ${p.saved ? 'сохранён' : has ? 'ещё не сохранён' : 'нет записи'}. Клик — открыть">${escapeHtml(p.text)}</span>`;
+    }).join(' ');
+    return `<h1 class="st-text st-phr ${stTextSize('x'.repeat(len + seq.length * 8))}">${html}</h1>`;
+}
+async function stPieceOpen(uid) {
+    let g = ttsTableGroups().find(x => x.unit === uid);
+    if (g && g.takes.length) await ttsRailClick(ttsGroupRep(g.takes).i);
+    else if (tts.units[uid].saved) await ttsPlayUnit(uid);
+    else await ttsMissOpen(uid);
+}
+function stVarStep(name, lang, d) {
+    stVals[name + '|' + lang] = stValN(name, lang) + d;
+    ttsRenderAssembly();
+    let t = ttsCurTake(); if (t) stNearLoad(t, true, true);
+}
+// V — следующее значение у открытого кусочка (Shift — прежнее).
+function stVarNext(d) {
+    let t = ttsCurTake(), u = ttsMissUnit() || (t && ttsUnit(t.unit)), c = u && stChainOf(u);
+    if (!c) return;
+    let name = [u.var_after, u.var_before, ...c.vars].find(v => v && stValues(v, stLangOf(c, u)).length > 1);
+    if (name) stVarStep(name, stLangOf(c, u), d);
+}
+async function stVarTake(r) {
+    if (!r || r.error) { if (r && r.error !== 'cancel') showToast(r.error); return; }
+    await stVarsLoad(r);
+}
+async function stVarSet(name, what) { await stVarTake(await pywebview.api.tts_var_sample_set(name, what)); }
+async function stVarRoot() { await stVarTake(await pywebview.api.tts_var_root()); }
+
+// Волна переменной вплотную к краю дубля — в том же масштабе: видно и слышно стык.
+let stNear = {};                               // «название|язык|номер» → волна
+function stNearKeys(t) {
+    let u = t && t.unit !== null && ttsUnit(t.unit), c = u && stChainOf(u), seq = c && stSeq(c);
+    if (!seq) return [null, null];
+    let k = seq.findIndex(x => x.unit === u.id), lang = stLangOf(c, u);
+    return [seq[k - 1], seq[k + 1]].map(x => x && x.var ? [x.var, lang, stValN(x.var, lang)] : null);
+}
+const stNearKeep = t => stNearKeys(t).map(k => (k && stNear[k.join('|')]) || null);
+async function stNearLoad(t, fit) {
+    let keys = stNearKeys(t);
+    for (let k of keys) if (k && stNear[k.join('|')] === undefined) stNear[k.join('|')] = await pywebview.api.tts_var_wave(...k) || null;
+    if (!ttsEd || ttsEd.i !== t.i) return;
+    let was = JSON.stringify((ttsEd.near || []).map(n => n && n.dur));
+    ttsEd.near = stNearKeep(t);
+    if (fit && was !== JSON.stringify(ttsEd.near.map(n => n && n.dur))) ttsEdFit();
+    ttsEditorDraw();
+}
+function stNearDraw(ctx, W, H, base, end, grow) {
+    (ttsEd.near || []).forEach((n, side) => {
+        if (!n) return;
+        let from = side ? end + n.join : base - n.join - n.dur, ms = ST_BAR / ttsEd.zoom, mid = TTS_ED_RULER + (H - TTS_ED_RULER) / 2, half = (H - TTS_ED_RULER) / 2 * 0.7 * grow;
+        ctx.fillStyle = '#f2a93b';
+        for (let q = Math.max(Math.floor(from / ms), Math.floor(tlT(-ST_BAR) / ms)); q * ms < Math.min(from + n.dur, tlT(W)); q++) {
+            let b0 = Math.max(0, Math.floor((q * ms - from) / n.bucket)), b1 = Math.max(b0 + 1, Math.ceil(((q + 1) * ms - from) / n.bucket)), amp = 0;
+            for (let b = b0; b < b1; b++) amp = Math.max(amp, n.peaks[b] || 0);
+            let h = Math.max(1.5, amp * half);
+            ctx.globalAlpha = 0.62; ctx.beginPath(); ctx.roundRect(tlX(q * ms), mid - h, 3.2, h * 2, 1.6); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+    });
+}
+
+// C — вся фраза с переменной (Shift+C — только стык): звучащий кусок подсвечен, на волне идёт головка.
+async function stPhrasePlay(near) {
+    let miss = ttsMissUnit(), t = miss ? null : ttsCurTake(), u = miss || (t && ttsUnit(t.unit)), c = u && stChainOf(u), seq = c && stSeq(c);
+    if (!seq) { showToast('Это цельная фраза'); return; }
+    if (stPhrasePlay.on) { await ttsStopPlay(); ttsRender(); return; }
+    await ttsStopPlay();
+    let g = ++ttsPlayGen, lang = stLangOf(c, u), vals = {};
+    seq.forEach(x => { if (x.var) vals[x.var] = stValN(x.var, lang); });
+    ttsPlayPending = true;
+    let r = await pywebview.api.tts_phrase_play(c.id, u.id, t ? t.i : null, vals, !!near);
+    if (g !== ttsPlayGen) return;
+    ttsPlayPending = false;
+    if (!r || !r.playing) { showToast(r && r.error || 'Не получилось'); return; }
+    ttsPlayingIdx = t ? t.i : 1e9;
+    stPhrasePlay.on = true; stEl('stInPhr').classList.add('is-on');
+    ttsRenderRail(); ttsRenderCurrent(); ttsMeterStart(r);
+    let t0 = performance.now(), head = false;
+    let step = () => {
+        let now = performance.now() - t0, over = g !== ttsPlayGen || now > r.duration * 1000 + 60;
+        let k = over ? -1 : r.marks.findIndex(([a, n]) => n && now >= a && now < a + n);
+        document.querySelectorAll('.st-phr [data-seq]').forEach(e => e.classList.toggle('is-playing', +e.dataset.seq === k));
+        if (over) {
+            stPhrasePlay.on = false; stEl('stInPhr').classList.remove('is-on');
+            if (g === ttsPlayGen) { ttsPlayingIdx = -1; ttsRenderRail(); ttsRenderCurrent(); }
+            return;
+        }
+        if (!head && t && r.me !== null && now >= r.marks[r.me][0]) { head = true; ttsEditorPlayhead(r.marks[r.me][1] / 1000, 0, g, t.tempo); }
+        requestAnimationFrame(step);
+    };
+    step();
+}
 
 // ---------- где это в исходной записи ----------
 let stMapSeq = 0;
@@ -543,6 +693,7 @@ function ttsEditorDraw() {
         let mid = TTS_ED_RULER + (H - TTS_ED_RULER) / 2, x0 = tlX(base), x1 = tlX(tlTotal());
         ctx.fillStyle = ink(0.16);
         for (let x = ((x0 % ST_BAR) + ST_BAR) % ST_BAR; x < W; x += ST_BAR) if (x < x0 - 4 || x > x1 + 2) ctx.fillRect(x, mid - 1.5, 3, 3);
+        stNearDraw(ctx, W, H, base, tlTotal(), grow);
         if (play != null) {                                                    // прозвучавшее — подсвечено
             let g = ctx.createLinearGradient(x0, 0, tlX(play), 0);
             g.addColorStop(0, 'rgba(91, 140, 255, 0)'); g.addColorStop(1, 'rgba(91, 140, 255, .18)');

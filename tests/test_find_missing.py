@@ -169,3 +169,42 @@ def test_rec_map_shows_place_and_gap(studio):
     m = a.tts_rec_map(None, uid)
     assert m["after"] == st["units"][found[1]]["name"] and m["cur"][0] == prev_end and m["cur"][1] > m["cur"][0]
     assert a.tts_rec_map(10 ** 6, None) is None and a.tts_rec_map(None, 10 ** 6) is None
+
+
+def _edge(a, st, i):
+    """Что лежит в исходнике дубля слева от его края (запас), и сам дубль."""
+    t = st["takes"][i]
+    return t, AudioSegment.from_file(t["raw"])
+
+
+def test_selection_keeps_margin(studio, monkeypatch):
+    """Выделенное в Audacity: дубль — ровно выделенное, а в исходнике дубля есть запас с обеих сторон — край можно вытянуть."""
+    a, st, U, wd = studio
+    monkeypatch.setattr(a, '_ensure_audacity_ready', lambda: True, raising=False)
+    aud = a.audacity = _Aud()
+    raw = a._find_main_raw()
+    i = next(k for k, t in enumerate(st["takes"]) if t.get("unit") is not None and t.get("raw") == raw)
+    uid = st["takes"][i]["unit"]
+    a.tts_find_in_source(i)
+    src = AudioSegment.from_file(raw).set_channels(1)
+    aud.next = src[5000:6500]
+    for r in (a.tts_find_replace(i), a.tts_find_take(uid)):
+        t, own = _edge(a, st, r["index"])
+        lo, hi = t["orig"]
+        assert abs(lo - 2000) < 5 and abs(hi - lo - 1500) < 5 and len(own) - hi > 1900
+        assert abs(own[:lo].rms - src[3000:5000].rms) <= 2 and abs(own[hi:hi + 1000].rms - src[6500:7500].rms) <= 2
+        assert abs(len(AudioSegment.from_file(os.path.join(wd, t["file"]))) - 1500) < 5
+        c = a.tts_clips_load(r["index"])["clips"][0]
+        assert c["lo"] < c["a"] and c["hi"] > c["b"]                      # на волне есть куда тянуть
+        c["a"] -= 400                                                     # вытянули левый край
+        a.tts_clips_apply(r["index"], [c])
+        assert abs(st["takes"][r["index"]]["ms"] - 1900) < 5
+    aud.next = src[5000:6200] + src[7000:8500]                            # внутри вырезали — запас по краям всё равно есть
+    t, own = _edge(a, st, a.tts_find_take(uid)["index"])
+    assert abs(t["orig"][0] - 2000) < 5 and len(own) - t["orig"][1] > 1900 and abs(t["ms"] - 2700) < 5
+    aud.next = src[5000:6500].set_frame_rate(44100)                       # Audacity отдал другую частоту
+    t, own = _edge(a, st, a.tts_find_take(uid)["index"])
+    assert abs(t["orig"][0] - 2000) < 8 and own.frame_rate == 44100 and len(own) - t["orig"][1] > 1900
+    aud.next = src[100:1100]                                              # у самого начала записи — сколько есть
+    t, _own = _edge(a, st, a.tts_find_take(uid)["index"])
+    assert abs(t["orig"][0] - 100) < 5

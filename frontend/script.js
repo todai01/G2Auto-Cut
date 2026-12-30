@@ -880,9 +880,6 @@ let isProcessing = false;
                 { title: 'Конструктор', icon: 'sliders', src: '.menu-row--info' },
                 { title: 'Прослушка', icon: 'headphones', run: () => listenStart(),
                   desc: 'Записи переменных по таблице — послушать в фразе, подрезать, при нужде синтезировать' },
-
-                { title: 'Фразы с переменными', icon: 'link-2', run: () => vpOpen(),
-                  desc: 'Таблица сценария и ТТС: фразы с |<переменной>| собираются из записей по порядку, с местом для переменной' },
                 { title: 'Разбор записи переменных', icon: 'scissors', run: () => openRsum(),
                   desc: 'Один длинный дубль, прочитанный по таблице, → куски по ярусам: распознавание и выравнивание по тексту' },
             ],
@@ -5123,7 +5120,7 @@ let isProcessing = false;
             alt.style.display = '';
             document.querySelector('#customAlertOverlay .custom-alert-box').classList.add('custom-alert-box--wide');
             let r = await showBeautifulConfirm(message, okText, cancelText);
-            return r === 'alt' ? 'alt' : (r ? 'ok' : false);
+            return typeof r === 'string' ? r : (r ? 'ok' : false);
         }
 
         function showBeautifulConfirm(message, okText = 'ОК', cancelText = 'Отмена') {
@@ -8057,9 +8054,8 @@ let isProcessing = false;
             let st = await pywebview.api.tts_state();
             if (stJobOn()) { openTtsScreen(st); return; }          // распознаётся запись — сразу её ход, без вопросов про файл
             if (!st || !st.loaded) {
-                let how = await showBeautifulChoice('<b>Студия записи</b><br><br>Загрузите таблицу: лист фраз с колонками '
-                    + '<code>&lt;phrase&gt;</code>, <code>&lt;name_phrase&gt;</code>, флаги <code>&lt;start&gt;</code> / '
-                    + '<code>&lt;start_2&gt;</code> / <code>&lt;end&gt;</code> и листы переменных (суммы, даты).<br><br>'
+                let how = await showBeautifulChoice('<b>Студия записи</b><br><br>Загрузите таблицу: книгу сценария (листы скелета и «ТТС рус» / «ТТС каз») — программа сама '
+                    + 'разделит фразы на цельные и переменные — или лист с колонками <code>&lt;phrase&gt;</code>, <code>&lt;name_phrase&gt;</code>.<br><br>'
                     + '<b>Продолжить работу</b> — выберите папку прежнего проекта (или папку «Записи» в ней): '
                     + 'подтяну дубли, сохранённое и место, где остановились.',
                     'Выбрать таблицу', 'Продолжить работу', 'P', 'Отмена');
@@ -8077,14 +8073,23 @@ let isProcessing = false;
             }
             openTtsScreen(st);
             if (!st.has_takes && !(st.vars_only || (st.analysis && st.analysis.vars_only))) {
-                let how = await showBeautifulChoice(`<b>Таблица загружена</b><br><br>${st.stats.units - st.stats.pieces} обычных фраз и `
-                    + `${st.stats.pieces} кусочков фраз с переменными (${st.stats.chains} фраз).<br><br>`
+                let how = await showBeautifulChoice((st.script ? ttsScriptHTML(st) : `<b>Таблица загружена</b><br><br>${st.stats.units - st.stats.pieces} обычных фраз и `
+                    + `${st.stats.pieces} кусочков фраз с переменными (${st.stats.chains} фраз).`) + '<br><br>'
                     + `<b>Записать с микрофона</b> — покажу фразы по очереди, готовые сразу появятся на ленте.<br>`
                     + `<b>Выбрать файл</b> — уже записанный сырой WAV: нарежу и сверю с таблицей.`,
                     'Записать с микрофона', 'Выбрать файл', 'F', 'Позже');
                 if (how === 'ok') ttsToggleRec();
                 else if (how === 'alt') ttsLoadRecording();
             }
+        }
+
+        // Книга сценария разобрана: сколько цельных, сколько с переменной, чего из скелета нет в ТТС.
+        function ttsScriptHTML(st) {
+            let s = st.script, two = Object.keys(s.langs).length > 1, w = (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c}`;
+            let rows = Object.entries(s.langs).map(([lg, x]) => `<tr>${two ? `<td>${lg.toUpperCase()}</td>` : ''}<td><b>${x.whole}</b> цельных</td><td><b>${x.chains}</b> с переменной · ${w(x.pieces, 'кусочек', 'кусочка', 'кусочков')}</td></tr>`).join('');
+            let miss = s.miss.length ? `<br>Нет в ТТС: <b>${s.miss.length}</b> <span class="tts-dim">${s.miss.slice(0, 4).map(m => `«${escapeHtml(m.text)}» (${escapeHtml(m.sheet)}, ${m.cell})`).join('; ')}${s.miss.length > 4 ? '…' : ''}</span>` : '';
+            return `<b>Таблица разобрана</b><table class="st-split">${rows}</table>${miss}${s.warn.map(x => `<br><span class="tts-dim">${escapeHtml(x)}</span>`).join('')}
+                ${st.moved ? `<br><span class="tts-dim">Готовые кусочки перенесены из «Проверенные» в «Фразы_Переменные»: ${st.moved}</span>` : ''}`;
         }
 
         async function ttsPickExcelFlow() {
@@ -8096,6 +8101,7 @@ let isProcessing = false;
             }
             if (!st || st.error === 'cancel') return null;
             if (st.error) { showBeautifulAlert('⚠️ ' + escapeHtml(st.error)); return null; }
+            if (st.script && ttsAsmMode === 'var') ttsAsmModeSet('whole');       // фразу с переменной собирает сама таблица
             if (st.auto_head) showToast(`Лист «${st.auto_head}» без шапки: A — фразы, B — названия аудио`, 4000);
             if (st.free_sums) showToast(`Лист «${st.free_sums.title}» — таблица сумм без тегов: `
                 + st.free_sums.cats.map(c => `${c.label.replace(/ RU$/, '')} ${c.count}`).join(' · ') + ' (значения числами)', 6000);
@@ -8270,17 +8276,30 @@ let isProcessing = false;
             if (st) {
                 tts = st; ttsRender(); ttsPromptKey = null;
                 if (st.prompt0) ttsRenderPrompt(st.prompt0, 'next'); else ttsLoadPrompt();
+                if (!st.script) return;
+                if (st.has_takes) await showBeautifulAlert(ttsScriptHTML(st));
+                else ttsLoadRecording(true);
             }
         }
 
-        async function ttsLoadRecording() {
+        // split — таблицу только что загрузили: сначала показать, как она разделилась.
+        async function ttsLoadRecording(split) {
             if (stJobBusy()) return;
-            let res = await pywebview.api.tts_pick_recording();
+            let lang = null;
+            if (tts && tts.script && ttsTwoLangs()) {       // записи обычно по одному языку: одна модель, дубли другого языка остаются
+                lang = await showBeautifulChoice((split ? ttsScriptHTML(tts) + '<br>' : '') + '<b>Какой язык в записи?</b><br>'
+                    + (tts.has_takes ? 'Дубли другого языка останутся.' : 'Второй язык можно добавить следом: Проект → Запись из файла.') + '<br><br>'
+                    + '<button type="button" class="custom-alert-btn btn-secondary" onclick="closeCustomAlert(\'both\')">Оба языка в одном файле</button>', 'Русский', 'Казахский', 'K');
+                if (!lang) return;
+                lang = { ok: 'ru', alt: 'kz' }[lang] || null;
+            } else if (split && tts.script && !(await showBeautifulConfirm(ttsScriptHTML(tts), 'Выбрать запись…', 'Позже'))) return;
+            let res = await pywebview.api.tts_pick_recording(lang);
             if (res && res.state) { tts = res.state; ttsRender(); ttsLoadPrompt(); }
             if (res && res.message) showToast(res.message);
             if (!res || res.error === 'cancel') return;
             if (res.job && res.error) { stJobShow(); return; }        // распознаётся прежняя запись — её ход и показываем
             if (res.error) { showBeautifulAlert('⚠️ ' + escapeHtml(res.error)); return; }
+            if (lang) ttsRailLang(lang);                              // дальше работаем с этим языком: второй не краснеет «нет записи»
             stJobStep({ stage: 'cut', job: res.job });
         }
 
@@ -8338,8 +8357,8 @@ let isProcessing = false;
                 stJobEnd(tts);
                 ttsRender();
                 ttsShowAssembly(true);
-                let s = tts.stats;
-                showToast(`Готово: ${tts.takes.length} дублей. Сомнительных — ${s.doubt}, не найдено фраз — ${s.missing}`);
+                let miss = ttsTableGroups().filter(g => stGroupState(g) === 'm').length, fresh = tts.takes.filter(t => ttsLgOk(t.unit)).length;
+                showToast(`Готово: ${fresh} дублей. Сомнительных — ${tts.stats.doubt}, не найдено фраз — ${miss}`);
             }
         }
 
@@ -8420,10 +8439,23 @@ let isProcessing = false;
         // Лента по языку (таблица на двух языках): RU / KZ / все. Дубли без фразы — в любом.
         let ttsRailLg = (() => { try { return localStorage.getItem('gvox_tts_raillg') || 'all'; } catch (e) { return 'all'; } })();
         const ttsTwoLangs = () => tts && new Set(tts.units.filter(u => u.kind !== 'value').map(u => u.lg)).size > 1;
+        // И по виду: цельные / переменные (кусочки фраз с переменной). Все списки и переходы идут через ttsLgOk.
+        let ttsRailKind = (() => { try { return localStorage.getItem('gvox_tts_railkind') || 'all'; } catch (e) { return 'all'; } })();
+        const ttsTwoKinds = () => tts && tts.units.some(u => u.kind === 'piece') && tts.units.some(u => u.kind === 'phrase');
         function ttsLgOk(unitId) {
-            if (ttsRailLg === 'all' || !ttsTwoLangs()) return true;
             let u = ttsUnit(unitId);
-            return !u || u.lg === ttsRailLg;
+            if (!u) return true;
+            return (ttsRailLg === 'all' || u.lg === ttsRailLg || !ttsTwoLangs())
+                && (ttsRailKind === 'all' || (u.kind === 'piece') === (ttsRailKind === 'var') || !ttsTwoKinds());
+        }
+        function ttsRailKindSet(k) {
+            ttsRailKind = k;
+            try { localStorage.setItem('gvox_tts_railkind', k); } catch (e) {}
+            ttsRender();
+            let u = stIsCut() && !ttsRec.on && (ttsMissUnit() || ttsUnit((ttsCurTake() || {}).unit));
+            if (!u || ttsLgOk(u.id)) return;                  // открыта фраза другого вида — открыть первую несохранённую из этих
+            let order = ttsRailOrder(), g = order.find(x => !(ttsUnit(x.unit) || {}).saved) || order[0];
+            if (g) g.rep ? ttsSelect(g.rep.i) : ttsMissOpen(g.unit);
         }
         function ttsRailLang(lg) {
             ttsRailLg = lg;
@@ -9401,8 +9433,10 @@ let isProcessing = false;
             ttsEd.lanes = r.lanes || [{ name: 'Запись', mute: false }];
             ttsEdLanesRender();
             ttsEditorBind();
+            ttsEd.near = stNearKeep(t);
             if (keepView) Object.assign(ttsEd, keepView); else ttsEdFit();
             ttsEditorDraw();
+            stNearLoad(t, !keepView);
         }
 
         const tlRanges = c => {
@@ -9451,9 +9485,10 @@ let isProcessing = false;
 
         function ttsEdFit() {
             if (!ttsEd) return;
-            let base = tlBase(), total = tlTotal() - base;
-            ttsEd.zoom = tlW() / Math.max(800, total * 1.1);
-            ttsEd.scroll = base - (tlW() / ttsEd.zoom - total) / 2;
+            let base = tlBase(), total = tlTotal() - base, side = n => n ? Math.min(n.dur + n.join, Math.max(600, total * 0.35)) : 0;
+            let l = side((ttsEd.near || [])[0]), r = side((ttsEd.near || [])[1]);         // рядом с кусочком видна и переменная
+            ttsEd.zoom = tlW() / Math.max(800, total * 1.1 + l + r);
+            ttsEd.scroll = base - l - (tlW() / ttsEd.zoom - total - l - r) / 2;
         }
         function ttsEdZoom(k, atX) {
             if (!ttsEd) return;
@@ -10695,6 +10730,8 @@ let isProcessing = false;
             else if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); ttsReject(); }
             else if (e.code === 'KeyF') { e.preventDefault(); ttsOpenUnits('assign'); }
             else if (e.code === 'KeyX') { e.preventDefault(); ttsEditorCut(); }
+            else if (e.code === 'KeyC' && stIsCut()) { e.preventDefault(); stPhrasePlay(e.shiftKey); }
+            else if (e.code === 'KeyV' && stIsCut()) { e.preventDefault(); stVarNext(e.shiftKey ? -1 : 1); }
             else if (e.code === 'KeyR') { e.preventDefault(); ttsToggleRec(); }
             else if (e.code === 'ArrowDown') { e.preventDefault(); ttsPromptMove(1); }
             else if (/^(Digit|Numpad)\d$/.test(e.code)) { e.preventDefault(); ttsMarkKey(+e.code.slice(-1)); }
@@ -11284,6 +11321,10 @@ let isProcessing = false;
             if (!pr || pr.done || !pr.current) { box.innerHTML = ''; return; }
             let vars = pr.var_cols || [];
             let last = pr.current.length - 1;
+            if (tts && tts.script) {                          // начало, конец и переменные уже известны из скелета — отмечать нечего
+                box.innerHTML = pr.current.map(p => `<div class="tts-marks__row"><span class="tts-marks__name" title="${escapeHtml(p.text)}">${escapeHtml(p.name)}</span></div>`).join('');
+                return;
+            }
             box.innerHTML = pr.current.map((p, k) => `
                 <div class="tts-marks__row ${k === last ? 'is-keys' : ''}">
                     <span class="tts-marks__name" title="${escapeHtml(p.text)}">${escapeHtml(p.name)}</span>
@@ -11297,7 +11338,7 @@ let isProcessing = false;
 
         function ttsMarkKey(n) {
             let pr = ttsPromptNow;
-            if (!pr || pr.done || !pr.current || !pr.current.length) return;
+            if (!pr || pr.done || !pr.current || !pr.current.length || (tts && tts.script)) return;
             let p = pr.current[pr.current.length - 1];
             if (n === 0) ttsSetMark(p.id, 'role', null);
             else if (n <= 3) ttsSetMark(p.id, 'role', TTS_ROLES[n - 1][0]);

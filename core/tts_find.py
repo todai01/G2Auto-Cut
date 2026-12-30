@@ -14,10 +14,11 @@ from collections import Counter
 from pydub import AudioSegment
 
 from core.tts_flow import TTS_CHUNKS_DIR, TTS_RECORDS_DIR
-from utils.wav_io import export_like, wav_layout, wav_slice
+from utils.wav_io import export_like, segment_to, wav_layout, wav_render, wav_slice
 
 FIND_FULL_TOL_MS = 150      # забрали столько же, сколько отправили, — значит, ничего не выделили и не вырезали
 FIND_LEAD_MS = 500          # запас перед началом последней срезанной фразы
+FIND_PAD_MS = 2000          # запас исходника слева и справа от выделенного: дубль — ровно выделенное, края можно вытянуть
 FIND_NEAR = 12              # по скольким соседним фразам решаем, в какой записи искать
 
 
@@ -79,7 +80,7 @@ class TtsFindMixin:
         return raw, 0, None
 
     def _find_locate(self, f, seg):
-        """Где забранное лежит в исходнике (начало, конец в мс): тот же звук ищется кусками по 2 мин. Нет — None."""
+        """Где забранное лежит в исходнике (начало, конец в мс, сходство): тот же звук ищется кусками по 2 мин. Нет — None."""
         try:
             import numpy as np
             from core.rsum_style import locate
@@ -106,9 +107,56 @@ class TtsFindMixin:
                 a += step
             if os.path.exists(tmp):
                 os.remove(tmp)
-            return (best[0], best[0] + ms) if best and best[1] >= 0.6 else None
+            return (best[0], best[0] + ms, best[1]) if best and best[1] >= 0.6 else None
         except Exception:
             return None
+
+    def _find_padded(self, f, seg, pos, dst):
+        """Исходник нового дубля: запас слева + выделенное + запас справа из той же записи → сколько мс запаса слева.
+
+        Внутри выделенного могли что-то вырезать — тогда целиком его в записи нет, и края ищутся отдельно: по началу
+        и по концу. Место не нашлось — без запаса, как раньше."""
+        ms, a, b = len(seg), None, None
+        if pos and pos[2] >= 0.95:
+            a, b = pos[0], pos[1]
+        elif ms > 1200:
+            head, tail = self._find_locate(f, seg[:500]), self._find_locate(f, seg[-500:])
+            if head and head[2] >= 0.95:
+                a = head[0]
+            if tail and tail[2] >= 0.95:
+                b = tail[1]
+            if a is not None and b is not None and not 0 < b - a < ms + 60000:      # совпало с другим местом записи
+                a = b = None
+        tmp = os.path.join(tempfile.gettempdir(), f"gvox_find_mid_{os.getpid()}.wav")
+        export_like(seg, tmp, f["raw"])
+        left = min(a, FIND_PAD_MS) if a is not None else 0
+        pieces = ([("audio", f["raw"], a - left, a)] if left else []) + [("audio", tmp, 0, ms)] + \
+                 ([("audio", f["raw"], b, b + FIND_PAD_MS)] if b is not None else [])
+        try:
+            done = len(pieces) > 1 and wav_render(dst, pieces)
+        except Exception:
+            done = False
+        if not done and len(pieces) > 1:                     # Audacity отдал другую частоту — запас приводится к ней
+            out, side = AudioSegment.empty(), os.path.join(tempfile.gettempdir(), f"gvox_find_side_{os.getpid()}.wav")
+            try:
+                for _k, src, x, y in pieces:
+                    if src == tmp:
+                        s = seg
+                    else:
+                        s = AudioSegment.from_file(side) if wav_slice(src, side, x, y) else AudioSegment.from_file(src)[x:y]
+                        s = segment_to(s, seg.frame_rate, seg.channels).set_sample_width(seg.sample_width)
+                    if src != tmp and not len(out):
+                        left = len(s)
+                    out = s if not len(out) else out + s
+                export_like(out, dst, f["raw"])
+                done = True
+            except Exception:
+                done = False
+        if not done:
+            shutil.copy2(tmp, dst)
+            left = 0
+        os.remove(tmp)
+        return left
 
     def tts_rec_map(self, i=None, uid=None):
         """Полоска исходной записи под волной: где в ней лежит дубль `i` (или где искать фразу `uid` без записи).
@@ -286,8 +334,11 @@ class TtsFindMixin:
         self._tts_take_apply_audio(i, tmp)
         for k in ("gain_db", "tempo", "ptt", "ptt_raw", "synth", "synth_of", "src"):    # всё это — про прежний звук
             t.pop(k, None)
+        ms = t["ms"]
+        left = self._find_padded(f, seg, pos, t["raw"])      # запас по краям: дубль — выделенное, край можно вытянуть
+        t["orig"], t["start_ms"] = [left, left + ms], left
         if pos:
-            t["src"] = [f.get("main") or f["raw"], *pos]
+            t["src"] = [f.get("main") or f["raw"], *pos[:2]]
         t.update(heard='', score=1.0, status="manual", found_manual=True, approved=False, rejected=False)
         st["index"] = i
         self._tts_save()
@@ -309,10 +360,10 @@ class TtsFindMixin:
         export_like(seg, os.path.join(wd, rel), f["raw"])
         src = os.path.join(wd, TTS_RECORDS_DIR, f"Найдено_{n:04d}_{time.time_ns()}.wav")
         os.makedirs(os.path.dirname(src), exist_ok=True)
-        shutil.copy2(os.path.join(wd, rel), src)
         ms = len(seg)
         pos = self._find_locate(f, seg)                      # место в исходнике — следующий поиск начнётся отсюда
-        st["takes"].append({**({"src": [f.get("main") or f["raw"], *pos]} if pos else {}), "file": rel, "start_ms": 0, "ms": ms, "orig": [0, ms], "raw": src, "heard": '',
+        left = self._find_padded(f, seg, pos, src)           # запас по краям: дубль — выделенное, край можно вытянуть
+        st["takes"].append({**({"src": [f.get("main") or f["raw"], *pos[:2]]} if pos else {}), "file": rel, "start_ms": left, "ms": ms, "orig": [left, left + ms], "raw": src, "heard": '',
                             "listened": False, "chunk": n, "unit": uid, "score": 1.0, "status": "manual",
                             "found_manual": True})
         st["index"] = len(st["takes"]) - 1

@@ -73,6 +73,14 @@ html[data-theme="light"] .st{ --card: #fff; --screen: #f3f5f9; --no: #d3363b; --
 .st-search input{ flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; color: var(--text); font: 400 14px var(--font-ui); }
 .st-search input::placeholder{ color: var(--text-dim); }
 #stLangs:empty{ display: none; }
+/* цельные / переменные */
+.st-kinds{ display: flex; gap: 3px; flex: none; margin-top: 10px; padding: 3px; border-radius: 12px; background: var(--screen); box-shadow: inset 0 0 0 1px var(--line); }
+.st-kinds:empty{ display: none; }
+.st .st-kinds button{ flex: 1 1 auto; height: 34px; padding: 0 6px; border: 0; border-radius: 9px; background: none; box-shadow: none; color: var(--text-dim); font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
+.st .st-kinds button:hover{ color: var(--text); }
+.st-kinds b{ margin-left: 3px; font-weight: 500; opacity: .75; font-variant-numeric: tabular-nums; }
+.st .st-kinds button.is-on{ background: var(--fill-hi); color: var(--text); }
+.st .st-kinds button.is-var.is-on{ background: var(--tint-var); color: var(--q); }
 .st-filters{ display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 0 8px; flex: none; }
 .st-filters button{ height: 32px; padding: 0 9px; border: 0; border-radius: 9px; background: none; box-shadow: none; color: var(--text-dim); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
 .st-filters button:hover{ color: var(--text); }
@@ -100,6 +108,12 @@ html[data-theme="light"] .st{ --card: #fff; --screen: #f3f5f9; --no: #d3363b; --
 .st-list button.st-row.is-current{ background: linear-gradient(90deg, rgba(91, 140, 255, .24), rgba(91, 140, 255, .10)); box-shadow: inset 0 0 0 1px rgba(91, 140, 255, .45); }
 .st-row.is-current .st-row__n{ background: var(--accent-primary); color: #fff; }
 .st-row.is-current .st-row__t b{ color: var(--text); }
+/* кусочек фразы с переменной: переменная — плашкой, фразы отделены просветом */
+.st-list button.st-row.is-first{ margin-top: 12px; }
+.st-list button.st-row.is-first:first-child{ margin-top: 0; }
+.st-row.is-piece .st-row__t b{ display: flex; align-items: center; gap: 5px; }
+.st-row.is-piece .st-row__t b span{ min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.st-row.is-piece .st-row__t b i{ flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border-radius: 6px; background: var(--tint-var); color: var(--q); font-style: normal; font-size: 12px; font-weight: 600; }
 .st-list.is-playing .is-current .st-row__n{ animation: ttsRecPulse 1.2s ease-in-out infinite; }
 .st-row.is-new{ animation: stRowIn .4s var(--e); }
 @keyframes stRowIn{ from{ opacity: 0; transform: translateX(-10px); } }
@@ -136,6 +150,25 @@ body:has(#stage4-tts:not([style*="none"])) .toast{ bottom: 134px; }      /* не
 .st-text{ margin: 9px 0 16px; font-size: clamp(24px, 1.95vw, 34px); line-height: 1.28; font-weight: 650; letter-spacing: -.02em; color: var(--text); text-align: left; text-wrap: balance; cursor: pointer; max-height: 32vh; overflow-y: auto; scrollbar-width: thin; }
 .st-text.is-m{ font-size: clamp(20px, 1.6vw, 27px); } .st-text.is-s{ font-size: clamp(17px, 1.3vw, 21px); font-weight: 600; letter-spacing: -.01em; } .st-text.is-xs{ font-size: 16px; font-weight: 500; letter-spacing: 0; line-height: 1.4; }
 .st-text .tts-var{ font-size: .5em; }
+/* вся фраза с переменной */
+.st-text.st-phr{ max-height: none; overflow: visible; cursor: default; line-height: 1.5; position: relative; z-index: 6; text-wrap: wrap; }
+.st-ph{ color: var(--text-dim); opacity: .8; cursor: pointer; padding: 1px 5px; margin: 0 -5px; border-radius: 9px; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background .15s, color .15s, opacity .15s; }
+.st-ph:hover{ color: var(--text); opacity: 1; }
+.st-ph.is-current{ color: var(--text); opacity: 1; box-shadow: inset 0 -.12em 0 var(--accent-primary); border-radius: 2px; }
+.st-ph.is-saved{ box-shadow: inset 0 -2px 0 var(--ok); border-radius: 2px; }
+.st-ph.is-none, .st-ph.is-lost{ box-shadow: inset 0 -2px 0 var(--no); border-radius: 2px; }
+.st-ph.is-lost{ cursor: help; }
+.st-ph.is-playing{ background: var(--tint-primary); color: var(--text); opacity: 1; }
+.st-v{ position: relative; display: inline-flex; align-items: center; height: 40px; margin: 0 2px; border-radius: 11px; background: var(--tint-var); color: var(--q); vertical-align: middle; letter-spacing: 0; transition: box-shadow .15s; }
+.st-v.is-playing{ box-shadow: inset 0 0 0 2px var(--q); }
+.st .st-v > button{ display: inline-flex; flex-direction: column; justify-content: center; align-items: center; height: 100%; min-width: 0; padding: 0 12px; border: 0; border-radius: 11px; background: none; box-shadow: none; color: inherit; font: 600 13px/1.25 var(--font-ui); cursor: pointer; }
+.st .st-v > button:not(.tts-dd__btn){ padding: 0 5px; }
+.st .st-v > button:hover{ background: var(--tint-var); }
+.st-v small{ max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; opacity: .85; }
+.st .st-v .icon{ width: 14px; height: 14px; }
+.st .st-v .tts-dd__menu{ max-height: 46vh; font: 500 14px/1.3 var(--font-ui); color: var(--text); }
+.st .st-inphr{ display: inline-flex; align-items: center; gap: 12px; height: 52px; padding: 0 20px; border: 0; border-radius: 15px; background: var(--tint-var); box-shadow: none; color: var(--q); font: 600 16px var(--font-ui); white-space: nowrap; cursor: pointer; transition: filter .15s; }
+.st .st-inphr:hover{ filter: brightness(1.2); } .st .st-inphr.is-on{ box-shadow: inset 0 0 0 2px var(--q); }
 .st-heard{ margin: -8px 0 14px; color: var(--text-dim); line-height: 1.4; }
 .st-parts{ display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 14px; }
 .st .st-part{ max-width: 340px; padding: 6px 11px; border: 0; border-radius: 10px; background: var(--fill); box-shadow: none; color: var(--text-dim); font-size: 13px; line-height: 1.3; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -296,3 +329,9 @@ html[data-theme="light"] .st .st-sv{ color: #fff; }
 @media (max-height: 760px){ .st{ gap: 8px; } .st-main{ gap: 8px; } .st-bar{ height: 52px; } .st-big b{ font-size: 26px; } .st-play{ height: 74px; } .st .st-pb{ width: 52px; height: 52px; } .st .st-sv{ height: 46px; }
     .st-text{ margin: 6px 0 10px; } .st-level{ height: 54px; margin-bottom: 10px; } .st-map{ margin-top: 8px; } .st-tools{ padding: 8px 0 10px; } }
 @media (prefers-reduced-motion: reduce){ .st *, .st *::before, .st *::after{ animation: none !important; transition: none !important; } }
+
+/* «Таблица разобрана» */
+.st-split{ margin: 14px auto 6px; border-collapse: collapse; }
+.st-split td{ padding: 7px 14px; text-align: left; color: var(--text-dim); border-top: 1px solid var(--line); white-space: nowrap; }
+.st-split tr:first-child td{ border-top: 0; }
+.st-split b{ color: var(--text); }

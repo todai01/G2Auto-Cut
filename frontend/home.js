@@ -3,7 +3,7 @@
 // Анимации появления играют один раз при входе в меню (homeEnter), а не при каждой перерисовке.
 const HOME_NAV = [
     { cat: 'new', title: 'Записи', icon: 'mic' },
-    { cat: 'vars', title: 'Переменные', icon: 'tenge', order: ['Разбор записи переменных', 'Прослушка', 'Фразы с переменными', 'Пакетная сборка', 'Готовая папка', 'Конструктор'] },
+    { cat: 'vars', title: 'Переменные', icon: 'tenge', order: ['Разбор записи переменных', 'Прослушка', 'Пакетная сборка', 'Готовая папка', 'Конструктор'] },
     { cat: 'tools', title: 'Утилиты', icon: 'zap' },
 ];
 const HOME_SHORT = { 'Разбор записи переменных': 'Разбор записи' };
@@ -349,7 +349,7 @@ async function homeCut() {
     st = await ttsPickExcelFlow();
     if (!st) { loadMenuRecent(); return; }
     openTtsScreen(st);
-    if (!(st.vars_only || (st.analysis && st.analysis.vars_only))) ttsLoadRecording();
+    if (!(st.vars_only || (st.analysis && st.analysis.vars_only))) ttsLoadRecording(true);
 }
 
 // ---------- другие проекты ----------
