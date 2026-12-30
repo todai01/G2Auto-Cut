@@ -908,7 +908,7 @@ function listenRenderSynth() {
         <input class="listen-synth__text" id="listenSynthText" data-k="${sk}" value="${escapeHtml(txt)}" title="Текст для синтеза — можно поправить (ударение, написание)">
         <label class="listen-tail" title="Добавляется к каждому имени при синтезе: «?», «!», «…» или слова. Слова тоже прозвучат и попадут в запись имени">в конце
             <input id="listenTail" value="${escapeHtml(tail)}" placeholder="ничего" maxlength="200" onchange="listenTailSet()" onkeydown="if (event.key === 'Enter') this.blur()"></label>
-        <button class="listen-synth__go" onclick="listenSynthQuick()" ${st === 'busy' ? 'disabled' : ''} title="Синтез сразу встанет на дорожку вместо записи (прежняя — в «_до_правок»)">${st === 'busy' ? 'Синтезирую…' : 'Синтезировать заново <kbd>R</kbd>'}</button>
+        <button class="listen-synth__go" onclick="listenSynthQuick()" ${st === 'busy' ? 'disabled' : ''} title="R или NumPad 5. Синтез сразу встанет на дорожку вместо записи (прежняя — в «_до_правок»)">${st === 'busy' ? 'Синтезирую…' : 'Синтезировать заново <kbd>R</kbd>'}</button>
         ${st === 'ready' ? `<button class="btn-ghost btn-ghost--compact" onclick="listenSynthPlay()">&#9654; в фразе</button>
             <button class="btn-ghost btn-ghost--compact btn-ghost--good" onclick="listenSynthTake()">Взять</button>
             <button class="btn-ghost btn-ghost--compact" onclick="listenSynthDrop()">Отклонить</button>` : ''}
@@ -1276,7 +1276,7 @@ function listenKey(e) {
     if (e.code === 'KeyG') { e.preventDefault(); listenAutoRun(); return; }
     if (e.code === 'Backspace') { e.preventDefault(); if (lAuto) listenFlag(); return; }  // только в автопрогоне: «исправить потом», прогон идёт дальше
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') listenAutoPause();     // любая другая клавиша — пауза
-    if (e.code === 'KeyR') { e.preventDefault(); listenSynthQuick(); return; }
+    if (e.code === 'KeyR' || e.code === 'Numpad5') { e.preventDefault(); listenSynthQuick(); return; }          // NumPad 5 — как R
     if (e.code === 'Space' || e.code === 'Numpad0') { e.preventDefault(); listenPlayChain(); return; }       // NumPad 0 — как Space
     // цифровой блок: 8 / 2 — темп; 1 / 3 — выбрать левый / правый край дорожки; 4 / 6 — двигать выбранный край (Shift — крупнее)
     if (e.code === 'Numpad8') { e.preventDefault(); listenKnob('tempo', 0.03); return; }
