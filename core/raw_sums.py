@@ -1902,11 +1902,11 @@ def rs_final_dirs(out):
     return d
 
 
-def rs_find_sum_dirs(folder, depth=3):
+def rs_find_sum_dirs(folder, depth=3, lang='ru'):
     """Папки классов сумм в выбранной папке (и до depth уровней ниже): как после разбора («1 - 100 млн», «1 - 99 тыс»…)
-    или как в проекте Студии («Значения/sum_ru/million_ru»…). Казахские (_kz) не берём. {класс: папка}."""
+    или как в проекте Студии («Значения/sum_ru/million_ru»…); lang — чьи папки «million_<язык>» брать (другого языка — мимо). {класс: папка}."""
     names = {v.lower(): k for k, v in RS_CAT_DIRS.items()}
-    names.update({f'{k}_ru': k for k in RS_CAT_DIRS})
+    names.update({f'{k}_{lang}': k for k in RS_CAT_DIRS})
     names.update({k: k for k in RS_CAT_DIRS})
     found = {}
 

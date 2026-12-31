@@ -18,7 +18,7 @@ html[data-theme="light"] .st{ --card: #fff; --screen: #f3f5f9; --no: #d3363b; --
 
 /* шапка */
 .st-head{ position: relative; flex: none; display: flex; align-items: center; gap: 12px; height: 44px; z-index: 30; }
-.st-name{ min-width: 0; max-width: calc(50% - 200px); }
+.st-name{ min-width: 0; max-width: calc(50% - 215px); }
 .st-name b{ display: block; font-size: 17px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-head__r{ margin-left: auto; display: flex; gap: 8px; }
 .st-seg{ position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; padding: 4px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
@@ -27,6 +27,7 @@ html[data-theme="light"] .st{ --card: #fff; --screen: #f3f5f9; --no: #d3363b; --
 .st-seg button.is-on{ color: #fff; }
 .st-seg__pill{ position: absolute; left: 4px; top: 4px; width: 122px; height: 36px; border-radius: 10px; background: var(--accent-primary); transition: transform .26s var(--e), background .2s; }
 .st:not(.show-assembly) .st-seg__pill{ transform: translateX(122px); }
+.st.is-sums .st-seg__pill{ transform: translateX(244px); }
 .st.is-recording:not(.show-assembly) .st-seg__pill{ background: var(--no); }
 .st.is-recording.show-assembly .st-seg [data-m="rec"]::after{ content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--no); animation: ttsRecPulse 1.2s ease-in-out infinite; }
 
@@ -324,7 +325,54 @@ html[data-theme="light"] .st .st-sv{ color: #fff; }
 
 /* небольшое окно */
 @media (max-width: 1420px){ .st-sl span, .st-sls .tts-meter b{ display: none; } .st-sls{ gap: 14px; } .st-sc{ padding: 16px 20px 0; } }
-@media (max-width: 1240px){ .st-tools .st-b > span, .st-sls .tts-meter{ display: none; } .st-sl input{ width: 80px; } .st-nb span{ display: none; } .st-seg button, .st-seg__pill{ width: 108px; } .st:not(.show-assembly) .st-seg__pill{ transform: translateX(108px); } }
+/* раздел «Суммы»: разбор записи на ярусы, сборка, аудит (rsum* — стили плиток и кнопок в gtime.css) */
+.st-sums{ display: none; }
+.st:not(.is-sums) .st-sums{ display: none !important; }
+.st.is-sums > .st-bar, .st.is-sums > .st-main, .st.is-sums #ttsMarksBtn{ display: none; }
+.st-sums{ flex: 1; min-height: 0; justify-content: center; overflow-y: auto; scrollbar-gutter: stable; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.st-sums__box{ width: 100%; max-width: 1240px; height: max-content; box-sizing: border-box; padding: 18px 26px 26px; }
+.st-sums__head{ position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 14px; margin: -18px -26px 18px; padding: 18px 26px 12px; background: var(--card); }
+.st-sums__head > div{ margin: 0; }
+.st .st-sums__head button{ flex: none; min-width: 96px; height: 34px; padding: 0 16px; font-size: 14px; }
+.st-sums__of{ margin-left: auto; color: var(--text-dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.st-sums__of b{ color: var(--text); font-size: 20px; }
+.st-sums .rsum-files{ grid-template-columns: repeat(4, 1fr); }
+.st-sums .rsum-pane[data-p="parse"], .st-sums .rsum-pane[data-p="audit"]{ max-width: 1240px; }
+.st-sums .rsum-audit__list{ max-height: none; }
+.st-sums .clone-step{ margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.st-sums .rsum-phr-alt, .st-sums .rsum-par{ margin: 14px 0; }
+.st-sums .rsum-go{ margin: 0 0 14px; }
+.st-sums .rsum-btn--run{ color: #fff; }
+.st-sums .rsum-btn--aud, .st-sums .rsum-pbtn:not(.rsum-pbtn--main){ color: var(--text); }
+.st-sums .rsum-ctxlen select, .st-sums #rsumPortion{ height: 30px; border: 0; border-radius: 9px; background-color: var(--fill-hi); color: var(--text); }
+.st .rsum-ctor__slot i, .st .rsum-ctor__slot select{ color: #fff; }
+.st .rsum-ctor__slot option{ background: var(--panel); color: var(--text); }
+@media (min-width: 1200px){
+    .st-sums .rsum-asm{ display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px 18px; align-items: start; }
+    .st-sums .rsum-asm > *{ grid-column: 1; min-width: 0; margin: 0; }
+    .st-sums .rsum-asm > .rsum-ctor{ grid-column: 2; grid-row: 1 / span 6; }
+}
+@media (max-width: 1100px){ .st-sums .rsum-files{ grid-template-columns: 1fr 1fr; } }
+
+/* конструктор суммы на месте переменной */
+.st-tier{ display: none; position: fixed; z-index: 60; width: 520px; box-sizing: border-box; padding: 16px; border-radius: 16px; background: var(--panel-raised); box-shadow: var(--shadow-pop); }
+.st-tier.is-on{ display: block; animation: stPop .16s var(--e); }
+.st-tier__top{ display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.st-tier__top b{ font-size: 26px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.st-tier__top span, .st-tier p, .st-tier__raw{ color: var(--text-dim); font-size: 13px; line-height: 1.45; }
+.st-tier p{ margin: -4px 0 14px; font-size: 14px; }
+.st-tier__top b:only-child{ font-size: 18px; letter-spacing: 0; }
+.st-tier .rsum-ctor__slot select{ height: 32px; }
+.st-tier__go{ display: flex; gap: 8px; margin-top: 12px; }
+.st-tier__go .st-b{ flex: 1; justify-content: center; }
+.st-tier__go .is-main{ background: var(--accent-primary); color: #fff; }
+.st-tier__raw{ margin-top: 10px; }
+.st-tier > .st-b{ width: 100%; justify-content: center; background: var(--accent-primary); color: #fff; }
+.st-tier__src{ display: flex; gap: 4px; margin: 12px -6px -4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.st .st-tier__src button{ height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--text-dim); font-size: 13px; font-weight: 500; cursor: pointer; }
+.st .st-tier__src button:hover{ background: var(--fill); color: var(--text); }
+
+@media (max-width: 1240px){ .st-tools .st-b > span, .st-sls .tts-meter{ display: none; } .st-sl input{ width: 80px; } .st-nb span{ display: none; } .st-seg button, .st-seg__pill{ width: 108px; } .st:not(.show-assembly) .st-seg__pill{ transform: translateX(108px); } .st.is-sums .st-seg__pill{ transform: translateX(216px); } .st-name{ max-width: calc(50% - 190px); } }
 @media (max-height: 760px){ .st{ gap: 8px; } .st-main{ gap: 8px; } .st-bar{ height: 52px; } .st-big b{ font-size: 26px; } .st-play{ height: 74px; } .st .st-pb{ width: 52px; height: 52px; } .st .st-sv{ height: 46px; }
     .st-text{ margin: 6px 0 10px; } .st-level{ height: 54px; margin-bottom: 10px; } .st-map{ margin-top: 8px; } .st-tools{ padding: 8px 0 10px; } }
 @media (prefers-reduced-motion: reduce){ .st *, .st *::before, .st *::after{ animation: none !important; transition: none !important; } }

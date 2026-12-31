@@ -13,6 +13,7 @@ from pydub import AudioSegment
 
 from core.listen_mode import listen_lang_of
 from core.tts_flow import OUT_SPEECH_DB, TTS_DONE_DIR, _common_name, clean_name
+from core.tts_sums import tier_kind
 from core.var_phrases import (VP_BUCKET, VP_FILE, VP_JOIN_MS, VP_PAUSE_MS, _VAR, VarPhrasesMixin, vp_build, vp_norm, vp_read)
 from utils.wav_io import segment_to
 
@@ -164,6 +165,8 @@ class TtsScriptMixin:
         smp = st.setdefault("var_samples", {})
         dirs = {plain(d): p for d, p in self._scr_dirs(st.get("var_root")).items()}
         for name in self._scr_names():
+            if str(smp.get(name) or '').startswith('tiers:'):
+                continue                                           # «собирать из ярусов» — выбрано вручную
             if plain(name) in dirs and (force or smp.get(name) is None or smp[name] and not os.path.exists(smp[name])):
                 smp[name] = dirs[plain(name)]
 
@@ -177,7 +180,7 @@ class TtsScriptMixin:
                 if old.get("varroot") and os.path.isdir(old["varroot"]):
                     st["var_root"] = old["varroot"]
                 names = self._scr_names()
-                st["var_samples"] = {k: v for k, v in (old.get("vars") or {}).items() if k in names and os.path.exists(v)}
+                st["var_samples"] = {k: v for k, v in (old.get("vars") or {}).items() if k in names and (os.path.exists(v) or v.startswith('tiers:'))}
             except (OSError, ValueError, AttributeError):
                 pass
         self._scr_match()
@@ -215,7 +218,7 @@ class TtsScriptMixin:
         smp = st.get("var_samples") or {}
         return {"root": os.path.basename(os.path.normpath(st["var_root"])) if st.get("var_root") else '', "dirs": list(self._scr_dirs(st.get("var_root"))),
                 "vars": {k: {"n": n, "sample": os.path.basename(os.path.normpath(smp[k])) if os.path.exists(smp.get(k) or '') else '',
-                             "ready": bool(self._tts_sample_files(k)),
+                             "ready": bool(self._tts_sample_files(k)), "tiers": self._sum_public(k),
                              "values": {lg: [stem(f) for f in self._scr_files(k, lg)] for lg in ('ru', 'kz')}} for k, n in self._scr_names().items()}}
 
     def _scr_pick(self, *a, **k):
@@ -235,10 +238,12 @@ class TtsScriptMixin:
         return self.tts_var_samples()
 
     def tts_var_sample_set(self, name, what):
-        """Что звучит на месте переменной: 'dir:<подпапка>' / 'folder' / 'file' / None — пауза."""
+        """Что звучит на месте переменной: 'dir:<подпапка>' / 'folder' / 'file' / 'tiers' — собирать из ярусов / None — пауза."""
         smp = self._tts().setdefault("var_samples", {})
         if what is None:
             smp[name] = ''                                         # убрали сами — по названию больше не подставляем
+        elif what == 'tiers':
+            smp[name] = 'tiers:' + (tier_kind(name) or 'sum')
         elif str(what).startswith('dir:'):
             path = self._scr_dirs(self._tts().get("var_root")).get(what[4:])
             if not path:
@@ -257,6 +262,11 @@ class TtsScriptMixin:
 
     def _scr_sample(self, name, lang, n=0):
         """Звук значения: выбранная запись, иначе готовые значения листа переменных (сумма, дата). Громкость — как у фраз."""
+        if self._sum_kind(name):
+            s = self._sum_sound(name, lang, n)
+            if s is not None:
+                return s
+            n = 0
         files = self._scr_files(name, lang)
         files = [files[int(n or 0) % len(files)]] if files else self._tts_sample_files(name)
         out = None
@@ -355,6 +365,10 @@ class TtsScriptMixin:
                 out += s
             else:
                 marks.append([len(out), 0])
+        return {**self._tts_play_temp(out), "marks": marks, "me": me}
+
+    def _tts_play_temp(self, out):
+        """Собранный звук — во временный файл и играть; у каждого запуска файл свой."""
         self._tts_phr_n = getattr(self, '_tts_phr_n', 0) + 1
         old, dst = getattr(self, '_tts_phr_file', None), os.path.join(tempfile.gettempdir(), f"gvox_phr_{os.getpid()}_{self._tts_phr_n}.wav")
         out.export(dst, format='wav')
@@ -365,4 +379,4 @@ class TtsScriptMixin:
                 os.remove(old)
             except OSError:
                 pass
-        return {"playing": True, "duration": len(out) / 1000.0, "marks": marks, "me": me, "env": self._tts_level_env(out), "env_ms": self.LEVEL_FRAME_MS}
+        return {"playing": True, "duration": len(out) / 1000.0, "env": self._tts_level_env(out), "env_ms": self.LEVEL_FRAME_MS}

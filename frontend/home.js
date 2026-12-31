@@ -3,10 +3,10 @@
 // Анимации появления играют один раз при входе в меню (homeEnter), а не при каждой перерисовке.
 const HOME_NAV = [
     { cat: 'new', title: 'Записи', icon: 'mic' },
-    { cat: 'vars', title: 'Переменные', icon: 'tenge', order: ['Разбор записи переменных', 'Прослушка', 'Пакетная сборка', 'Готовая папка', 'Конструктор'] },
+    { cat: 'vars', title: 'Переменные', icon: 'tenge', order: ['Суммы и даты', 'Прослушка', 'Пакетная сборка', 'Готовая папка', 'Конструктор'] },
     { cat: 'tools', title: 'Утилиты', icon: 'zap' },
 ];
-const HOME_SHORT = { 'Разбор записи переменных': 'Разбор записи' };
+const HOME_SHORT = {};
 const HOME_MAX_CELLS = 200;
 let homeSt = { name: '', nameP: null, proj: null, projKey: '', others: {}, open: false, entered: false, token: 0,
     group: (() => { try { return localStorage.getItem('gvox_home_group') ?? 'new'; } catch (e) { return 'new'; } })() };   // раскрытый раздел панели

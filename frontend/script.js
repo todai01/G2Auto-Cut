@@ -683,6 +683,9 @@ let isProcessing = false;
             return d.innerHTML;
         }
 
+        // Значение внутрь onclick="…": кавычки JSON иначе обрывают атрибут, и кнопка молчит.
+        const jsAttr = v => escapeHtml(JSON.stringify(v)).replace(/"/g, '&quot;');
+
         function formatRecentTime(ts) {
             if (!ts) return '';
             let diffMin = Math.floor(Date.now() / 1000 - ts) / 60;
@@ -801,6 +804,7 @@ let isProcessing = false;
             detachEmbeddedAudacity(true);
             embedAreaId = 'audacityEmbedArea';
             embedBtnId = 'btnEmbedAudacity';
+            if (stSumsOn()) stSums(false);
             showStage('stage1-loading');
 
             // Кнопка возврата появляется, только если работать уже есть с чем
@@ -880,7 +884,7 @@ let isProcessing = false;
                 { title: 'Конструктор', icon: 'sliders', src: '.menu-row--info' },
                 { title: 'Прослушка', icon: 'headphones', run: () => listenStart(),
                   desc: 'Записи переменных по таблице — послушать в фразе, подрезать, при нужде синтезировать' },
-                { title: 'Разбор записи переменных', icon: 'scissors', run: () => openRsum(),
+                { title: 'Суммы и даты', icon: 'scissors', run: () => openRsum(),
                   desc: 'Один длинный дубль, прочитанный по таблице, → куски по ярусам: распознавание и выравнивание по тексту' },
             ],
         };
@@ -5264,7 +5268,7 @@ let isProcessing = false;
                 let r = await pywebview.api.clone_cut_voices(cloneSt.voices.map(v => v.folder), document.querySelector('input[name="cloneOutRate"]:checked').value);
                 if (!r || r.error) { out.innerHTML = `<span class="clone-bad">${escapeHtml(r && r.error || 'Не получилось')}</span>`; return; }
                 out.innerHTML = `Финальная папка: <b>${escapeHtml(r.final)}</b>
-                    <button type="button" class="btn-ghost btn-ghost--compact" onclick="pywebview.api.clone_open_folder(${escapeHtml(JSON.stringify(r.final))})">Открыть</button>`
+                    <button type="button" class="btn-ghost btn-ghost--compact" onclick="pywebview.api.clone_open_folder(${jsAttr(r.final)})">Открыть</button>`
                     + r.report.map(v => `<div class="clone-row"><b>${escapeHtml(v.voice)}</b> — `
                         + v.cats.map(c => `${escapeHtml(cloneCatName(c.lang))}: ${c.files} файлов <span class="tts-dim">(${escapeHtml(c.clone)}, ${c.by === 'name' ? 'по имени' : 'по длительности'}, сдвиг ${c.offset_ms} мс${c.scale !== 1 ? `, растяжение ${((c.scale - 1) * 100).toFixed(2)}%` : ''})</span>`).join(' · ')
                         + ([...v.warnings, ...v.cats.flatMap(c => c.warnings.map(w => cloneCatName(c.lang) + ': ' + w))].length
@@ -5369,23 +5373,23 @@ let isProcessing = false;
         let rsumSt = null, rsumTimer = null, rsumBusy = false;
         const RSUM_STAGE = { start: 'Запуск', model: 'Загрузка модели', prep: 'Подготовка', asr: 'Распознавание и нарезка', align: 'Выравнивание', cut: 'Нарезка', check: 'Проверка', phr: 'Фразы для переменных', done: 'Готово' };
         let rsumWasNeed = false;
-        // Окно разбора сначала спрашивает, с чем работаем: суммы или даты.
+        // Раздел «Суммы» Студии (вход — stSums в studio.js, вид — studio.css). Из меню — сразу туда, таблица фраз для этого не нужна.
         async function openRsum() {
-            let r = await showBeautifulChoice('<b>Разбор записи переменных</b><br><br>С чем работаем?', 'Суммы', 'Даты', 'D');
-            if (!r) return;
-            await rsumOpenKind(r === 'alt' ? 'date' : 'sum');
+            if (!isShown('stage4-tts')) openTtsScreen(await pywebview.api.tts_state());
+            stMode('sums');
         }
         let rsumKind = 'sum';
         async function rsumOpenKind(kind) {
-            rsumKind = kind === 'date' ? 'date' : 'sum';
-            await pywebview.api.rsum_set_kind(rsumKind);
-            let t = document.querySelector('#rsumOverlay .modal-title');
-            if (t) t.textContent = rsumKind === 'date' ? 'Разбор записи дат' : 'Разбор записи сумм';
+            let s = await pywebview.api.tts_sums_open(kind || null);
+            rsumKind = s.kind === 'date' ? 'date' : 'sum';
+            if (s.busy) showToast(`Идёт разбор ${rsumKind === 'date' ? 'дат' : 'сумм'} — дождитесь конца или остановите`);
+            document.querySelectorAll('#stSumKind button').forEach(b => b.classList.toggle('is-on', b.dataset.k === rsumKind));
             document.getElementById('rsumOverlay').style.display = 'flex';
             let tab = 'parse'; try { tab = localStorage.getItem('gvox_rsum_tab') || 'parse'; } catch (e) {}
+            if (!s.out && !s.run) tab = 'parse';                        // собирать ещё нечего
             rsumCtxLenLoad();
             rsumTab(tab);
-            rsumEvent(await pywebview.api.rsum_state());
+            rsumEvent(s);
             rsumAsmRefresh();
         }
         function closeRsum() {
@@ -5684,6 +5688,7 @@ let isProcessing = false;
             if (!r) return;
             rsumAsmSt = r;
             if (!rsumAnim) rsumAsmRender(r);
+            document.getElementById('stSumsOf').innerHTML = r.rows ? `<b>${r.done}</b> из ${r.rows} сборок сохранено` : '';
             rsumCtorInit();
             if (!(rsumSyn.st && rsumSyn.st.running)) {                     // кнопка синтеза недостающих дат — по свежему счёту
                 try { rsumSyn.st = await pywebview.api.rsum_synth_state(); } catch (e) {}
@@ -6180,7 +6185,10 @@ let isProcessing = false;
         }
         function rsumEvent(s) {
             if (!s) return;
+            let was = rsumSt;
             rsumSt = s;
+            if (was && ['audio', 'out', 'ctx_start', 'ctx_end'].some(k => was[k] !== s[k]) || (was && was.table || {}).path !== (s.table || {}).path)
+                pywebview.api.tts_sums_keep();                          // что выбрано — помнит проект
             let $ = id => document.getElementById(id);
             let t = s.table;
             rsumTile('rsumAudio', s.audio, 'Один длинный дубль, прочитанный по таблице');
@@ -6228,7 +6236,7 @@ let isProcessing = false;
                 + (m.missing_n ? ` · <span class="clone-bad">не найдено фраз: ${m.missing_n}</span>` : '') + `</div>`
                 + `<div class="tts-dim">${escapeHtml(s.out || '')} — проверка в «Прослушке фраз»: папка яруса и «_проверка.xlsx» в ней</div>`
                 + (m.bad_list.length ? `<div class="rsum-list">${m.bad_list.map(b =>
-                    `<div class="rsum-bad"><button class="custom-alert-btn" onclick="pywebview.api.rsum_play(${escapeHtml(JSON.stringify(b.file))})">▶</button>`
+                    `<div class="rsum-bad"><button class="custom-alert-btn" onclick="pywebview.api.rsum_play(${jsAttr(b.file)})">▶</button>`
                     + `<span><b>${escapeHtml(b.text)}</b> <span class="tts-dim">блок ${b.block}, стр ${b.row} · ${escapeHtml(b.tier)}</span><br>${escapeHtml(b.why)}</span></div>`).join('')}</div>` : '')
                 + (m.missing_n ? `<details class="rsum-miss"><summary>Не найдено в записи (${m.missing_n})</summary>${m.missing.map(x =>
                     `<div>блок ${x.block + 1}, стр ${x.row}: ${escapeHtml(x.text)}</div>`).join('')}</details>` : '')
@@ -8528,7 +8536,7 @@ let isProcessing = false;
             showBeautifulAlert(`<b>Выгружено: ${r.count}</b>${Object.keys(r.langs || {}).length ? ' — ' + Object.entries(r.langs).map(([l, n]) => `${l.toUpperCase()} ${n}`).join(', ') + ' (папки ' + Object.keys(r.langs).join(' / ') + ')' : ''}${r.repeats ? `<br>повторов: ${r.repeats} — в папке «_повторы»` : ''}<br>
                 с запасом ${r.pad / 1000} с слева и справа${r.flat.length ? `<br>без запаса (нет исходной записи): ${r.flat.length}` : ''}<br><br>
                 <span class="tts-dim">${escapeHtml(r.dir)}</span><br><br>
-                <button type="button" class="custom-alert-btn" onclick="pywebview.api.audit_open_folder(${escapeHtml(JSON.stringify(r.dir))}); closeCustomAlert()">Открыть папку</button>`);
+                <button type="button" class="custom-alert-btn" onclick="pywebview.api.audit_open_folder(${jsAttr(r.dir)}); closeCustomAlert()">Открыть папку</button>`);
         }
 
         async function ttsExportMissing() {
@@ -8538,7 +8546,7 @@ let isProcessing = false;
             showBeautifulAlert(`<b>Недостающих фраз: ${r.need}</b><br>выгружено дублей: ${r.count}${Object.keys(r.langs || {}).length ? ' — ' + Object.entries(r.langs).map(([l, n]) => `${l.toUpperCase()} ${n}`).join(', ') : ''}${r.repeats ? `, повторов: ${r.repeats} — в «_повторы»` : ''}<br>
                 как записаны: от нажатия Space до отпускания, без автосрезки${r.not_ptt ? `<br>без отметки нажатия (из файла / старые) — границы дубля: ${r.not_ptt}` : ''}${r.no_take ? `<br>без единого дубля: ${r.no_take} — список в «_нет_записи.txt»` : ''}<br><br>
                 <span class="tts-dim">${escapeHtml(r.dir)}</span><br><br>
-                <button type="button" class="custom-alert-btn" onclick="pywebview.api.audit_open_folder(${escapeHtml(JSON.stringify(r.dir))}); closeCustomAlert()">Открыть папку</button>`);
+                <button type="button" class="custom-alert-btn" onclick="pywebview.api.audit_open_folder(${jsAttr(r.dir)}); closeCustomAlert()">Открыть папку</button>`);
         }
 
         // «По таблице»: одна карточка на фразу, в порядке строк Excel (номер фразы — id в таблице);
@@ -10710,6 +10718,11 @@ let isProcessing = false;
                 if (e.code === 'Escape') { e.preventDefault(); ttsCloseList(); }
                 return true;
             }
+            if (stSumsOn()) {                                              // раздел «Суммы»: у вкладок свои клавиши (плеер, сборки)
+                if (e.code === 'Escape') { e.preventDefault(); stMode('cut'); }
+                return true;
+            }
+            if (stTier.open && e.code === 'Escape') { e.preventDefault(); stTierClose(); return true; }
             if (stJobOn()) { e.preventDefault(); return true; }           // на экране ход распознавания — дубли под ним не трогаем
             if (e.repeat && !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) { e.preventDefault(); return true; }
             if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();

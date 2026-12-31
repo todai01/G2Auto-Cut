@@ -1,4 +1,4 @@
-/* ===== Студия: экран «Срезка | Запись» (вид — studio.css) =====
+/* ===== Студия: экран «Срезка | Запись | Суммы» (вид — studio.css) =====
    Состояние, запись, клипы, Audacity — в script.js; здесь только то, что видно: список фраз, полоска таблицы, сцена дубля с волной,
    плеер, голосовая волна записи. «Срезка» = класс show-assembly (ttsShowAssembly(true)), «Запись» = суфлёр. */
 
@@ -12,18 +12,40 @@ function stSet(el, html) { if (el && el._st !== html) { el._st = html; el.innerH
 // ---------- режим ----------
 function stModeRender() {
     let cut = stIsCut();
-    document.querySelectorAll('#stSeg [data-m]').forEach(b => b.classList.toggle('is-on', (b.dataset.m === 'cut') === cut));
+    document.querySelectorAll('#stSeg [data-m]').forEach(b => b.classList.toggle('is-on', b.dataset.m === (stSumsOn() ? 'sums' : cut ? 'cut' : 'rec')));
     if (tts) { ttsRenderRail(); }
     if (!cut) requestAnimationFrame(ttsFitPrompt);
     stLevelRun();
 }
 function stMode(m) {
+    if (m === 'sums') { if (!stSumsOn()) stSums(true); return; }
+    if (stSumsOn()) stSums(false);
     if ((m === 'cut') === stIsCut()) return;
     ttsShowAssembly(m === 'cut');
+}
+// Раздел «Суммы»: разбор записи сумм и дат на ярусы, сборка, аудит (rsum* в script.js). Под ним остаётся «Срезка» — микрофон выключен.
+const stSumsOn = () => stStage().classList.contains('is-sums');
+async function stSums(on, kind) {
+    stTierClose();
+    if (on) {
+        if (!stIsCut()) ttsShowAssembly(true);
+        if (ttsPlayingIdx >= 0) ttsStopPlay();
+        stStage().classList.add('is-sums');
+        stModeRender();
+        await rsumOpenKind(kind);
+        return;
+    }
+    stStage().classList.remove('is-sums');
+    closeRsum();
+    stVarsFor = null;                                                  // куски сумм могли поменяться — в фразах прозвучат новые
+    stModeRender();
+    ttsRenderAssembly();
+    setTimeout(stVarsLoad, 0);
 }
 // Вход в Студию: есть нарезанное — сразу срезка, нет — суфлёр.
 function stOpen() {
     stSeen = null; stWas = null; stFind = ''; stEl('stFind').value = '';
+    if (stSumsOn()) stSums(false);
     stJobRender();
     if (!ttsRec.on) ttsShowAssembly(!!tts.takes.length || !tts.loaded);
     else stModeRender();
@@ -477,6 +499,7 @@ function ttsRenderAssembly() {
     if (!tts) return;
     ttsRenderCurrent();
     stStage().classList.toggle('is-miss', !!miss);
+    if (stTier.open) setTimeout(() => { if (stTier.open) stTierPlace(); }, 0);
     let put = (key, html, seen) => {
         el.dataset.key = key;
         el.innerHTML = html;
@@ -550,6 +573,22 @@ function stChainOf(u) { let all = stChainsOf(u); return all.find(c => c.id === s
 const stLangOf = (c, u) => c.lang || (u && u.lg) || 'ru';
 function stValues(name, lang) { let v = stVars && stVars.vars[name]; return v ? v.values[lang] || [] : []; }
 const stValN = (name, lang) => { let n = stValues(name, lang).length; return n ? (((stVals[name + '|' + lang] || 0) % n) + n) % n : 0; };
+// Сумма / дата собирается из ярусов (tts_sums.py): значение — числа по слотам, а не номер записи.
+const stTiers = (name, lang) => { let v = stVars && stVars.vars[name]; return v && v.tiers ? { kind: v.tiers.kind, ...v.tiers[lang] } : null; };
+const stTierParts = {};                        // собрано в конструкторе: «название|язык» → числа по слотам
+function stTierVal(name, lang) {
+    let t = stTiers(name, lang), key = name + '|' + lang;
+    if (!t || !t.slots.length) return null;
+    return stTierParts[key] || t.slots.map(s => { let nums = s.nums.filter(n => n), all = nums.length ? nums : s.nums, i = stVals[key] || 0; return all.length ? all[((i % all.length) + all.length) % all.length] : null; });
+}
+const stVal = (name, lang) => stTierVal(name, lang) || stValN(name, lang);
+const ST_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+function stTierText(name, lang, v = stTierVal(name, lang)) {
+    let t = stTiers(name, lang);
+    if (t.kind === 'date') return t.slots.map((s, k) => v[k] === null ? '' : s.cat.endsWith('|month') ? ST_MONTHS[v[k] - 1] : v[k]).filter(x => x !== '').join(' ');
+    let [m, h1, th, h2, tg] = v.map(x => x || 0);
+    return (m * 1e6 + (h1 + th) * 1e3 + h2 + tg).toLocaleString('ru-RU') + ' ₸';
+}
 const stPieceText = u => [u.var_before && `<i>${escapeHtml(ttsVarLabel(u.var_before))}</i>`, `<span>${escapeHtml(u.text)}</span>`, u.var_after && `<i>${escapeHtml(ttsVarLabel(u.var_after))}</i>`].filter(Boolean).join(' ');
 
 async function stVarsLoad(r) {
@@ -575,14 +614,18 @@ function stPhraseHTML(u) {
     let lang = stLangOf(c, u), len = 0;
     let html = seq.map((x, k) => {
         if (x.var) {
-            let vs = stValues(x.var, lang), v = stVars && stVars.vars[x.var], n = stValN(x.var, lang), js = escapeHtml(JSON.stringify(x.var));
+            let vs = stValues(x.var, lang), v = stVars && stVars.vars[x.var], n = stValN(x.var, lang), js = jsAttr(x.var);
             let step = d => vs.length > 1 ? `<button type="button" onclick="stVarStep(${js}, '${lang}', ${d})" title="${d < 0 ? 'Прежнее' : 'Следующее'} значение">${iconHTML(d < 0 ? 'prev' : 'next')}</button>` : '';
-            let own = v && v.sample;
-            let item = (label, what, on) => `<button type="button" class="btn-ghost ${on ? 'is-on' : ''}" onclick="ttsDdClose(); stVarSet(${js}, ${escapeHtml(JSON.stringify(what))})">${escapeHtml(label)}</button>`;
+            let own = v && v.sample, tier = v && v.tiers && (stTiers(x.var, lang).slots.length || v.tiers.kind === 'sum' && !vs.length && !v.ready);
+            if (tier) {                                                // сумма / дата: по клику — конструктор
+                let has = stTiers(x.var, lang).slots.length, st = d => has ? `<button type="button" onclick="stVarStep(${js}, '${lang}', ${d})" title="${d < 0 ? 'Прежняя' : 'Следующая'} ${v.tiers.kind === 'date' ? 'дата' : 'сумма'}">${iconHTML(d < 0 ? 'prev' : 'next')}</button>` : '';
+                return `<span class="st-v" data-seq="${k}" data-var="${escapeHtml(x.var)}">${st(-1)}<button type="button" class="tts-dd__btn" onclick="stTierOpen(${js}, '${lang}')" title="Собрать ${v.tiers.kind === 'date' ? 'дату' : 'сумму'} из кусков">${escapeHtml(ttsVarLabel(x.var))}<small>${has ? stTierText(x.var, lang) : 'суммы не готовы'}</small></button>${st(1)}</span>`;
+            }
+            let item = (label, what, on) => `<button type="button" class="btn-ghost ${on ? 'is-on' : ''}" onclick="ttsDdClose(); stVarSet(${js}, ${jsAttr(what)})">${escapeHtml(label)}</button>`;
             return `<span class="tts-dd tts-dd--left st-v" data-seq="${k}">${step(-1)}<button type="button" class="tts-dd__btn" onclick="ttsDd(this, event)" title="Что звучит на месте переменной">${escapeHtml(ttsVarLabel(x.var))}<small>${vs.length ? escapeHtml(vs[n]) : v && v.ready ? 'из «Значений»' : 'пауза'}</small></button>${step(1)}
                 <span class="tts-dd__menu"><span class="tts-dd__head">Записи «${escapeHtml(x.var)}»</span>${(stVars ? stVars.dirs : []).map(d => item(d, 'dir:' + d, own === d)).join('')}
                 <button type="button" class="btn-ghost" onclick="ttsDdClose(); stVarRoot()" title="Общая папка: внутри — папка на каждую переменную, подставятся сами по названию">Папка переменных…</button>
-                ${item('Другая папка…', 'folder')}${item('Один файл…', 'file')}${own ? item('Убрать — пауза', null) : ''}</span></span>`;
+                ${item('Другая папка…', 'folder')}${item('Один файл…', 'file')}${item('Собирать из ярусов', 'tiers')}${own ? item('Убрать — пауза', null) : ''}</span></span>`;
         }
         if (x.text !== undefined) { len += x.text.length; return `<span class="st-ph is-lost" data-seq="${k}" title="В листах ТТС такого текста нет">${escapeHtml(x.text)}</span>`; }
         let p = tts.units[x.unit], me = p.id === u.id, has = p.saved || tts.takes.some(t => t.unit === p.id && !t.rejected);
@@ -599,15 +642,83 @@ async function stPieceOpen(uid) {
     else await ttsMissOpen(uid);
 }
 function stVarStep(name, lang, d) {
-    stVals[name + '|' + lang] = stValN(name, lang) + d;
+    let key = name + '|' + lang;
+    if (stTierVal(name, lang)) { delete stTierParts[key]; stVals[key] = (stVals[key] || 0) + d; }
+    else stVals[key] = stValN(name, lang) + d;
+    stValShow();
+}
+function stValShow() {
     ttsRenderAssembly();
     let t = ttsCurTake(); if (t) stNearLoad(t, true, true);
+    if (stTier.open) stTierRender();
+}
+
+// Конструктор суммы на месте переменной: ярусы, кубик, послушать отдельно и во всей фразе.
+const stTier = { open: null };
+function stTierOpen(name, lang) {
+    if (stTier.open && stTier.open[0] === name) { stTierClose(); return; }
+    ttsDdClose();
+    stTier.open = [name, lang];
+    stTierRender();
+}
+function stTierClose() { stTier.open = null; stEl('stTier').classList.remove('is-on'); }
+document.addEventListener('mousedown', e => { if (stTier.open && !e.target.closest('#stTier, .st-v, .st-play')) stTierClose(); });
+window.addEventListener('resize', () => { if (stTier.open) stTierPlace(); });
+function stTierPlace() {
+    let at = [...document.querySelectorAll('.st-phr .st-v[data-var]')].find(e => e.dataset.var === stTier.open[0]), el = stEl('stTier');
+    if (!at) { stTierClose(); return; }
+    el.classList.add('is-on');
+    let r = at.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)) + 'px';
+    el.style.top = Math.max(12, Math.min(innerHeight - h - 12, r.bottom + 8)) + 'px';
+}
+function stTierRender() {
+    let [name, lang] = stTier.open, t = stTiers(name, lang), js = jsAttr(name), date = t.kind === 'date', v = stTierVal(name, lang);
+    let what = date ? 'дат' : 'сумм', raw = false;
+    let slots = t.slots.map((s, k) => {
+        let isRaw = new Set(s.raw);
+        if (isRaw.has(v[k])) raw = true;
+        return `<label class="rsum-ctor__slot rsum-chip--${s.cat.split('|').pop()}"><i>${escapeHtml(s.label)}</i><select onchange="stTierPick(${k}, this.value); this.blur()"><option value="">—</option>${s.nums.map(n =>
+            `<option value="${n}" ${n === v[k] ? 'selected' : ''}>${s.cat.endsWith('|month') ? ST_MONTHS[n - 1] : n}${isRaw.has(n) ? ' *' : ''}</option>`).join('')}</select></label>`;
+    }).join('');
+    let src = `<div class="st-tier__src">${lang === 'ru' && t.slots.length ? `<button type="button" onclick="stSums(true, '${t.kind}')">${date ? 'Даты' : 'Суммы'} →</button>` : ''}
+        <button type="button" onclick="stTierDo('tts_sum_folder', ${js}, '${lang}')" title="Папка, где куски уже разложены по ярусам">Папка кусков…</button>
+        <button type="button" onclick="stTierDo('tts_var_sample_set', ${js}, 'file')" title="Не собирать: на месте переменной звучит один файл">Один файл…</button></div>`;
+    stEl('stTier').innerHTML = t.slots.length ? `<div class="st-tier__top"><b>${stTierText(name, lang)}</b><span>${lang.toUpperCase()} · поправлено ${t.ready} из ${t.have}</span></div>
+        <div class="rsum-ctor__slots ${date ? 'is-date' : ''}">${slots}</div>
+        <div class="st-tier__go"><button type="button" class="st-b" onclick="stTierDice()" title="Случайная ${date ? 'дата' : 'сумма'}">Случайная</button>
+            <button type="button" class="st-b" onclick="stTierPlay()">${iconHTML('play')}Отдельно</button>
+            <button type="button" class="st-b is-main" onclick="stPhrasePlay()">Во фразе <kbd>C</kbd></button></div>
+        ${raw ? `<div class="st-tier__raw">* — кусок ещё не поправлен</div>` : ''}${src}`
+        : `<div class="st-tier__top"><b>Кусков ${what} ${lang === 'ru' ? '' : 'на казахском '}пока нет</b></div>
+        <p>${lang === 'ru' ? `Сначала закончите ${date ? 'даты' : 'суммы'}: разберите запись на ярусы и сохраните куски — здесь они соберутся сами.`
+            : 'Укажите папку, где они разложены по ярусам: миллионы, 100–900, тысячи, тенге.'}</p>${lang === 'ru' ? `<button type="button" class="st-b" onclick="stSums(true, '${t.kind}')">Перейти к ${date ? 'датам' : 'суммам'}</button>` : ''}${src}`;
+    stTierPlace();
+}
+function stTierSet(v) { stTierParts[stTier.open.join('|')] = v; stValShow(); }
+function stTierPick(k, n) { let v = [...stTierVal(...stTier.open)]; v[k] = n === '' ? null : +n; stTierSet(v); }
+function stTierDice() {
+    let t = stTiers(...stTier.open);
+    stTierSet(t.slots.map(s => { let nums = s.nums.filter(n => n); return nums.length ? nums[Math.floor(Math.random() * nums.length)] : null; }));
+    stTierPlay();
+}
+async function stTierPlay() {
+    if (ttsPlayingIdx >= 0) await ttsStopPlay();
+    let r = await pywebview.api.tts_sum_play(...stTier.open, stTierVal(...stTier.open));
+    if (!r || !r.playing) showToast(r && r.error || 'Не получилось');
+}
+async function stTierDo(api, ...x) {
+    let r = await pywebview.api[api](...x);
+    if (!r || r.error) { if (r && r.error !== 'cancel') showBeautifulAlert('⚠️ ' + escapeHtml(r.error)); return; }
+    let open = stTier.open;
+    await stVarsLoad(r);
+    if (open && stTiers(...open)) stTierRender(); else stTierClose();
 }
 // V — следующее значение у открытого кусочка (Shift — прежнее).
 function stVarNext(d) {
     let t = ttsCurTake(), u = ttsMissUnit() || (t && ttsUnit(t.unit)), c = u && stChainOf(u);
     if (!c) return;
-    let name = [u.var_after, u.var_before, ...c.vars].find(v => v && stValues(v, stLangOf(c, u)).length > 1);
+    let name = [u.var_after, u.var_before, ...c.vars].find(v => v && (stTierVal(v, stLangOf(c, u)) || stValues(v, stLangOf(c, u)).length > 1));
     if (name) stVarStep(name, stLangOf(c, u), d);
 }
 async function stVarTake(r) {
@@ -623,7 +734,7 @@ function stNearKeys(t) {
     let u = t && t.unit !== null && ttsUnit(t.unit), c = u && stChainOf(u), seq = c && stSeq(c);
     if (!seq) return [null, null];
     let k = seq.findIndex(x => x.unit === u.id), lang = stLangOf(c, u);
-    return [seq[k - 1], seq[k + 1]].map(x => x && x.var ? [x.var, lang, stValN(x.var, lang)] : null);
+    return [seq[k - 1], seq[k + 1]].map(x => x && x.var ? [x.var, lang, stVal(x.var, lang)] : null);
 }
 const stNearKeep = t => stNearKeys(t).map(k => (k && stNear[k.join('|')]) || null);
 async function stNearLoad(t, fit) {
@@ -657,7 +768,7 @@ async function stPhrasePlay(near) {
     if (stPhrasePlay.on) { await ttsStopPlay(); ttsRender(); return; }
     await ttsStopPlay();
     let g = ++ttsPlayGen, lang = stLangOf(c, u), vals = {};
-    seq.forEach(x => { if (x.var) vals[x.var] = stValN(x.var, lang); });
+    seq.forEach(x => { if (x.var) vals[x.var] = stVal(x.var, lang); });
     ttsPlayPending = true;
     let r = await pywebview.api.tts_phrase_play(c.id, u.id, t ? t.i : null, vals, !!near);
     if (g !== ttsPlayGen) return;
