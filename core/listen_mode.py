@@ -6,6 +6,7 @@
 
 Правка пишется в исходный файл; исходник — один раз в «_до_правок/» рядом
 (как в аудите), его можно вернуть."""
+import contextlib
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from core.tts_synth import _SynthWorker, clean_wav, synth_clone, synth_preset, S
 LISTEN_EXTS = ('.wav', '.mp3', '.ogg', '.flac', '.m4a')
 LISTEN_SKIP_DIRS = {'_до_правок', '_синтез'}
 LISTEN_SYNTH_DIR = '_синтез'
+_LISTEN_AS = threading.local()             # сеанс, с которым работает этот поток (`_listen_as`): синтез кладёт готовое в свой
 _LISTEN_PLAY_LOCK = threading.Lock()
 _LISTEN_PLAY = {"n": 0, "file": None}      # номер последнего запроса «играть» и его временный файл
 LISTEN_TPL_FILE = '.gvox_listen_tpl.json'       # шаблон срезки — в папке записей
@@ -151,6 +153,9 @@ class ListenMixin:
     def _ls(self):
         """Состояние Прослушки текущего режима. Два независимых сеанса: «var» — переменные (начало + имя + конец),
         «phrase» — полные фразы (текст из таблицы + запись); у каждого своя папка, таблица и позиция."""
+        own = getattr(_LISTEN_AS, 'ls', None)
+        if own is not None:
+            return own
         mode = getattr(self, '_listen_mode_name', 'var')
         sessions = self.__dict__.setdefault('_listen_sessions', {})
         ls = sessions.get(mode)
@@ -159,6 +164,19 @@ class ListenMixin:
                                    "rows": [], "pos": 0, "lang": "ru", "short": True, "norm": True, "auto_on": True, "synth": {},
                                    "phr_folder": None, "phrases": [], "pick": {"ru": {}, "kz": {}}, "lang_dirs": {}}
         return ls
+
+    @contextlib.contextmanager
+    def _listen_as(self, ls):
+        """Внутри — работа с сеансом ls, что бы ни было открыто на экране (только в этом потоке)."""
+        was, _LISTEN_AS.ls = getattr(_LISTEN_AS, 'ls', None), ls
+        try:
+            yield ls
+        finally:
+            _LISTEN_AS.ls = was
+
+    def _listen_stem(self, name):
+        """Имя файла строки; у ярусов сумм — число яруса («пятьдесят одна тысяча» → 51), а не вся сумма."""
+        return (self._ls().get("stems") or {}).get(name) or listen_stem(name)
 
     def listen_mode(self, mode=None):
         """Режим Прослушки: 'var' — переменные, 'phrase' — полные фразы. Каждый помнит свою папку и таблицу."""
@@ -185,6 +203,9 @@ class ListenMixin:
     def _listen_hits(self, name, lang=None):
         """Записи строки: по имени, нет — по числу из названия. Папка разделена на ru / kz — только свой язык."""
         ls = self._ls()
+        if ls["mode"] == 'sum':
+            hit = self._lsum_path(ls["folder"], self._listen_stem(name))
+            return [hit] if hit else []
         for key in listen_keys(name):
             hits = ls["index"].get(key, [])
             if lang:
@@ -620,7 +641,7 @@ class ListenMixin:
                 if r["path"] and ls["folder"] and os.path.dirname(r["path"]) != os.path.normpath(ls["folder"]) else None,
                 "uni": bool(r["path"]) and bool(ls["lang_dirs"]) and listen_lang_of(r["path"], ls["folder"]) is None,
                 "dups": r["dups"], "edited": bool(r["path"]) and os.path.exists(self._audit_backup(r["path"])),
-                "done": bool(r["path"]) and os.path.exists(self._listen_meta(r["path"])),     # прошла через «Сохранить»
+                "done": bool(r["path"]) and (os.path.exists(self._listen_meta(r["path"])) or ls["mode"] == 'sum' and os.path.dirname(r["path"]) != ls["folder"]),     # прошла через «Сохранить» (сумма — уже в «Финале»)
                 "flag": listen_norm(r["name"]) in (ls.get("flags") or ()),                    # «исправить потом»
                 "synth": ls["synth"].get(k, {}).get("status")}
 
@@ -927,6 +948,7 @@ class ListenMixin:
             self._listen_put_audio(path, lambda t: out.export(t, format='mp4' if fmt == 'm4a' else fmt))
             with open(self._listen_meta(path), 'w', encoding='utf-8') as f:
                 json.dump({"ranges": [[int(a), int(b)] for a, b in ranges], "gain": float(gain), "tempo": float(tempo)}, f)
+            self._lsum_final(path)
         except PermissionError:
             return {"error": "Файл занят (открыт в другой программе) — закройте и повторите."}
         except Exception as e:
@@ -1019,11 +1041,13 @@ class ListenMixin:
             dur = len(self._listen_seg(self._audit_src(path)))
             with open(meta, 'w', encoding='utf-8') as f:
                 json.dump({"ranges": [[0, dur]], "gain": 0.0, "tempo": 1.0}, f)
+        self._lsum_final(path)
         self._listen_unflag_path(path)
         return {"ok": True} if light else {"ok": True, "state": self.listen_state()}
 
     def listen_edit_restore(self, path):
         """Отменить сохранение: исходник обратно (если правилась), отметка «проверена» — прочь."""
+        self._lsum_final(path, on=False)
         try:
             os.remove(self._listen_meta(path))
         except OSError:
@@ -1116,6 +1140,8 @@ class ListenMixin:
     LISTEN_SAMPLE_FILE = os.path.join(os.path.expanduser('~'), '.gvox', 'listen_sample.json')
 
     def _listen_sample(self):
+        if self._ls()["mode"] == 'sum':                     # суммы: образец — начальная фраза
+            return self._ls().get("sample")
         smp = self.__dict__.get('_listen_smp')
         if smp is None:
             try:
@@ -1141,6 +1167,10 @@ class ListenMixin:
             return {"error": "Файл образца не найден."}
         if not text:
             return {"error": "Нужна транскрипция образца — что именно в нём сказано."}
+        if self._ls()["mode"] == 'sum':                     # для сумм — только здесь, общий образец Прослушки не меняется
+            self._lsum_cfg(self._ls()["sum"][0])["voice"] = self._ls()["sample"] = {"path": path, "text": text}
+            self._tts_save()
+            return self.listen_set_voice(-2)
         self._listen_smp = {"path": path, "text": text}
         try:
             os.makedirs(os.path.dirname(self.LISTEN_SAMPLE_FILE), exist_ok=True)
@@ -1153,6 +1183,8 @@ class ListenMixin:
     def listen_set_tail(self, text):
         """Что добавлять в конце каждого имени при синтезе: «?», «!», «…» или слова («это вы?»). Пусто — ничего."""
         self._ls()["tail"] = ' '.join(str(text or '').split())[:200]
+        if self._ls()["mode"] == 'sum':
+            self._lsum_tail(self._ls())
         return self.listen_state()
 
     def _listen_etalon(self, k, ref=None):
@@ -1164,7 +1196,7 @@ class ListenMixin:
             smp = self._listen_sample()
             if not smp:
                 return None, None, "Образец голоса не задан — выберите голос «свой образец» и загрузите файл с транскрипцией."
-            etalon = os.path.join(tempfile.gettempdir(), "gvox_listen_sample.wav")
+            etalon = os.path.join(tempfile.gettempdir(), f"gvox_listen_sample{'_' + ls['sum'][0] if ls['mode'] == 'sum' else ''}.wav")
             try:
                 AudioSegment.from_file(smp["path"]).export(etalon, format="wav")
             except Exception as e:
@@ -1346,7 +1378,7 @@ class ListenMixin:
         row = ls["rows"][k]
         out_dir = os.path.join(ls["folder"] or tempfile.gettempdir(), LISTEN_SYNTH_DIR)
         os.makedirs(out_dir, exist_ok=True)
-        safe = listen_stem(row["name"]) or f'строка_{k + 1}'
+        safe = self._listen_stem(row["name"]) or f'строка_{k + 1}'
         dst = os.path.join(out_dir, f"{safe}.wav")
         v = ls.get("voice") or {"index": SYNTH_PRESET_SEL["voice_index"], "label": None}
         text = listen_with_tail(text, ls.get("tail"))
@@ -1375,9 +1407,14 @@ class ListenMixin:
                 self._listen_level(dst, ls["start"] or row["path"])      # громкость — по начальной фразе
                 mine["status"] = "ready"
                 if take:
-                    r = self.listen_synth_take(k, stop=False)
+                    with self._listen_as(ls):                             # на экране может быть уже другой ярус / режим
+                        r = self.listen_synth_take(k, stop=False)
                     if r.get("error"):
                         raise RuntimeError(r["error"])
+                if self._ls() is not ls:
+                    if ls["mode"] == 'sum':
+                        self._lsum_done(ls)
+                    return
                 self._listen_push({"stage": "synth", "k": k, "ok": True, "voice": vname, "lang": lname, "taken": bool(take),
                                    "state": self.listen_state()})
             except Exception as e:
@@ -1385,6 +1422,8 @@ class ListenMixin:
                 if k is None:
                     return
                 mine["status"] = "error"
+                if self._ls() is not ls:
+                    return
                 self._listen_push({"stage": "synth", "k": k, "ok": False, "error": str(e), "state": self.listen_state()})
         job.ls = ls
         job.k = k                                           # «Стоп» снимает ещё не начатые по номеру строки
@@ -1479,8 +1518,12 @@ class ListenMixin:
             self.player.stop()
         row = ls["rows"][k]
         path = row["path"]
-        if not path:
-            safe = listen_stem(row["name"]) or f'строка_{k + 1}'
+        if path and ls["mode"] == 'sum' and os.path.dirname(path) != ls["folder"]:
+            path = os.path.join(ls["folder"], os.path.basename(path))      # «Финал» не трогаем, пока новое не сохранено
+            if os.path.exists(path):
+                self._listen_keep_original(path, 'до_синтеза')
+        elif not path:
+            safe = self._listen_stem(row["name"]) or f'строка_{k + 1}'
             path = os.path.join(ls["lang_dirs"].get(s.get("lang") or ls["lang"]) or ls["folder"] or os.path.dirname(s["file"]),
                                 f"{safe}.wav")
         else:

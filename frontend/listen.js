@@ -165,6 +165,7 @@ function listenRender(light) {
     lEl('listenPos').innerText = r ? `${LS.pos + 1} / ${LS.rows.length}` : 'Загрузите таблицу';
     listenStatusRender();
     lEl('listenName').innerText = r ? r.name : '—';
+    if (LS.mode === 'sum' && lEl('ssNow')) lEl('ssNow').innerText = r ? r.name : '';      // та же строка — внутри суммы над списком
     lEl('listenPhrase').innerText = phr && r && r.text ? r.text : '';
     lEl('listenName').classList.toggle('is-miss', !!r && !r.path);
     listenStatusRender();
@@ -207,7 +208,7 @@ function listenStatusRender() {
     el.className = 'lp-status ' + c; el.innerText = t;
 }
 function listenStatRender() {
-    listenTotalsSoon();
+    if (LS.mode === 'sum') sumSynCount(); else listenTotalsSoon();
     let n = LS.rows.length, done = LS.rows.filter(r => r.path && r.done).length;
     let fl0 = LS.rows.filter(r => r.flag).length;
     lEl('listenProgNum').innerText = `${done} / ${n}`;
@@ -251,7 +252,7 @@ async function listenGo(k) {
 }
 function listenStep(d) { if (LS && LS.rows.length) listenGo(Math.max(0, Math.min(LS.rows.length - 1, LS.pos + d))); }
 async function listenTarget(t) {
-    if (t === lTarget) return;
+    if (t === lTarget || LS.mode === 'sum') return;       // суммы: начало и конец собираются сами — правится только ярус
     if (!(await listenLeave())) return;
     lTarget = t;
     listenRender();
@@ -613,6 +614,10 @@ function listenNextTodo(from, withMiss) {
         for (let i = 1; i <= n; i++) { let k = (from + i) % n; if (LS.rows[k].flag && k !== from) return k; }
         return -1;
     }
+    if (LS.mode === 'sum') {                               // ярус суммы: по кругу, пока не сохранены все
+        for (let i = 1; i < n; i++) { let k = (from + i) % n; if (!LS.rows[k].done) return k; }
+        return -1;
+    }
     for (let k = from + 1; k < n; k++) {
         let r = LS.rows[k];
         if (r.flag) continue;                              // помеченные — на второй круг
@@ -623,7 +628,8 @@ function listenNextTodo(from, withMiss) {
 function listenNext() {
     let k = listenNextTodo(LS.pos, !lAuto);
     if (k < 0) {
-        if (lAuto) listenAutoSet(false, 'Автопрогон: несохранённых записей дальше нет');
+        if (LS.mode === 'sum') sumSynDone();
+        else if (lAuto) listenAutoSet(false, 'Автопрогон: несохранённых записей дальше нет');
         else if (lFlagOnly) { showToast('Помеченных больше нет'); listenFlagMode(false); }
         else if (lTodoOnly) { showToast('Непроверенных больше нет'); listenFlagMode(false); }
         else listenStep(1);
@@ -771,6 +777,7 @@ function listenAutoDone() {
     lAutoGapT = setTimeout(() => { if (lAuto && lRow() === r && !lPlay && !lEd.hist.length) listenSaveBg(true); }, lAutoGap);
 }
 // Сохранить в фоне и сразу дальше (автопрогон): кружок зелёный сразу, ошибка — вернём жёлтый
+let lSaving = null;                // последняя запись файла в фоне
 function listenSaveBg(auto) {
     let pos = LS.pos, row = lRow(), e = lEd;
     if (!row || !e) return;
@@ -779,7 +786,7 @@ function listenSaveBg(auto) {
     e.saved = listenSnap(); e.hist = [];
     row.done = true; row.flag = false; lLastSaved = { pos, path: e.path };
     lAutoMoved = auto ? { pos, t: performance.now() } : null;   // «поздний Backspace» — только после автоперехода
-    let q = dirty ? pywebview.api.listen_edit_save(...args) : pywebview.api.listen_mark_done(e.path, true);
+    let q = lSaving = dirty ? pywebview.api.listen_edit_save(...args) : pywebview.api.listen_mark_done(e.path, true);
     q.then(r => {
         if (!r || r.error) { row.done = false; showToast(`Не сохранилось «${row.name}»: ${r && r.error || ''}`, 4000); }
         else if (r.tpl_new) { LS.tpl = r.tpl; showToast(`«${row.name}» — шаблон срезки для остальных`); }
@@ -927,6 +934,7 @@ const listenLangBtns = (cur = LS.lang, fn = 'listenLang', langs = LS.split && LS
 // Язык — для всего: пара начало / конец, записи из ru / kz (если папка разделена) и синтез
 async function listenLang(l) {
     if (!LS || l === LS.lang) return;
+    if (LS.mode === 'sum') { sumSynLang(l); return; }
     if (!(await listenLeave())) return;
     listenStopHead(); pywebview.api.listen_stop();
     LS = await pywebview.api.listen_set(null, l);
@@ -1084,7 +1092,7 @@ async function listenTailSet() {
     if (!inp || !LS || inp.value.trim() === (LS.tail || '')) return;
     let v = inp.value.trim();
     LS.tail = v;
-    if (LS.mode !== 'phrase') try { localStorage.setItem('gvox_listen_tail', v); } catch (e) {}
+    if (LS.mode === 'var') try { localStorage.setItem('gvox_listen_tail', v); } catch (e) {}
     await pywebview.api.listen_set_tail(v);
 }
 async function listenSynthAll() {
@@ -1152,7 +1160,7 @@ const listenSimGroup = () => lSim ? [lSim.k, ...lSim.items.map(x => x.k)] : [];
 function listenSimilarEnsure(force) {
     let box = lEl('listenSimilar');
     if (!box) return;
-    if (!LS || LS.mode === 'phrase' || !LS.rows.length) { box.hidden = true; lSim = null; return; }
+    if (!LS || LS.mode !== 'var' || !LS.rows.length) { box.hidden = true; lSim = null; return; }
     let same = lSim && lSim.n === LS.rows.length && lSim.lang === LS.lang;
     let inGroup = same && listenSimGroup().includes(LS.pos);
     if (!force && same && (lSim.k === LS.pos || (inGroup && lSim.items.length))) { listenSimilarRender(); return; }
@@ -1169,7 +1177,7 @@ function listenSimilarEnsure(force) {
 function listenSimilarRender() {
     let box = lEl('listenSimilar');
     if (!box) return;
-    if (!lSim || !lSim.items.length || !LS || LS.mode === 'phrase') { box.hidden = true; box.innerHTML = ''; return; }
+    if (!lSim || !lSim.items.length || !LS || LS.mode !== 'var') { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
     let cur = k => LS.rows[k] || {};
     let st = k => { let x = cur(k); return x.synth === 'busy' ? ['is-busy', 'синтезируется'] : x.synth === 'ready' ? ['is-ready', 'синтез готов']
@@ -1239,6 +1247,7 @@ async function listenSimSaveAll() {
 function listenEvent(p) {
     if (!p) return;
     if (p.state) { let pos = LS ? LS.pos : 0; LS = p.state; LS.pos = pos; }
+    if (p.stage === 'sumctx') { sumSynEvent(p); return; }
     if (p.stage === 'variants') {
         if (LS) LS.variants = p.variants;
         if (isShown('stage5-listen')) listenRenderSynth();
@@ -1348,7 +1357,7 @@ function listenAsmDraw() {
     let g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     let css = getComputedStyle(document.documentElement);
     let font = css.getPropertyValue('--font-ui').trim() || 'sans-serif', acc = css.getPropertyValue('--accent-primary').trim() || '#5b8cff';
-    let col = { start: ink(.38), var: acc, end: ink(.38) }, label = { start: 'Начало', var: 'Имя', end: 'Конец' };
+    let col = { start: ink(.38), var: acc, end: ink(.38) }, label = { start: 'Начало', var: LS.mode === 'sum' ? 'Сумма' : 'Имя', end: 'Конец' };
     let box = (x, y, bw, bh, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, bw, bh, r); else g.rect(x, y, bw, bh); };
     let segs = lAsmParts().map(lAsmSeg), gap = 6, W = w - gap * 2;
     let total = segs.reduce((a, x) => a + Math.max(x.ms, 400), 0) || 1;

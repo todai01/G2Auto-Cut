@@ -778,6 +778,7 @@ let isProcessing = false;
 
         function showMenu() {
             if (stageAnimating) return;
+            if (sumSynOn()) { sumSynLeave().then(ok => { if (ok) { sumSynUnmount(); showMenu(); } }); return; }
             if (isShown('stage0-splash') && motionOK()) { fadeSplashToMenu(); return; }
             showMenuNow();
         }
@@ -5386,7 +5387,7 @@ let isProcessing = false;
             document.querySelectorAll('#stSumKind button').forEach(b => b.classList.toggle('is-on', b.dataset.k === rsumKind));
             document.getElementById('rsumOverlay').style.display = 'flex';
             let tab = 'parse'; try { tab = localStorage.getItem('gvox_rsum_tab') || 'parse'; } catch (e) {}
-            if (!s.out && !s.run) tab = 'parse';                        // собирать ещё нечего
+            if (!s.out && !s.run && tab !== 'synth') tab = 'parse';                        // собирать ещё нечего
             rsumCtxLenLoad();
             rsumTab(tab);
             rsumEvent(s);
@@ -5394,18 +5395,23 @@ let isProcessing = false;
         }
         function closeRsum() {
             document.getElementById('rsumOverlay').style.display = 'none';
+            sumSynUnmount();
             rsumAuditStop();
             if (typeof rsumRowsStop === 'function') rsumRowsStop();
         }
         // вкладки окна: Разбор (запись, таблица, нарезка) · Сборка (Audacity) · Аудит (чего не хватает, плеер по классам)
-        function rsumTab(p) {
-            if (!['parse', 'asm', 'audit'].includes(p)) p = 'parse';
+        async function rsumTab(p) {
+            if (!['parse', 'synth', 'asm', 'audit'].includes(p) || p === 'synth' && rsumKind !== 'sum') p = 'parse';
+            if (p !== 'synth' && sumSynOn()) { if (!(await sumSynLeave())) return; sumSynUnmount(); }
+            document.getElementById('rsumOverlay').classList.toggle('is-synth', p === 'synth');
+            document.querySelector('#rsumTabs [data-p="synth"]').hidden = rsumKind !== 'sum';
             document.querySelectorAll('#rsumTabs button').forEach(b => b.classList.toggle('is-on', b.dataset.p === p));
             document.querySelectorAll('#rsumOverlay .rsum-pane').forEach(el => { el.style.display = el.dataset.p === p ? '' : 'none'; });
             try { localStorage.setItem('gvox_rsum_tab', p); } catch (e) {}
             if (p !== 'audit') rsumAuditStop();
             if (p !== 'asm' && typeof rsumRowsStop === 'function') rsumRowsStop();
-            if (p === 'audit') rsumAuditLoad();
+            if (p === 'synth') await sumSynShow();
+            else if (p === 'audit') rsumAuditLoad();
             else if (p === 'asm') rsumAsmRefresh();
         }
         async function rsumPickAudio() {
@@ -10718,6 +10724,7 @@ let isProcessing = false;
                 if (e.code === 'Escape') { e.preventDefault(); ttsCloseList(); }
                 return true;
             }
+            if (sumSynOn() && !(e.code === 'Escape' && !(lEd && (lEd.sel || lEd.edge)))) { listenKey(e); return true; }      // «Синтез»: клавиши Прослушки
             if (stSumsOn()) {                                              // раздел «Суммы»: у вкладок свои клавиши (плеер, сборки)
                 if (e.code === 'Escape') { e.preventDefault(); stMode('cut'); }
                 return true;

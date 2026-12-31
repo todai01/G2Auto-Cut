@@ -17,9 +17,9 @@ function stModeRender() {
     if (!cut) requestAnimationFrame(ttsFitPrompt);
     stLevelRun();
 }
-function stMode(m) {
+async function stMode(m) {
     if (m === 'sums') { if (!stSumsOn()) stSums(true); return; }
-    if (stSumsOn()) stSums(false);
+    if (stSumsOn()) { if (!(await sumSynLeave())) return; stSums(false); }
     if ((m === 'cut') === stIsCut()) return;
     ttsShowAssembly(m === 'cut');
 }
@@ -28,6 +28,8 @@ const stSumsOn = () => stStage().classList.contains('is-sums');
 async function stSums(on, kind) {
     stTierClose();
     if (on) {
+        if (!(await sumSynLeave())) return;
+        sumSynUnmount();
         if (!stIsCut()) ttsShowAssembly(true);
         if (ttsPlayingIdx >= 0) ttsStopPlay();
         stStage().classList.add('is-sums');

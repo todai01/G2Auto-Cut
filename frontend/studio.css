@@ -354,6 +354,45 @@ html[data-theme="light"] .st .st-sv{ color: #fff; }
 }
 @media (max-width: 1100px){ .st-sums .rsum-files{ grid-template-columns: 1fr 1fr; } }
 
+/* «Синтез»: сверху ярусы, ниже — экран Прослушки (listen.js) без своей шапки */
+.st-sums.is-synth{ overflow: hidden; }
+.st-sums.is-synth .st-sums__box{ display: flex; flex-direction: column; max-width: none; height: 100%; padding-bottom: 14px; }
+.st-sums.is-synth .st-sums__of{ display: none; }
+.st-sums.is-synth .clone-step, .st-sums.is-synth .rsum-pane[data-p="synth"]{ flex: 1; min-height: 0; max-width: none; display: flex; flex-direction: column; }
+.st-sums .rsum-tabs [hidden]{ display: none; }
+.ss-bar{ display: flex; align-items: center; gap: 14px; flex: none; }
+.ss-stages{ flex: 1; display: flex; gap: 6px; min-width: 0; }
+.st .ss-stages button{ position: relative; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 10px; overflow: hidden; border: 0; border-radius: 11px;
+    background: var(--fill); color: var(--text-dim); box-shadow: none; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
+.st .ss-stages button::after{ content: ''; position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--ok); transform: scaleX(var(--p)); transform-origin: left; transition: transform .4s var(--e); }
+.st .ss-stages button:hover{ color: var(--text); background: var(--fill-hi); }
+.st .ss-stages button.is-on{ background: var(--tint-var); color: var(--q); }
+.ss-stages b{ font-weight: 500; opacity: .8; font-variant-numeric: tabular-nums; }
+.st .ss-stages .is-ok b{ color: var(--ok); opacity: 1; }
+.ss-ctx{ flex: none; margin: 14px 2px 12px; font-size: 17px; line-height: 1.4; color: var(--text-dim); }
+.ss-ctx b{ margin: 0 4px; padding: 3px 11px; border-radius: 9px; background: var(--tint-var); color: var(--q); font-weight: 600; }
+#sumSynHost:empty{ display: none; }
+#sumSynHost{ flex: 1; min-height: 0; display: flex; }
+#sumSynHost .stage-listen{ flex: 1; min-width: 0; width: auto; max-width: none; height: auto; margin: 0; padding: 0; background: none; animation: none; }
+#sumSynHost .workspace-header, #sumSynHost #listenLangTop, #sumSynHost .lp-totals, #sumSynHost [data-lvar]:not(label){ display: none !important; }
+#sumSynHost .listen-now__name{ font-size: clamp(28px, 2.8vw, 44px); }
+#sumSynHost .lp-card{ gap: 11px; padding: 14px 20px 18px; }
+#sumSynHost .listen-now{ padding: 0; }
+#sumSynHost .listen-side, #sumSynHost .lp-card, #sumSynHost .listen-synth{ box-shadow: inset 0 0 0 1px var(--line); background: var(--screen); }
+.ss-setup{ width: 100%; max-width: 860px; margin: 5vh auto 0; }
+.ss-setup h2{ margin: 0 0 8px; font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+.ss-setup p{ margin: 0 0 22px; color: var(--text-dim); font-size: 15px; line-height: 1.5; }
+.st-sums .ss-setup .rsum-files{ grid-template-columns: repeat(3, 1fr); margin: 0 0 18px; }
+.ss-phr{ display: flex; flex-direction: column; gap: 6px; max-height: 34vh; margin-bottom: 14px; overflow-y: auto; }
+.st .ss-phr button{ display: flex; align-items: center; justify-content: space-between; gap: 18px; flex: none; padding: 12px 16px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); box-shadow: none; text-align: left; cursor: pointer; }
+.st .ss-phr button:hover{ background: var(--fill-hi); }
+.st .ss-phr button.is-on{ background: var(--tint-primary); box-shadow: inset 0 0 0 1.5px var(--accent-primary); }
+.st .ss-phr button:disabled{ opacity: .45; cursor: default; }
+.ss-phr span{ font-size: 15px; font-weight: 500; }
+.ss-phr i{ margin: 0 3px; padding: 2px 8px; border-radius: 7px; background: var(--tint-var); color: var(--q); font-style: normal; font-size: 13px; font-weight: 600; }
+.ss-phr small{ color: var(--text-dim); font-size: 12.5px; white-space: nowrap; }
+.st .ss-go{ height: 48px; padding: 0 28px; border-radius: 13px; background: var(--accent-primary); color: #fff; font-size: 16px; font-weight: 600; }
+
 /* конструктор суммы на месте переменной */
 .st-tier{ display: none; position: fixed; z-index: 60; width: 520px; box-sizing: border-box; padding: 16px; border-radius: 16px; background: var(--panel-raised); box-shadow: var(--shadow-pop); }
 .st-tier.is-on{ display: block; animation: stPop .16s var(--e); }

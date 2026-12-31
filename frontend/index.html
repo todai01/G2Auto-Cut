@@ -36,7 +36,7 @@
     <link rel="stylesheet" href="gtime.css?v=45">
     <link rel="stylesheet" href="light.css?v=18">
     <link rel="stylesheet" href="home.css?v=4">
-    <link rel="stylesheet" href="studio.css?v=6">
+    <link rel="stylesheet" href="studio.css?v=7">
     <link rel="stylesheet" href="vphr.css?v=3">
 
 </head>
@@ -1735,6 +1735,7 @@
             </div>
             <div class="rsum-tabs listen-tabs" id="rsumTabs">
                 <button type="button" data-p="parse" onclick="rsumTab('parse')">Разбор</button>
+                <button type="button" data-p="synth" onclick="rsumTab('synth')" title="Ярусы суммы синтезом, голосом начальной фразы">Синтез</button>
                 <button type="button" data-p="asm" onclick="rsumTab('asm')">Сборка</button>
                 <button type="button" data-p="audit" onclick="rsumTab('audit')">Аудит</button>
             </div>
@@ -1781,6 +1782,7 @@
                 </div>
             </div>
 </div>
+                <div class="rsum-pane" data-p="synth" style="display:none"><div id="sumSyn"></div><div id="sumSynHost"></div></div>
                 <div class="rsum-pane" data-p="asm" style="display:none">
                 <div class="rsum-go rsum-go--2">
                     <button class="rsum-btn rsum-btn--aud" id="btnRsumAud" onclick="rsumToAudacity()" disabled title="Новый проект Audacity из трёх дорожек: 1 — сырая запись, 2 — «Сборка» (start и end), 3 — «Обмен» (сюда ложится сборка строки таблицы)"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/><path d="M17 15l3 2-3 2"/></svg><span>В Audacity</span></button>
@@ -1990,11 +1992,12 @@
     </div>
 
     <script src="edition.js?v=1"></script>
-    <script src="script.js?v=105"></script>
-    <script src="studio.js?v=8"></script>
+    <script src="script.js?v=106"></script>
+    <script src="studio.js?v=9"></script>
+    <script src="sumsyn.js?v=1"></script>
     <script src="home.js?v=8"></script>
     <script src="tutorial.js?v=19"></script>
-    <script src="listen.js?v=40"></script>
+    <script src="listen.js?v=41"></script>
     <script src="vphr.js?v=3"></script>
 </body>
 </html>
